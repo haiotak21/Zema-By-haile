@@ -1,0 +1,163 @@
+@import "tailwindcss";
+
+@theme {
+  --color-background: #131315;
+  --color-surface-container-low: #1c1b1d;
+  --color-on-primary-fixed: #001f25;
+  --color-inverse-surface: #e5e1e4;
+  --color-on-tertiary-container: #972568;
+  --color-on-surface: #e5e1e4;
+  --color-on-primary-fixed-variant: #004e5a;
+  --color-on-secondary-container: #bcbbc5;
+  --color-surface-container-highest: #353437;
+  --color-secondary-container: #4a4b53;
+  --color-secondary-fixed-dim: #c6c5cf;
+  --color-primary-fixed: #a2eeff;
+  --color-outline: #859397;
+  --color-surface-container-high: #2a2a2c;
+  --color-inverse-primary: #006877;
+  --color-tertiary-container: #ffb4d5;
+  --color-error: #ffb4ab;
+  --color-on-secondary: #2f3038;
+  --color-inverse-on-surface: #313032;
+  --color-on-error: #690005;
+  --color-surface-container: #201f22;
+  --color-surface-container-lowest: #0e0e10;
+  --color-surface-variant: #353437;
+  --color-secondary: #c6c5cf;
+  --color-on-secondary-fixed-variant: #46464e;
+  --color-on-background: #e5e1e4;
+  --color-surface: #131315;
+  --color-on-tertiary-fixed-variant: #85145a;
+  --color-on-secondary-fixed: #1a1b22;
+  --color-tertiary-fixed-dim: #ffafd3;
+  --color-primary: #aef0ff;
+  --color-on-tertiary-fixed: #3d0026;
+  --color-on-primary: #00363e;
+  --color-surface-tint: #00daf6;
+  --color-surface-bright: #39393b;
+  --color-primary-container: #00ddfa;
+  --color-secondary-fixed: #e3e1ec;
+  --color-primary-fixed-dim: #00daf6;
+  --color-error-container: #93000a;
+  --color-on-primary-container: #005d6a;
+  --color-outline-variant: #3b494c;
+  --color-surface-dim: #131315;
+  --color-tertiary: #ffdde9;
+  --color-on-surface-variant: #bac9cd;
+  --color-on-tertiary: #620040;
+  --color-on-error-container: #ffdad6;
+  --color-tertiary-fixed: #ffd8e7;
+}
+
+@font-face {
+  font-family: 'Geist';
+  src: url('https://cdn.jsdelivr.net/npm/geist-font@1.1.0/fonts/geist-sans/Geist-Regular.woff2') format('woff2');
+  font-weight: 400;
+}
+@font-face {
+  font-family: 'Geist';
+  src: url('https://cdn.jsdelivr.net/npm/geist-font@1.1.0/fonts/geist-sans/Geist-SemiBold.woff2') format('woff2');
+  font-weight: 600;
+}
+@font-face {
+  font-family: 'Geist';
+  src: url('https://cdn.jsdelivr.net/npm/geist-font@1.1.0/fonts/geist-sans/Geist-Bold.woff2') format('woff2');
+  font-weight: 700;
+}
+
+.material-symbols-outlined {
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+}
+
+.glass-card {
+  background: rgba(28, 27, 29, 0.85);
+  backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.auth-input:focus {
+  outline: none;
+  border-bottom: 2px solid #00daf6;
+}
+
+.primary-glow:focus-within {
+  box-shadow: 0 0 15px rgba(0, 221, 250, 0.15);
+}
+
+.modal-overlay {
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(8px);
+}
+
+@layer utilities {
+  /* Custom Scrollbar */
+  .custom-scrollbar::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  .custom-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .custom-scrollbar::-webkit-scrollbar-thumb {
+    background: #3f3f46;
+    border-radius: 9999px;
+  }
+  .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: #71717a;
+  }
+}
+
+@keyframes spinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-spin-slow {
+  animation: spinSlow 12s linear infinite;
+}
+
+.grid-cols-24 {
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.glow-cyan {
+  box-shadow: 0 0 15px rgba(0, 221, 250, 0.15);
+}
+
+.cyan-glow {
+  box-shadow: 0 0 20px rgba(0, 221, 250, 0.15);
+}
+
+.mini-chart-bar {
+  transition: height 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.glass-panel {
+  background: rgba(28, 27, 29, 0.6);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(133, 147, 151, 0.1);
+}
+
+@keyframes pulse-cyan {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 0.8; }
+}
+.animate-pulse-slow {
+  animation: pulse-cyan 4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+
+

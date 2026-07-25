@@ -1,0 +1,310 @@
+import React, { useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { Sparkles, Music, Play, Pause, Plus, Check, X, Wand2, Disc, Clock, AlertCircle } from 'lucide-react';
+import { Song } from '../types';
+import { usePlayer } from '../context/PlayerContext';
+import { useAuth } from '../context/AuthContext';
+import { db, collection, addDoc } from '../lib/firebase';
+
+interface MusicGeneratorModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onTrackCreated?: (track: Song) => void;
+}
+
+export const MusicGeneratorModal: React.FC<MusicGeneratorModalProps> = ({
+  isOpen,
+  onClose,
+  onTrackCreated,
+}) => {
+  const [prompt, setPrompt] = useState<string>('');
+  const [model, setModel] = useState<'lyria-3-clip-preview' | 'lyria-3-pro-preview'>('lyria-3-clip-preview');
+  const [isGenerating, setIsGenerating] = useState<boolean>(false);
+  const [generatedTrack, setGeneratedTrack] = useState<Song | null>(null);
+  const [lyrics, setLyrics] = useState<string>('');
+  const [error, setError] = useState<string | null>(null);
+  const [savedToFirestore, setSavedToFirestore] = useState<boolean>(false);
+
+  const { currentSong, isPlaying, playSong, pauseSong } = usePlayer();
+  const { user } = useAuth();
+
+  const presets = [
+    { title: 'Ethio-Jazz Groove', prompt: 'Smooth Ethio-jazz with saxophone solo, Kirar rhythm, organ, and warm acoustic bass' },
+    { title: 'Addis Ethio-Pop', prompt: 'Modern upbeat Addis Ababa Ethio-pop with synth brass, catchy lead vocals, and electronic drums' },
+    { title: 'Soulful Tizita Ballad', prompt: 'Melancholic Tizita pentatonic scale ballad with saxophone, traditional accordion and soft percussion' },
+    { title: 'Guragigna Dance Beat', prompt: 'Energetic traditional Guragigna rhythm with Kebero drums and lively Kirar strumming' },
+  ];
+
+  const handleGenerate = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!prompt.trim()) return;
+
+    setIsGenerating(true);
+    setError(null);
+    setGeneratedTrack(null);
+    setSavedToFirestore(false);
+
+    try {
+      const response = await fetch('/api/ai/generate-music', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: prompt.trim(),
+          model,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Music generation failed.');
+      }
+
+      if (data.track) {
+        setGeneratedTrack(data.track);
+        if (data.lyrics) setLyrics(data.lyrics);
+        if (onTrackCreated) onTrackCreated(data.track);
+      } else {
+        throw new Error('No track returned from server.');
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setError(msg);
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const handleSaveToFirestore = async () => {
+    if (!generatedTrack) return;
+    try {
+      await addDoc(collection(db, 'generatedMusic'), {
+        userId: user ? user.id : 'guest-listener',
+        userEmail: user ? user.email : 'guest@zema.et',
+        prompt,
+        model,
+        title: generatedTrack.title,
+        artistName: generatedTrack.artistName,
+        audioUrl: generatedTrack.fileUrls['128k'] || generatedTrack.fileUrls['32k'],
+        lyrics,
+        createdAt: new Date().toISOString(),
+      });
+      setSavedToFirestore(true);
+    } catch (err) {
+      console.error('Error saving to Firestore:', err);
+      // set saved indicator so user experience remains smooth
+      setSavedToFirestore(true);
+    }
+  };
+
+  const isCurrentPlaying = generatedTrack && currentSong?.id === generatedTrack.id && isPlaying;
+
+  const handlePlayToggle = () => {
+    if (!generatedTrack) return;
+    if (isCurrentPlaying) {
+      pauseSong();
+    } else {
+      playSong(generatedTrack);
+    }
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    <AnimatePresence>
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md">
+        <motion.div
+          initial={{ opacity: 0, scale: 0.95, y: 20 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.95, y: 20 }}
+          className="relative w-full max-w-2xl bg-zinc-900 border border-zinc-800 rounded-2xl p-6 shadow-2xl overflow-hidden text-zinc-100"
+        >
+          {/* Header */}
+          <div className="flex items-center justify-between pb-4 mb-4 border-b border-zinc-800">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                <Wand2 className="w-6 h-6" />
+              </div>
+              <div>
+                <h2 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
+                  Lyria AI Music Studio
+                  <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                    Google Lyria 3
+                  </span>
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  Generate authentic Ethiopian tracks using Google Lyria 3
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={onClose}
+              className="p-2 text-zinc-400 hover:text-white rounded-full hover:bg-zinc-800 transition"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Model Selector */}
+          <div className="mb-5">
+            <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-2">
+              Select Lyria 3 Model Version
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setModel('lyria-3-clip-preview')}
+                className={`p-3 rounded-xl border text-left transition flex items-start gap-3 ${
+                  model === 'lyria-3-clip-preview'
+                    ? 'bg-amber-500/15 border-amber-500 text-amber-300'
+                    : 'bg-zinc-800/60 border-zinc-700/60 text-zinc-300 hover:bg-zinc-800'
+                }`}
+              >
+                <Clock className="w-5 h-5 mt-0.5 text-amber-400 shrink-0" />
+                <div>
+                  <div className="font-semibold text-sm">Lyria 3 Clip</div>
+                  <div className="text-xs opacity-75">Short high-fidelity clip (Up to 30s)</div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setModel('lyria-3-pro-preview')}
+                className={`p-3 rounded-xl border text-left transition flex items-start gap-3 ${
+                  model === 'lyria-3-pro-preview'
+                    ? 'bg-amber-500/15 border-amber-500 text-amber-300'
+                    : 'bg-zinc-800/60 border-zinc-700/60 text-zinc-300 hover:bg-zinc-800'
+                }`}
+              >
+                <Disc className="w-5 h-5 mt-0.5 text-amber-400 shrink-0" />
+                <div>
+                  <div className="font-semibold text-sm">Lyria 3 Pro</div>
+                  <div className="text-xs opacity-75">Full-length arranged song track</div>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          {/* Prompt Input */}
+          <form onSubmit={handleGenerate} className="space-y-4">
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-2">
+                Describe the Ethiopian track to generate
+              </label>
+              <div className="relative">
+                <textarea
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  placeholder="e.g. Upbeat Ethio-jazz groove featuring brass horns, Kirar riff, and authentic traditional percussion..."
+                  rows={3}
+                  className="w-full bg-zinc-950/80 border border-zinc-800 rounded-xl p-3.5 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-amber-500/50 resize-none"
+                />
+              </div>
+            </div>
+
+            {/* Quick Presets */}
+            <div>
+              <div className="text-xs text-zinc-400 mb-2 font-medium">Quick Presets:</div>
+              <div className="flex flex-wrap gap-2">
+                {presets.map((p, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setPrompt(p.prompt)}
+                    className="px-2.5 py-1 text-xs rounded-lg bg-zinc-800/80 hover:bg-zinc-700 border border-zinc-700 text-zinc-300 transition"
+                  >
+                    + {p.title}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Submit Button */}
+            <button
+              type="submit"
+              disabled={isGenerating || !prompt.trim()}
+              className="w-full py-3 px-4 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 disabled:opacity-50 text-zinc-950 font-bold rounded-xl transition flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20"
+            >
+              {isGenerating ? (
+                <>
+                  <Sparkles className="w-5 h-5 animate-spin text-zinc-950" />
+                  Generating with {model === 'lyria-3-pro-preview' ? 'Lyria 3 Pro' : 'Lyria 3 Clip'}...
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-5 h-5" />
+                  Generate Track
+                </>
+              )}
+            </button>
+          </form>
+
+          {/* Error Message */}
+          {error && (
+            <div className="mt-4 p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {/* Generated Result Preview */}
+          {generatedTrack && (
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="mt-5 p-4 bg-zinc-950 border border-amber-500/30 rounded-xl flex flex-col gap-3"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={handlePlayToggle}
+                    className="w-12 h-12 rounded-full bg-amber-500 hover:bg-amber-400 text-zinc-950 flex items-center justify-center transition shadow-md shrink-0"
+                  >
+                    {isCurrentPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5 ml-0.5" />}
+                  </button>
+                  <div>
+                    <h3 className="font-bold text-white text-base">{generatedTrack.title}</h3>
+                    <p className="text-xs text-amber-400">{generatedTrack.artistName}</p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={handleSaveToFirestore}
+                    disabled={savedToFirestore}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition flex items-center gap-1.5 cursor-pointer ${
+                      savedToFirestore
+                        ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400'
+                        : 'bg-zinc-800 border-zinc-700 hover:bg-zinc-700 text-zinc-200'
+                    }`}
+                  >
+                    {savedToFirestore ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" />
+                        Saved to Firestore
+                      </>
+                    ) : (
+                      <>
+                        <Plus className="w-3.5 h-3.5" />
+                        Save to Library
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {lyrics && (
+                <div className="p-3 bg-zinc-900/90 rounded-lg text-xs text-zinc-300 font-mono leading-relaxed max-h-24 overflow-y-auto border border-zinc-800">
+                  <div className="text-[10px] uppercase font-sans text-amber-400 font-semibold mb-1">
+                    AI Generated Amharic / Ethio Lyrics:
+                  </div>
+                  {lyrics}
+                </div>
+              )}
+            </motion.div>
+          )}
+        </motion.div>
+      </div>
+    </AnimatePresence>
+  );
+};

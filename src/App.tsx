@@ -1,0 +1,200 @@
+import React, { useState } from 'react';
+import { LanguageProvider } from './context/LanguageContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { PlayerProvider, usePlayer } from './context/PlayerContext';
+
+import { Sidebar } from './components/Sidebar';
+import { Navbar } from './components/Navbar';
+import { FloatingPlayer } from './components/FloatingPlayer';
+import { LyricsPane } from './components/LyricsPane';
+import { OnboardingModal } from './components/OnboardingModal';
+import { AudioQualityModal } from './components/AudioQualityModal';
+import { MusicGeneratorModal } from './components/MusicGeneratorModal';
+import { LiveVoiceModal } from './components/LiveVoiceModal';
+
+import { HomeView } from './views/HomeView';
+import { LandingView } from './views/LandingView';
+import { SearchView } from './views/SearchView';
+import { LibraryView } from './views/LibraryView';
+import { OfflineView } from './views/OfflineView';
+import { ArtistDashboardView } from './views/ArtistDashboardView';
+import { AdminDashboardView } from './views/AdminDashboardView';
+import { SettingsView } from './views/SettingsView';
+import { PlaylistsView } from './views/PlaylistsView';
+import { ArtistOnboardingView } from './views/ArtistOnboardingView';
+
+function MainApp() {
+  const { user } = useAuth();
+  const { isLyricsOpen, setIsLyricsOpen, playSong } = usePlayer();
+
+  const [currentTab, setCurrentTab] = useState<string>('landing');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [showQualityModal, setShowQualityModal] = useState<boolean>(false);
+  const [showMusicModal, setShowMusicModal] = useState<boolean>(false);
+  const [showVoiceModal, setShowVoiceModal] = useState<boolean>(false);
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(
+    user ? !user.onboardingCompleted : false
+  );
+
+  const renderView = () => {
+    switch (currentTab) {
+      case 'home':
+        return <HomeView onNavigateToArtist={() => setCurrentTab('artist-studio')} />;
+      case 'search':
+        return <SearchView query={searchQuery} setQuery={setSearchQuery} />;
+      case 'library':
+        return <LibraryView />;
+      case 'playlists':
+        return <PlaylistsView />;
+      case 'offline':
+        return <OfflineView />;
+      case 'artist-studio':
+        return <ArtistDashboardView onSwitchToListener={() => setCurrentTab('home')} />;
+      case 'admin-panel':
+        return <AdminDashboardView />;
+      case 'settings':
+        return <SettingsView />;
+      default:
+        return <HomeView onNavigateToArtist={() => setCurrentTab('artist-studio')} />;
+    }
+  };
+
+  // If on artist-onboarding flow
+  if (currentTab === 'artist-onboarding') {
+    return (
+      <ArtistOnboardingView
+        onComplete={() => setCurrentTab('artist-studio')}
+        onCancel={() => setCurrentTab('landing')}
+        onSwitchToLogin={() => setCurrentTab('landing')}
+      />
+    );
+  }
+
+  // Standalone full-screen layout for Artist Studio
+  if (currentTab === 'artist-studio') {
+    return (
+      <div className="min-h-screen bg-[#131315] text-[#e5e1e4] font-sans antialiased select-none">
+        <ArtistDashboardView onSwitchToListener={() => setCurrentTab('home')} />
+        <FloatingPlayer openLyrics={() => setIsLyricsOpen(!isLyricsOpen)} />
+        {isLyricsOpen && <LyricsPane onClose={() => setIsLyricsOpen(false)} />}
+        <LiveVoiceModal
+          isOpen={showVoiceModal}
+          onClose={() => setShowVoiceModal(false)}
+        />
+      </div>
+    );
+  }
+
+  // Standalone full-screen layout for Admin Panel
+  if (currentTab === 'admin-panel') {
+    return (
+      <div className="min-h-screen bg-[#131315] text-[#e5e1e4] font-sans antialiased select-none">
+        <AdminDashboardView />
+        <FloatingPlayer openLyrics={() => setIsLyricsOpen(!isLyricsOpen)} />
+        {isLyricsOpen && <LyricsPane onClose={() => setIsLyricsOpen(false)} />}
+      </div>
+    );
+  }
+
+  // If user is unauthenticated or on landing page, display standalone landing view
+  if (!user || currentTab === 'landing') {
+    return (
+      <div className="min-h-screen bg-[#131315] text-[#e5e1e4] font-sans antialiased select-none">
+        <LandingView
+          onNavigate={(tab) => {
+            if (tab === 'artist-onboarding') {
+              setCurrentTab('artist-onboarding');
+              return;
+            }
+            if (!user) {
+              return;
+            }
+            setCurrentTab(tab);
+          }}
+          onLoginSuccess={() => setCurrentTab('home')}
+          onStartArtistOnboarding={() => setCurrentTab('artist-onboarding')}
+        />
+        {/* Floating Bottom Music Player Bar if track is playing */}
+        <FloatingPlayer openLyrics={() => setIsLyricsOpen(!isLyricsOpen)} />
+        {isLyricsOpen && <LyricsPane onClose={() => setIsLyricsOpen(false)} />}
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#131315] text-[#e5e1e4] font-sans antialiased select-none selection:bg-[#00ddfa] selection:text-black">
+      {/* Sidebar Navigation */}
+      <Sidebar
+        currentTab={currentTab}
+        setCurrentTab={setCurrentTab}
+        openMusicModal={() => setShowMusicModal(true)}
+        openVoiceModal={() => setShowVoiceModal(true)}
+      />
+
+      {/* Top Navbar */}
+      <Navbar
+        searchQuery={searchQuery}
+        setSearchQuery={(q) => {
+          setSearchQuery(q);
+          if (currentTab !== 'search') setCurrentTab('search');
+        }}
+        onSearchFocus={() => {
+          if (currentTab !== 'search') setCurrentTab('search');
+        }}
+        openQualityModal={() => setShowQualityModal(true)}
+        openMusicModal={() => setShowMusicModal(true)}
+        openVoiceModal={() => setShowVoiceModal(true)}
+      />
+
+      {/* Main Content Area */}
+      <main className="pt-24 pb-32 px-8 md:ml-72 min-h-screen bg-[#131315]">
+        {renderView()}
+      </main>
+
+      {/* Floating Bottom Music Player Bar */}
+      <FloatingPlayer openLyrics={() => setIsLyricsOpen(!isLyricsOpen)} />
+
+      {/* Synchronized LRC Lyrics Side Drawer */}
+      {isLyricsOpen && <LyricsPane onClose={() => setIsLyricsOpen(false)} />}
+
+      {/* Audio Quality & Data Saver Modal */}
+      <AudioQualityModal
+        isOpen={showQualityModal}
+        onClose={() => setShowQualityModal(false)}
+      />
+
+      {/* Lyria 3 AI Music Generator Studio Modal */}
+      <MusicGeneratorModal
+        isOpen={showMusicModal}
+        onClose={() => setShowMusicModal(false)}
+        onTrackCreated={(track) => {
+          playSong(track);
+        }}
+      />
+
+      {/* Gemini 3.1 Live Voice Conversation Modal */}
+      <LiveVoiceModal
+        isOpen={showVoiceModal}
+        onClose={() => setShowVoiceModal(false)}
+      />
+
+      {/* User Onboarding Preferences Modal */}
+      <OnboardingModal
+        isOpen={showOnboarding}
+        onClose={() => setShowOnboarding(false)}
+      />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <LanguageProvider>
+      <AuthProvider>
+        <PlayerProvider>
+          <MainApp />
+        </PlayerProvider>
+      </AuthProvider>
+    </LanguageProvider>
+  );
+}

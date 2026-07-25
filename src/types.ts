@@ -1,0 +1,116 @@
+export type UserRole = 'listener' | 'artist' | 'admin' | 'guest';
+
+export type Language = 'en' | 'am' | 'om' | 'ti';
+
+export type Bitrate = 'auto' | '32k' | '64k' | '96k' | '128k' | '192k';
+
+export type NetworkCondition = 'good' | 'slow' | 'offline';
+
+export interface UserSettings {
+  dataSaver: boolean;
+  preferredQuality: Bitrate;
+  language: Language;
+  autoPlayNext: boolean;
+}
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  phone?: string;
+  role: UserRole;
+  avatarUrl?: string;
+  settings: UserSettings;
+  onboardingCompleted: boolean;
+  savedGenres: string[];
+  savedArtists: string[];
+  createdAt: string;
+}
+
+export interface Artist {
+  id: string;
+  name: string;
+  stageName: string;
+  bio: string;
+  imageUrl: string;
+  verified: boolean;
+  genre: string;
+  socialLinks?: {
+    youtube?: string;
+    instagram?: string;
+    telegram?: string;
+  };
+  totalPlays: number;
+  followers: number;
+  regionStats?: Record<string, number>;
+}
+
+export interface LRCLine {
+  time: number; // in seconds
+  text: string;
+  amharicText?: string;
+}
+
+export interface Lyrics {
+  id: string;
+  songId: string;
+  plainText: string;
+  lrcLines: LRCLine[];
+  language: string;
+  uploadedBy: string;
+  status: 'pending' | 'approved' | 'rejected';
+  rejectionReason?: string;
+  updatedAt: string;
+}
+
+export interface Song {
+  id: string;
+  title: string;
+  amharicTitle?: string;
+  artistId: string;
+  artistName: string;
+  albumTitle?: string;
+  genre: string;
+  duration: number; // seconds
+  fileUrls: {
+    '32k'?: string;
+    '64k'?: string;
+    '128k'?: string;
+    '192k'?: string;
+  };
+  coverUrl: string;
+  lyricsId?: string;
+  playCount: number;
+  approved: boolean;
+  isFeatured?: boolean;
+  isTrending?: boolean;
+  releaseDate: string;
+  scaleType?: 'tizita' | 'bati' | 'ambassel' | 'anchihoye' | 'modern';
+}
+
+export interface Playlist {
+  id: string;
+  title: string;
+  description?: string;
+  userId: string;
+  songIds: string[];
+  coverUrl?: string;
+  isPublic: boolean;
+  createdAt: string;
+}
+
+export interface OfflineTrack {
+  song: Song;
+  lyrics?: Lyrics;
+  downloadedAt: number;
+  sizeBytes: number;
+  audioBlobUrl?: string;
+}
+
+export interface SystemMetrics {
+  totalStreams: number;
+  averageBufferingMs: number;
+  bitrateDistribution: Record<string, number>;
+  cdnBandwidthMbps: number;
+  downloadSuccessRate: number;
+}

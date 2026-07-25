@@ -1,0 +1,6 @@
+{
+  "name": "Zema - Ethiopian Music Platform",
+  "description": "A web-first Ethiopian music streaming platform featuring adaptive low-bandwidth streaming, synchronized LRC lyrics, artist uploads, offline downloads, and multi-language support (Amharic & English).",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
