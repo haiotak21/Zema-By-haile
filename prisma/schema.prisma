@@ -1,0 +1,33 @@
+// Prisma Schema for Zema Music Platform
+// Source of truth for database models & Role enum
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// Single source of truth for Role Enum (Strictly Lowercase)
+enum Role {
+  listener
+  artist
+  admin
+  superadmin
+  guest
+}
+
+model User {
+  id                  String   @id @default(uuid())
+  name                String
+  email               String   @unique
+  phone               String?
+  role                Role     @default(listener)
+  avatarUrl           String?
+  onboardingCompleted Boolean  @default(false)
+  savedGenres         String[]
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}

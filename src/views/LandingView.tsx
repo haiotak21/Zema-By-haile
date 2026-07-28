@@ -108,7 +108,16 @@ export const LandingView: React.FC<LandingViewProps> = ({
           setAuthError('Please enter your email or phone number');
           return;
         }
-        await login(authEmail.trim());
+        await login(authEmail.trim(), authPassword);
+        const cleanEmail = authEmail.trim().toLowerCase();
+        const isAdminUser = cleanEmail === 'haileatzema@gmail.com' || cleanEmail === 'haileadmin@gmail.com';
+        if (isAdminUser) {
+          setShowAuthModal(null);
+          if (onNavigate) {
+            onNavigate('admin-panel');
+          }
+          return;
+        }
       } else {
         if (!authName.trim() || (!authEmail.trim() && !authPhone.trim())) {
           setAuthError('Please enter your name and email or phone');
@@ -460,41 +469,37 @@ export const LandingView: React.FC<LandingViewProps> = ({
           <div className="hidden md:flex items-center gap-8">
             <button
               onClick={() => setActiveTab('discover')}
-              className={`font-semibold text-sm transition-colors cursor-pointer ${
-                activeTab === 'discover'
+              className={`font-semibold text-sm transition-colors cursor-pointer ${activeTab === 'discover'
                   ? 'text-[#00daf6] border-b-2 border-[#00daf6] pb-1'
                   : 'text-[#bac9cd] hover:text-[#00daf6]'
-              }`}
+                }`}
             >
               Discover
             </button>
             <button
               onClick={() => setActiveTab('trending')}
-              className={`font-semibold text-sm transition-colors cursor-pointer ${
-                activeTab === 'trending'
+              className={`font-semibold text-sm transition-colors cursor-pointer ${activeTab === 'trending'
                   ? 'text-[#00daf6] border-b-2 border-[#00daf6] pb-1'
                   : 'text-[#bac9cd] hover:text-[#00daf6]'
-              }`}
+                }`}
             >
               Trending
             </button>
             <button
               onClick={() => setActiveTab('library')}
-              className={`font-semibold text-sm transition-colors cursor-pointer ${
-                activeTab === 'library'
+              className={`font-semibold text-sm transition-colors cursor-pointer ${activeTab === 'library'
                   ? 'text-[#00daf6] border-b-2 border-[#00daf6] pb-1'
                   : 'text-[#bac9cd] hover:text-[#00daf6]'
-              }`}
+                }`}
             >
               Library
             </button>
             <button
               onClick={() => setActiveTab('premium')}
-              className={`font-semibold text-sm transition-colors cursor-pointer ${
-                activeTab === 'premium'
+              className={`font-semibold text-sm transition-colors cursor-pointer ${activeTab === 'premium'
                   ? 'text-[#00daf6] border-b-2 border-[#00daf6] pb-1'
                   : 'text-[#bac9cd] hover:text-[#00daf6]'
-              }`}
+                }`}
             >
               Premium
             </button>
@@ -1446,17 +1451,15 @@ export const LandingView: React.FC<LandingViewProps> = ({
               <div className="inline-flex items-center p-1.5 rounded-2xl bg-[#201f22] border border-white/10 mt-4">
                 <button
                   onClick={() => setBillingCycle('monthly')}
-                  className={`px-5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                    billingCycle === 'monthly' ? 'bg-[#00ddfa] text-[#001f25] shadow-lg' : 'text-[#bac9cd]'
-                  }`}
+                  className={`px-5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${billingCycle === 'monthly' ? 'bg-[#00ddfa] text-[#001f25] shadow-lg' : 'text-[#bac9cd]'
+                    }`}
                 >
                   Monthly Billing
                 </button>
                 <button
                   onClick={() => setBillingCycle('yearly')}
-                  className={`px-5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                    billingCycle === 'yearly' ? 'bg-[#00ddfa] text-[#001f25] shadow-lg' : 'text-[#bac9cd]'
-                  }`}
+                  className={`px-5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${billingCycle === 'yearly' ? 'bg-[#00ddfa] text-[#001f25] shadow-lg' : 'text-[#bac9cd]'
+                    }`}
                 >
                   <span>Yearly Billing</span>
                   <span className="bg-amber-400 text-zinc-950 text-[9px] font-extrabold px-1.5 py-0.5 rounded-md uppercase">Save 25%</span>
@@ -1986,8 +1989,8 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   {isSubmittingAuth
                     ? 'Processing...'
                     : showAuthModal === 'login'
-                    ? 'Sign In'
-                    : 'Create Account'}
+                      ? 'Sign In'
+                      : 'Create Account'}
                 </button>
               </form>
 

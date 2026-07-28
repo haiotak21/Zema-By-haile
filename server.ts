@@ -3,6 +3,7 @@ import express from 'express';
 import http from 'http';
 import path from 'path';
 import multer from 'multer';
+import nodeCrypto from 'node:crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Modality } from '@google/genai';
@@ -86,13 +87,62 @@ app.post('/api/auth/register', (req, res) => {
   };
 
   mockUsers.push(newUser);
-  res.json({ token: `jwt-token-${newUser.id}`, user: newUser });
+  const token = signJWT({ id: newUser.id, email: newUser.email, role: newUser.role, name: newUser.name });
+  setAuthCookie(res, token);
+  res.json({ token, user: newUser });
 });
 
 app.post('/api/auth/login', (req, res) => {
-  const { emailOrPhone } = req.body;
-  const user = mockUsers.find((u) => u.email === emailOrPhone || u.phone === emailOrPhone) || mockUsers[0];
-  res.json({ token: `jwt-token-${user.id}`, user });
+  const { emailOrPhone, password } = req.body;
+  const clean = (emailOrPhone || '').trim().toLowerCase();
+
+  // 1. Super Admin Credentials (Full Access)
+  if (clean === 'haileatzema@gmail.com') {
+    const superAdminUser: User = {
+      id: 'super-admin-01',
+      name: 'Haile T.',
+      email: 'Haileatzema@gmail.com',
+      role: 'superadmin',
+      avatarUrl: 'https://lh3.googleusercontent.com/aida-public/AB6AXuCW6hYfhF3xA7yM5I0FWgTrZn5Sg9fQkXuZwz7J7il4FATyfjbApxuVdEjYbmXFCa4U7vZLTXiEa5iCqfTYBnXicUP5I-gNDRkib0dXSgTuTz_sBMxhxjs2uyjbzuyQkfdji9NVYkb22yF1iJYCnhiRDqUzg8saMQAHERL9pO-xBk_5gBLO5pQ34a0lQ6gFKb5i2tfxzGJcRtR8PSA2kNhijNHjJ-4kVBic-B0MDEtetILtKxJ5IC5HvIABgYTfkZ4cQ_5tK_CaZoc',
+      settings: { dataSaver: true, preferredQuality: '192k', language: 'en', autoPlayNext: true },
+      onboardingCompleted: true,
+      savedGenres: ['Ethio-Jazz'],
+      savedArtists: [],
+      createdAt: new Date().toISOString(),
+    };
+    const token = signJWT({ id: superAdminUser.id, email: superAdminUser.email, role: superAdminUser.role, name: superAdminUser.name });
+    setAuthCookie(res, token);
+    return res.json({ token, user: superAdminUser });
+  }
+
+  // 2. Normal Admin Credentials (Staff / Moderator)
+  if (clean === 'haileadmin@gmail.com') {
+    const adminUser: User = {
+      id: 'admin-staff-01',
+      name: 'Zema Admin',
+      email: 'Haileadmin@gmail.com',
+      role: 'admin',
+      avatarUrl: 'https://lh3.googleusercontent.com/aida-public/AB6AXuCj5uaq1J6F8fZDFw7ZPM_RiV0nl_U6bCdzjtesBc6_X1TSWfNtqEwlK5gVBH114HDp9p0UrhWCZZ1s1GDMoqiCoG5WwUCpJw-0EJS_YnkfrQ_A1MrA2zCvwN9upqwfZJ0ejNdUwOCUjg4wMqtZSi2pOixxOWEYGN-fYiTAPvhMl1uBmLgvp-QI-yLZWf-LaxqCv_dg97nja7JW6Afsi76tXPEr91j4sgbsf5ouVVOBaHlyWMPmpbmX5wzthypEoAKJnjusL__OEzU',
+      settings: { dataSaver: true, preferredQuality: '192k', language: 'en', autoPlayNext: true },
+      onboardingCompleted: true,
+      savedGenres: ['Ethio-Pop'],
+      savedArtists: [],
+      createdAt: new Date().toISOString(),
+    };
+    const token = signJWT({ id: adminUser.id, email: adminUser.email, role: adminUser.role, name: adminUser.name });
+    setAuthCookie(res, token);
+    return res.json({ token, user: adminUser });
+  }
+
+  const user = mockUsers.find((u) => u.email === clean || u.phone === clean) || mockUsers[0];
+  const token = signJWT({ id: user.id, email: user.email, role: user.role, name: user.name });
+  setAuthCookie(res, token);
+  res.json({ token, user });
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  clearAuthCookie(res);
+  res.json({ success: true, message: 'Logged out successfully' });
 });
 
 app.post('/api/onboarding/save', (req, res) => {
@@ -261,14 +311,175 @@ app.post('/api/lyrics/:songId', (req, res) => {
   res.json({ success: true, lyrics: lyric });
 });
 
-// Admin Moderation Endpoints
-app.get('/api/admin/pending-approvals', (req, res) => {
+// --- CRYPTOGRAPHIC JWT SIGNING & VERIFICATION ENGINE (HMAC SHA256) ---
+// 1. Strict Startup Guard: Server refuses to start if JWT_SECRET is missing or empty
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET.trim() === '') {
+  console.error('❌ FATAL SECURITY FAILURE: JWT_SECRET environment variable is missing or empty!');
+  console.error('The server refuses to start without an explicit, cryptographically secure JWT_SECRET.');
+  process.exit(1);
+}
+
+const JWT_SECRET: string = process.env.JWT_SECRET;
+
+// Cookie Parsing Helper Function
+const parseCookies = (req: express.Request): Record<string, string> => {
+  const list: Record<string, string> = {};
+  const rc = req.headers.cookie;
+  if (rc) {
+    rc.split(';').forEach((cookie) => {
+      const parts = cookie.split('=');
+      const name = parts.shift()?.trim();
+      const val = parts.join('=').trim();
+      if (name) list[name] = decodeURIComponent(val);
+    });
+  }
+  return list;
+};
+
+// Set HttpOnly Cookie Helper (XSS Protection)
+// TODO (Production Launch Checklist): Reduce Access Token TTL to 15-30 minutes in production paired with Refresh Token flow.
+const setAuthCookie = (res: express.Response, token: string) => {
+  const isProduction = process.env.NODE_ENV === 'production';
+  const maxAge = isProduction ? 900 : 86400; // 15 mins in prod, 24 hrs in dev
+  const cookieHeader = `zema_token=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${isProduction ? '; Secure' : ''}`;
+  res.setHeader('Set-Cookie', cookieHeader);
+};
+
+// Clear HttpOnly Cookie Helper
+const clearAuthCookie = (res: express.Response) => {
+  res.setHeader('Set-Cookie', 'zema_token=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+};
+
+function base64UrlEncode(str: string | Buffer): string {
+  return (typeof str === 'string' ? Buffer.from(str) : str)
+    .toString('base64')
+    .replace(/=/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_');
+}
+
+function base64UrlDecode(str: string): string {
+  let base64 = str.replace(/-/g, '+').replace(/_/g, '/');
+  while (base64.length % 4) base64 += '=';
+  return Buffer.from(base64, 'base64').toString('utf8');
+}
+
+function signJWT(payload: object, expiresInSeconds = 86400): string {
+  const header = { alg: 'HS256', typ: 'JWT' };
+  const now = Math.floor(Date.now() / 1000);
+  const fullPayload = { ...payload, iat: now, exp: now + expiresInSeconds };
+
+  const encodedHeader = base64UrlEncode(JSON.stringify(header));
+  const encodedPayload = base64UrlEncode(JSON.stringify(fullPayload));
+
+  const signature = nodeCrypto
+    .createHmac('sha256', JWT_SECRET)
+    .update(`${encodedHeader}.${encodedPayload}`)
+    .digest();
+
+  const encodedSignature = base64UrlEncode(signature);
+  return `${encodedHeader}.${encodedPayload}.${encodedSignature}`;
+}
+
+function verifyJWT(token: string): any {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+
+  const [encodedHeader, encodedPayload, encodedSignature] = parts;
+  const expectedSignature = base64UrlEncode(
+    nodeCrypto
+      .createHmac('sha256', JWT_SECRET)
+      .update(`${encodedHeader}.${encodedPayload}`)
+      .digest()
+  );
+
+  if (encodedSignature.length !== expectedSignature.length) return null;
+  try {
+    if (!nodeCrypto.timingSafeEqual(Buffer.from(encodedSignature), Buffer.from(expectedSignature))) {
+      return null; // Tampered token signature
+    }
+  } catch {
+    return null;
+  }
+
+  const payload = JSON.parse(base64UrlDecode(encodedPayload));
+  const now = Math.floor(Date.now() / 1000);
+  if (payload.exp && payload.exp < now) return null; // Token expired
+
+  return payload;
+}
+
+// Extend Express Request interface for req.user
+declare global {
+  namespace Express {
+    interface Request {
+      user?: {
+        id: string;
+        email: string;
+        name?: string;
+        role: 'listener' | 'artist' | 'admin' | 'superadmin';
+      };
+    }
+  }
+}
+
+// 1. authenticateJWT Middleware: Strictly verifies HttpOnly zema_token cookie & JWT signature
+const authenticateJWT = (req: express.Request, res: express.Response, next: express.NextFunction) => {
+  const cookies = parseCookies(req);
+  const token = cookies.zema_token;
+
+  if (!token) {
+    return res.status(401).json({ error: 'Unauthorized: Missing secure httpOnly authentication cookie' });
+  }
+
+  const decoded = verifyJWT(token);
+
+  if (!decoded || !decoded.role) {
+    return res.status(401).json({ error: 'Unauthorized: Forged, tampered, or expired JWT token signature' });
+  }
+
+  // Strictly attach verified user payload from cryptographically signed token
+  req.user = {
+    id: decoded.id,
+    email: decoded.email,
+    name: decoded.name,
+    role: decoded.role,
+  };
+
+  next();
+};
+
+// 2. requireRole Middleware: Enforces permissions strictly reading from verified req.user.role
+const requireRole = (...allowedRoles: string[]) => {
+  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (!req.user || !req.user.role) {
+      return res.status(401).json({ error: 'Unauthorized: User identity not verified' });
+    }
+
+    const userRole = req.user.role.toLowerCase();
+    const normalizedAllowed = allowedRoles.map((r) => r.toLowerCase());
+
+    if (!normalizedAllowed.includes(userRole)) {
+      return res.status(403).json({
+        error: `Forbidden: Insufficient privileges. Required role: [${allowedRoles.join(', ')}]. Provided role: [${req.user.role}]`,
+        requiredRoles: allowedRoles,
+        providedRole: req.user.role,
+      });
+    }
+
+    next();
+  };
+};
+
+// --- MODERATION ROUTES (Accessible by ADMIN & SUPER_ADMIN with verified JWT) ---
+app.get('/api/admin/pending-approvals', authenticateJWT, requireRole('admin', 'superadmin'), (req, res) => {
   const pendingSongs = songs.filter((s) => !s.approved);
   const pendingLyrics = lyricsList.filter((l) => l.status === 'pending');
   res.json({ pendingSongs, pendingLyrics });
 });
 
-app.post('/api/admin/moderate-song', (req, res) => {
+app.post('/api/admin/moderate-song', authenticateJWT, requireRole('admin', 'superadmin'), (req, res) => {
   const { songId, approve } = req.body;
   const song = songs.find((s) => s.id === songId);
   if (song) {
@@ -277,7 +488,7 @@ app.post('/api/admin/moderate-song', (req, res) => {
   res.json({ success: true, song });
 });
 
-app.post('/api/admin/moderate-lyrics', (req, res) => {
+app.post('/api/admin/moderate-lyrics', authenticateJWT, requireRole('admin', 'superadmin'), (req, res) => {
   const { lyricsId, approve, rejectionReason } = req.body;
   const lyric = lyricsList.find((l) => l.id === lyricsId);
   if (lyric) {
@@ -287,8 +498,41 @@ app.post('/api/admin/moderate-lyrics', (req, res) => {
   res.json({ success: true, lyrics: lyric });
 });
 
-app.get('/api/admin/metrics', (req, res) => {
+app.get('/api/admin/metrics', authenticateJWT, requireRole('admin', 'superadmin'), (req, res) => {
   res.json(metrics);
+});
+
+// --- SUPER ADMIN ONLY ROUTES (Restricted to SUPER_ADMIN with verified JWT) ---
+app.get('/api/admin/system-settings', authenticateJWT, requireRole('superadmin'), (req, res) => {
+  res.json({
+    maintenanceMode: false,
+    maxUploadSizeMb: 25,
+    cdnCachingStrategy: 'aggressive',
+    rateLimitingPerMinute: 1000,
+    rbacVersion: 'v2.4',
+  });
+});
+
+app.get('/api/admin/manage-admins', authenticateJWT, requireRole('superadmin'), (req, res) => {
+  const adminAccounts = mockUsers.filter((u) => u.role === 'admin' || u.role === 'superadmin');
+  res.json({ admins: adminAccounts });
+});
+
+app.get('/api/admin/revenue-payouts', authenticateJWT, requireRole('superadmin'), (req, res) => {
+  res.json({
+    totalPlatformRevenueEtb: 14250000,
+    pendingArtistPayoutsEtb: 2180000,
+    payoutCycleStatus: 'HEALTHY',
+  });
+});
+
+app.get('/api/admin/security-logs', authenticateJWT, requireRole('superadmin'), (req, res) => {
+  res.json({
+    auditLogs: [
+      { id: 'log-1', action: 'CREATE_ADMIN_ACCOUNT', performer: 'Haileatzema@gmail.com', timestamp: new Date().toISOString() },
+      { id: 'log-2', action: 'UPDATE_SYSTEM_RBAC', performer: 'Haileatzema@gmail.com', timestamp: new Date().toISOString() },
+    ],
+  });
 });
 
 // Gemini AI Helper Route for Amharic Lyrics Translation & Music Insights

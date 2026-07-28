@@ -36,6 +36,14 @@ function MainApp() {
     user ? !user.onboardingCompleted : false
   );
 
+  React.useEffect(() => {
+    if (user) {
+      if (user.role === 'admin' || user.role === 'superadmin') {
+        if (currentTab !== 'admin-panel') setCurrentTab('admin-panel');
+      }
+    }
+  }, [user?.role]);
+
   const renderView = () => {
     switch (currentTab) {
       case 'home':
@@ -86,10 +94,10 @@ function MainApp() {
   }
 
   // Standalone full-screen layout for Admin Panel
-  if (currentTab === 'admin-panel') {
+  if (currentTab === 'admin-panel' || (user && (user.role === 'admin' || user.role === 'superadmin') && currentTab === 'landing')) {
     return (
       <div className="min-h-screen bg-[#131315] text-[#e5e1e4] font-sans antialiased select-none">
-        <AdminDashboardView />
+        <AdminDashboardView onSwitchToListener={() => setCurrentTab('home')} />
         <FloatingPlayer openLyrics={() => setIsLyricsOpen(!isLyricsOpen)} />
         {isLyricsOpen && <LyricsPane onClose={() => setIsLyricsOpen(false)} />}
       </div>
@@ -102,16 +110,21 @@ function MainApp() {
       <div className="min-h-screen bg-[#131315] text-[#e5e1e4] font-sans antialiased select-none">
         <LandingView
           onNavigate={(tab) => {
-            if (tab === 'artist-onboarding') {
-              setCurrentTab('artist-onboarding');
-              return;
-            }
-            if (!user) {
-              return;
-            }
             setCurrentTab(tab);
           }}
-          onLoginSuccess={() => setCurrentTab('home')}
+          onLoginSuccess={() => {
+            const saved = localStorage.getItem('zema_user');
+            if (saved) {
+              try {
+                const parsed = JSON.parse(saved);
+                if (parsed.role === 'admin' || parsed.role === 'superadmin') {
+                  setCurrentTab('admin-panel');
+                  return;
+                }
+              } catch {}
+            }
+            setCurrentTab('home');
+          }}
           onStartArtistOnboarding={() => setCurrentTab('artist-onboarding')}
         />
         {/* Floating Bottom Music Player Bar if track is playing */}

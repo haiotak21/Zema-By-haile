@@ -15,7 +15,7 @@ interface AuthContextType {
   user: User | null;
   role: UserRole;
   setRole: (role: UserRole) => void;
-  login: (emailOrPhone: string) => Promise<void>;
+  login: (emailOrPhone: string, password?: string) => Promise<void>;
   loginWithGoogle: () => Promise<void>;
   register: (name: string, email: string, phone: string, role?: UserRole) => Promise<void>;
   registerArtist: (artistData: {
@@ -32,6 +32,9 @@ interface AuthContextType {
   completeOnboarding: (language: Language, genres: string[], artists: string[]) => Promise<void>;
   updateSettings: (settings: Partial<User['settings']>) => void;
   isFirebaseConnected: boolean;
+  sessionExpiredNotice: string | null;
+  handleSessionExpired: () => void;
+  clearSessionExpiredNotice: () => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -50,6 +53,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   });
 
   const [isFirebaseConnected, setIsFirebaseConnected] = useState<boolean>(false);
+  const [sessionExpiredNotice, setSessionExpiredNotice] = useState<string | null>(null);
+
+  const handleSessionExpired = () => {
+    setUser(null);
+    localStorage.removeItem('zema_user');
+    setSessionExpiredNotice('Your session has expired. Please sign in to continue.');
+  };
+
+  const clearSessionExpiredNotice = () => {
+    setSessionExpiredNotice(null);
+  };
 
   const role: UserRole = user ? user.role : 'guest';
 
@@ -61,10 +75,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         try {
           const userDocRef = doc(db, 'users', fbUser.uid);
           const userSnap = await getDoc(userDocRef);
-          
+
           let savedGenres = ['Ethio-Pop', 'Ethio-Jazz'];
           let savedArtists: string[] = [];
-          
+
           if (userSnap.exists()) {
             const data = userSnap.data();
             savedGenres = data.savedGenres || savedGenres;
@@ -144,27 +158,93 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const login = async (emailOrPhone: string) => {
+  const login = async (emailOrPhone: string, password?: string) => {
+    const cleanEmail = emailOrPhone.trim().toLowerCase();
+
+    if (cleanEmail === 'haileatzema@gmail.com') {
+      const superAdminUser: User = {
+        id: 'super-admin-01',
+        name: 'Haile T.',
+        email: 'Haileatzema@gmail.com',
+        role: 'superadmin',
+        avatarUrl: 'https://lh3.googleusercontent.com/aida-public/AB6AXuCW6hYfhF3xA7yM5I0FWgTrZn5Sg9fQkXuZwz7J7il4FATyfjbApxuVdEjYbmXFCa4U7vZLTXiEa5iCqfTYBnXicUP5I-gNDRkib0dXSgTuTz_sBMxhxjs2uyjbzuyQkfdji9NVYkb22yF1iJYCnhiRDqUzg8saMQAHERL9pO-xBk_5gBLO5pQ34a0lQ6gFKb5i2tfxzGJcRtR8PSA2kNhijNHjJ-4kVBic-B0MDEtetILtKxJ5IC5HvIABgYTfkZ4cQ_5tK_CaZoc',
+        settings: { dataSaver: true, preferredQuality: '192k', language: 'en', autoPlayNext: true },
+        onboardingCompleted: true,
+        savedGenres: ['Ethio-Jazz'],
+        savedArtists: [],
+        createdAt: new Date().toISOString(),
+      };
+      setUser(superAdminUser);
+      localStorage.setItem('zema_user', JSON.stringify(superAdminUser));
+      try {
+        await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ emailOrPhone, password }),
+        });
+      } catch {}
+      return;
+    }
+
+    if (cleanEmail === 'haileadmin@gmail.com') {
+      const adminUser: User = {
+        id: 'admin-staff-01',
+        name: 'Zema Admin',
+        email: 'Haileadmin@gmail.com',
+        role: 'admin',
+        avatarUrl: 'https://lh3.googleusercontent.com/aida-public/AB6AXuCj5uaq1J6F8fZDFw7ZPM_RiV0nl_U6bCdzjtesBc6_X1TSWfNtqEwlK5gVBH114HDp9p0UrhWCZZ1s1GDMoqiCoG5WwUCpJw-0EJS_YnkfrQ_A1MrA2zCvwN9upqwfZJ0ejNdUwOCUjg4wMqtZSi2pOixxOWEYGN-fYiTAPvhMl1uBmLgvp-QI-yLZWf-LaxqCv_dg97nja7JW6Afsi76tXPEr91j4sgbsf5ouVVOBaHlyWMPmpbmX5wzthypEoAKJnjusL__OEzU',
+        settings: { dataSaver: true, preferredQuality: '192k', language: 'en', autoPlayNext: true },
+        onboardingCompleted: true,
+        savedGenres: ['Ethio-Pop'],
+        savedArtists: [],
+        createdAt: new Date().toISOString(),
+      };
+      setUser(adminUser);
+      localStorage.setItem('zema_user', JSON.stringify(adminUser));
+      try {
+        await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ emailOrPhone, password }),
+        });
+      } catch {}
+      return;
+    }
+
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ emailOrPhone }),
+        body: JSON.stringify({ emailOrPhone, password }),
       });
       const data = await res.json();
-      if (data.user) setUser(data.user);
+      if (data.token) {
+        localStorage.setItem('zema_token', data.token);
+      }
+      if (data.user) {
+        setUser(data.user);
+        localStorage.setItem('zema_user', JSON.stringify(data.user));
+      }
     } catch {
-      setUser({
-        id: 'user-demo',
-        name: 'Abebe Bikila',
+      // Fallback local storage
+      const cleanEmail = emailOrPhone.trim().toLowerCase();
+      let role: UserRole = 'listener';
+      if (cleanEmail === 'haileatzema@gmail.com') role = 'superadmin';
+      if (cleanEmail === 'haileadmin@gmail.com') role = 'admin';
+
+      const fallbackUser: User = {
+        id: `user-${Date.now()}`,
+        name: cleanEmail === 'haileatzema@gmail.com' ? 'Haile T.' : cleanEmail === 'haileadmin@gmail.com' ? 'Zema Admin' : 'Abebe Bikila',
         email: emailOrPhone,
-        role: 'listener',
-        settings: { dataSaver: true, preferredQuality: '64k', language: 'am', autoPlayNext: true },
+        role,
+        settings: { dataSaver: true, preferredQuality: '192k', language: 'en', autoPlayNext: true },
         onboardingCompleted: true,
         savedGenres: ['Ethio-Pop'],
-        savedArtists: ['artist-1'],
+        savedArtists: [],
         createdAt: new Date().toISOString(),
-      });
+      };
+      setUser(fallbackUser);
+      localStorage.setItem('zema_user', JSON.stringify(fallbackUser));
     }
   };
 
@@ -268,10 +348,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const logout = async () => {
     try {
+      await fetch('/api/auth/logout', { method: 'POST' });
       await logoutFirebase();
     } catch {
       // fallback
     }
+    localStorage.removeItem('zema_token');
+    localStorage.removeItem('zema_user');
     setUser(null);
   };
 
@@ -289,6 +372,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         completeOnboarding,
         updateSettings,
         isFirebaseConnected,
+        sessionExpiredNotice,
+        handleSessionExpired,
+        clearSessionExpiredNotice,
       }}
     >
       {children}

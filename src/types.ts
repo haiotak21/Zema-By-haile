@@ -1,4 +1,4 @@
-export type UserRole = 'listener' | 'artist' | 'admin' | 'guest';
+export type UserRole = 'listener' | 'artist' | 'admin' | 'superadmin' | 'guest';
 
 export type Language = 'en' | 'am' | 'om' | 'ti';
 
