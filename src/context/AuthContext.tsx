@@ -67,6 +67,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const role: UserRole = user ? user.role : 'guest';
 
+  // Silent token refresh every 14 minutes before 15m access token expires
+  useEffect(() => {
+    if (!user) return;
+    const interval = setInterval(async () => {
+      try {
+        const storedRefreshToken = localStorage.getItem('zema_refresh_token');
+        const res = await fetch('/api/auth/refresh', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken: storedRefreshToken }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.token) localStorage.setItem('zema_token', data.token);
+          if (data.refreshToken) localStorage.setItem('zema_refresh_token', data.refreshToken);
+        } else {
+          handleSessionExpired();
+        }
+      } catch {
+        // silent fail during network offline
+      }
+    }, 14 * 60 * 1000);
+
+    return () => clearInterval(interval);
+  }, [user]);
+
   useEffect(() => {
     // Listen to Firebase Auth state
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
@@ -220,6 +246,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const data = await res.json();
       if (data.token) {
         localStorage.setItem('zema_token', data.token);
+      }
+      if (data.refreshToken) {
+        localStorage.setItem('zema_refresh_token', data.refreshToken);
       }
       if (data.user) {
         setUser(data.user);

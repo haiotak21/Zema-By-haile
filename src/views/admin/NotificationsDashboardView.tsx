@@ -10,24 +10,25 @@ interface NotificationsDashboardViewProps {
 
 export const NotificationsDashboardView: React.FC<NotificationsDashboardViewProps> = ({ onBack }) => {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [filterCategory, setFilterCategory] = useState<'all' | 'system' | 'artist' | 'security' | 'revenue'>('all');
+  const [filterCategory, setFilterCategory] = useState<string>('all');
+  const [activeSubView, setActiveSubView] = useState<string | null>(null);
   const [readIds, setReadIds] = useState<string[]>([]);
   const [unreadOnly, setUnreadOnly] = useState<boolean>(false);
 
-  if (filterCategory === 'artist') {
-    return <ArtistRequestsView onBack={() => setFilterCategory('all')} />;
+  if (activeSubView === 'artist') {
+    return <ArtistRequestsView onBack={() => setActiveSubView(null)} />;
   }
 
-  if (filterCategory === 'system') {
-    return <SystemAlertsView onBack={() => setFilterCategory('all')} />;
+  if (activeSubView === 'system') {
+    return <SystemAlertsView onBack={() => setActiveSubView(null)} />;
   }
 
-  if (filterCategory === 'security') {
-    return <SecurityFlagsView onBack={() => setFilterCategory('all')} />;
+  if (activeSubView === 'security') {
+    return <SecurityFlagsView onBack={() => setActiveSubView(null)} />;
   }
 
-  if (filterCategory === 'revenue') {
-    return <RevenueMilestonesView onBack={() => setFilterCategory('all')} />;
+  if (activeSubView === 'revenue') {
+    return <RevenueMilestonesView onBack={() => setActiveSubView(null)} />;
   }
 
   const showToast = (msg: string) => {

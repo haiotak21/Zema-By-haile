@@ -1,33 +1,179 @@
-// Prisma Schema for Zema Music Platform
+// Zema Ethiopian Music Platform - Full PostgreSQL Database Schema
 // Source of truth for database models & Role enum
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
 generator client {
   provider = "prisma-client-js"
 }
 
-// Single source of truth for Role Enum (Strictly Lowercase)
+// Lowercase Role Enum (Strictly matching Zema Role spec)
 enum Role {
   listener
   artist
   admin
   superadmin
-  guest
 }
 
+// -----------------------------------------------------------------------------
+// USER & IDENTITY MANAGEMENT
+// -----------------------------------------------------------------------------
 model User {
   id                  String   @id @default(uuid())
   name                String
   email               String   @unique
   phone               String?
+  passwordHash        String?
   role                Role     @default(listener)
+  status              String   @default("active") // "active" | "suspended"
   avatarUrl           String?
+  settings            Json     @default("{\"dataSaver\":true,\"preferredQuality\":\"64k\",\"language\":\"am\",\"autoPlayNext\":true}")
   onboardingCompleted Boolean  @default(false)
-  savedGenres         String[]
+  savedGenres         String[] @default([])
+  savedArtists        String[] @default([])
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
+}
+
+// -----------------------------------------------------------------------------
+// ARTIST VERIFICATION & APPLICATIONS
+// -----------------------------------------------------------------------------
+model ArtistApplication {
+  id           String    @id @default(uuid())
+  userId       String
+  stageName    String
+  bio          String?
+  idDocUrl     String?
+  status       String    @default("pending") // "pending" | "approved" | "rejected"
+  reviewedBy   String?
+  reviewedAt   DateTime?
+  createdAt    DateTime  @default(now())
+}
+
+// -----------------------------------------------------------------------------
+// MUSIC CATALOG (SONGS, LYRICS, PLAYLISTS)
+// -----------------------------------------------------------------------------
+model Song {
+  id           String   @id @default(uuid())
+  title        String
+  amharicTitle String?
+  artistId     String
+  artistName   String
+  albumTitle   String   @default("Single")
+  genre        String   @default("Ethio-Pop")
+  scaleType    String?  // Tizita, Bati, Ambassel, Anchihoye
+  duration     Int      @default(210)
+  hlsMasterUrl String   @default("/api/audio/synthesize/tizita")
+  fileUrls     Json?
+  coverArtUrl  String?
+  playCount    Int      @default(0)
+  isFeatured   Boolean  @default(false)
+  isTrending   Boolean  @default(false)
+  approved     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model Lyric {
+  id         String   @id @default(uuid())
+  songId     String   @unique
+  content    String
+  isSynced   Boolean  @default(false)
+  language   String   @default("am")
+  status     String   @default("approved") // "pending" | "approved" | "flagged"
+  uploadedBy String
+  createdAt  DateTime @default(now())
+}
+
+model Playlist {
+  id        String   @id @default(uuid())
+  title     String
+  userId    String
+  songIds   String[] @default([])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Like {
+  id        String   @id @default(uuid())
+  userId    String
+  songId    String
+  createdAt DateTime @default(now())
+
+  @@unique([userId, songId])
+}
+
+model Follow {
+  id        String   @id @default(uuid())
+  userId    String
+  artistId  String
+  createdAt DateTime @default(now())
+
+  @@unique([userId, artistId])
+}
+
+// -----------------------------------------------------------------------------
+// SUPPORT TICKETS & OPERATIONS
+// -----------------------------------------------------------------------------
+model SupportTicket {
+  id          String   @id @default(uuid())
+  ticketNo    String   @unique
+  userId      String
+  userName    String
+  category    String   @default("CDN") // "CDN" | "ARTIST" | "BILLING" | "SYSTEM"
+  priority    String   @default("Normal") // "Urgent" | "Normal" | "Low"
+  status      String   @default("Assigned") // "In Progress" | "Assigned" | "Resolved"
+  title       String
+  description String?
+  messages    Json     @default("[]")
+  internalNotes Json   @default("[]")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// -----------------------------------------------------------------------------
+// CONTENT MODERATION ENGINE
+// -----------------------------------------------------------------------------
+model ModerationItem {
+  id           String   @id @default(uuid())
+  type         String   // "lyrics" | "profile" | "song"
+  targetId     String
+  title        String
+  riskLevel    String   @default("MEDIUM_RISK") // "HIGH_RISK" | "MEDIUM_RISK" | "LOW_RISK"
+  riskScore    Int      @default(50)
+  aiConfidence Int      @default(90)
+  flags        String[] @default([])
+  status       String   @default("pending") // "pending" | "approved" | "rejected" | "escalated"
+  adminNotes   String?
+  createdAt    DateTime @default(now())
+}
+
+// -----------------------------------------------------------------------------
+// SUPER ADMIN & AUDIT
+// -----------------------------------------------------------------------------
+model AuditLog {
+  id        String   @id @default(uuid())
+  actorId   String
+  action    String
+  targetId  String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+}
+
+model Announcement {
+  id         String   @id @default(uuid())
+  title      String
+  body       String
+  targetRole String?  // null = all users
+  createdAt  DateTime @default(now())
+}
+
+model RevenuePayout {
+  id        String   @id @default(uuid())
+  artistId  String
+  amount    Int
+  status    String   @default("pending") // "pending" | "approved" | "completed"
+  createdAt DateTime @default(now())
 }

@@ -88,7 +88,7 @@ const DEFAULT_PLAYLIST_TRACKS: (Song & { albumName: string; dateAdded: string })
 ];
 
 export const PlaylistsView: React.FC = () => {
-  const { currentSong, isPlaying, playSong, togglePlay, downloadTrack, offlineTracks } = usePlayer();
+  const { currentSong, isPlaying, playSong, togglePlay, downloadSong, offlineTracks } = usePlayer();
   const { t } = useLanguage();
 
   const [tracks, setTracks] = useState<(Song & { albumName: string; dateAdded: string })[]>(
@@ -212,7 +212,7 @@ export const PlaylistsView: React.FC = () => {
 
           <button
             onClick={() => {
-              tracks.forEach((tr) => downloadTrack(tr));
+              tracks.forEach((tr) => downloadSong(tr));
             }}
             className="text-[#859397] hover:text-white transition-colors cursor-pointer"
             title="Download for offline"
@@ -246,7 +246,7 @@ export const PlaylistsView: React.FC = () => {
         <div className="mt-2 space-y-1">
           {tracks.map((track, idx) => {
             const isCurrent = currentSong?.id === track.id;
-            const isSavedOffline = offlineTracks.some((ot) => ot.id === track.id);
+            const isSavedOffline = offlineTracks.some((ot) => ot.song.id === track.id);
 
             return (
               <div

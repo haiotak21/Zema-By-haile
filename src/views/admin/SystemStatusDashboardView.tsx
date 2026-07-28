@@ -1,6 +1,10 @@
 import React, { useState, useEffect } from 'react';
 
-export const SystemStatusDashboardView: React.FC = () => {
+interface SystemStatusDashboardViewProps {
+  onBack?: () => void;
+}
+
+export const SystemStatusDashboardView: React.FC<SystemStatusDashboardViewProps> = ({ onBack }) => {
   const [utcTime, setUtcTime] = useState<string>('');
 
   useEffect(() => {

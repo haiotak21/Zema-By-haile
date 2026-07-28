@@ -104,7 +104,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             >
               <Mic className="w-5 h-5 text-cyan-400 shrink-0 animate-pulse" />
               <div className="min-w-0">
-                <div className="font-bold text-xs">Gemini Live Voice Chat</div>
+                <div className="font-bold text-xs">Zema Live Voice Chat</div>
                 <div className="text-[10px] text-cyan-400/70 truncate">Real-time voice assistant</div>
               </div>
             </button>

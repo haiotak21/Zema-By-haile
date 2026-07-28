@@ -260,7 +260,7 @@ export const NormalAdminOverviewDashboardView: React.FC<NormalAdminOverviewDashb
               <div className="flex-1 min-w-0">
                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-1 gap-1">
                   <p className="text-[#e5e2e1] text-sm">
-                    New Milestone: Platform reached <span class="font-bold text-[#FFD700]">50,000 Verified Artists</span>.
+                    New Milestone: Platform reached <span className="font-bold text-[#FFD700]">50,000 Verified Artists</span>.
                   </p>
                   <span className="text-xs text-[#bac9cd] font-mono shrink-0">YESTERDAY</span>
                 </div>

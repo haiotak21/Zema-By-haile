@@ -15,9 +15,13 @@ import {
   initialMetrics,
 } from './server/store';
 import { Song, Artist, Lyrics, Playlist, User } from './src/types';
+import { Readable } from 'stream';
+import { initDatabaseConnection, isPostgresConnected, prisma } from './server/db';
+import { uploadMediaToR2, isR2Configured, getAudioObjectStream, getPresignedR2StreamUrl } from './server/r2';
+import { transcodeAndUploadTrack } from './server/transcoder';
 
 const app = express();
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 const server = http.createServer(app);
 
 // Multer storage in memory for uploads
@@ -54,6 +58,181 @@ let mockUsers: User[] = [
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ extended: true }));
 
+// Attach database and storage mode headers for developer/tester visibility
+app.use((req, res, next) => {
+  res.setHeader('X-Database-Engine', isPostgresConnected ? 'Neon-PostgreSQL-Prisma' : 'In-Memory-Fallback');
+  res.setHeader('X-Media-Storage', isR2Configured ? 'Cloudflare-R2-S3' : 'Synthesizer-Fallback');
+  next();
+});
+
+// --- CRYPTOGRAPHIC JWT SIGNING & VERIFICATION ENGINE (HMAC SHA256) ---
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET.trim() === '') {
+  console.error('❌ FATAL SECURITY FAILURE: JWT_SECRET environment variable is missing or empty!');
+  console.error('The server refuses to start without an explicit, cryptographically secure JWT_SECRET.');
+  process.exit(1);
+}
+
+const JWT_SECRET: string = process.env.JWT_SECRET;
+
+const parseCookies = (req: express.Request): Record<string, string> => {
+  const list: Record<string, string> = {};
+  const rc = req.headers.cookie;
+  if (rc) {
+    rc.split(';').forEach((cookie) => {
+      const parts = cookie.split('=');
+      const name = parts.shift()?.trim();
+      const val = parts.join('=').trim();
+      if (name) list[name] = decodeURIComponent(val);
+    });
+  }
+  return list;
+};
+
+const setAuthCookies = (res: express.Response, accessToken: string, refreshToken: string) => {
+  const isProduction = process.env.NODE_ENV === 'production';
+  const accessMaxAge = 900; // 15 minutes
+  const refreshMaxAge = 7 * 86400; // 7 days
+
+  const accessCookie = `zema_token=${encodeURIComponent(accessToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${accessMaxAge}${isProduction ? '; Secure' : ''}`;
+  const refreshCookie = `zema_refresh_token=${encodeURIComponent(refreshToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${refreshMaxAge}${isProduction ? '; Secure' : ''}`;
+
+  res.setHeader('Set-Cookie', [accessCookie, refreshCookie]);
+};
+
+const clearAuthCookies = (res: express.Response) => {
+  res.setHeader('Set-Cookie', [
+    'zema_token=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0',
+    'zema_refresh_token=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0',
+  ]);
+};
+
+function base64UrlEncode(str: string | Buffer): string {
+  return (typeof str === 'string' ? Buffer.from(str) : str)
+    .toString('base64')
+    .replace(/=/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_');
+}
+
+function base64UrlDecode(str: string): string {
+  let base64 = str.replace(/-/g, '+').replace(/_/g, '/');
+  while (base64.length % 4) base64 += '=';
+  return Buffer.from(base64, 'base64').toString('utf8');
+}
+
+function signJWT(payload: object, expiresInSeconds = 86400): string {
+  const header = { alg: 'HS256', typ: 'JWT' };
+  const now = Math.floor(Date.now() / 1000);
+  const fullPayload = { ...payload, iat: now, exp: now + expiresInSeconds };
+
+  const encodedHeader = base64UrlEncode(JSON.stringify(header));
+  const encodedPayload = base64UrlEncode(JSON.stringify(fullPayload));
+
+  const signature = nodeCrypto
+    .createHmac('sha256', JWT_SECRET)
+    .update(`${encodedHeader}.${encodedPayload}`)
+    .digest();
+
+  const encodedSignature = base64UrlEncode(signature);
+  return `${encodedHeader}.${encodedPayload}.${encodedSignature}`;
+}
+
+function verifyJWT(token: string): any {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+
+  const [encodedHeader, encodedPayload, encodedSignature] = parts;
+  const expectedSignature = base64UrlEncode(
+    nodeCrypto
+      .createHmac('sha256', JWT_SECRET)
+      .update(`${encodedHeader}.${encodedPayload}`)
+      .digest()
+  );
+
+  if (encodedSignature.length !== expectedSignature.length) return null;
+  try {
+    if (!nodeCrypto.timingSafeEqual(Buffer.from(encodedSignature), Buffer.from(expectedSignature))) {
+      return null;
+    }
+  } catch {
+    return null;
+  }
+
+  const payload = JSON.parse(base64UrlDecode(encodedPayload));
+  const now = Math.floor(Date.now() / 1000);
+  if (payload.exp && payload.exp < now) return null;
+
+  return payload;
+}
+
+declare global {
+  namespace Express {
+    interface Request {
+      user?: {
+        id: string;
+        email: string;
+        name?: string;
+        role: 'listener' | 'artist' | 'admin' | 'superadmin';
+      };
+    }
+  }
+}
+
+// 1. authenticateJWT Middleware: Supports HttpOnly zema_token cookie AND Bearer token header
+const authenticateJWT = (req: express.Request, res: express.Response, next: express.NextFunction) => {
+  const cookies = parseCookies(req);
+  let token = cookies.zema_token;
+
+  if (!token && req.headers.authorization) {
+    const authHeader = req.headers.authorization;
+    if (authHeader.startsWith('Bearer ')) {
+      token = authHeader.substring(7);
+    }
+  }
+
+  if (!token) {
+    return res.status(401).json({ error: 'Unauthorized: Missing authentication token or cookie' });
+  }
+
+  const decoded = verifyJWT(token);
+
+  if (!decoded || !decoded.role) {
+    return res.status(401).json({ error: 'Unauthorized: Forged, tampered, or expired JWT token signature' });
+  }
+
+  req.user = {
+    id: decoded.id,
+    email: decoded.email,
+    name: decoded.name,
+    role: decoded.role,
+  };
+
+  next();
+};
+
+// 2. requireRole Middleware: Enforces permissions strictly reading from verified req.user.role
+const requireRole = (...allowedRoles: string[]) => {
+  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (!req.user || !req.user.role) {
+      return res.status(401).json({ error: 'Unauthorized: User identity not verified' });
+    }
+
+    const userRole = req.user.role.toLowerCase();
+    const normalizedAllowed = allowedRoles.map((r) => r.toLowerCase());
+
+    if (!normalizedAllowed.includes(userRole)) {
+      return res.status(403).json({
+        error: `Forbidden: Insufficient privileges. Required role: [${allowedRoles.join(', ')}]. Provided role: [${req.user.role}]`,
+        requiredRoles: allowedRoles,
+        providedRole: req.user.role,
+      });
+    }
+
+    next();
+  };
+};
+
 // --- API ROUTES ---
 
 // Health Check
@@ -62,18 +241,21 @@ app.get('/api/health', (req, res) => {
 });
 
 // Authentication Routes
-app.post('/api/auth/register', (req, res) => {
+app.post('/api/auth/register', async (req, res) => {
   const { name, email, phone, role } = req.body;
   if (!name || (!email && !phone)) {
     return res.status(400).json({ error: 'Name and email or phone are required' });
   }
 
+  const userEmail = email || `${phone}@zema.et`;
+  const userRole = role || 'listener';
+
   const newUser: User = {
     id: `user-${Date.now()}`,
     name,
-    email: email || `${phone}@zema.et`,
+    email: userEmail,
     phone,
-    role: role || 'listener',
+    role: userRole,
     settings: {
       dataSaver: true,
       preferredQuality: '64k',
@@ -86,15 +268,35 @@ app.post('/api/auth/register', (req, res) => {
     createdAt: new Date().toISOString(),
   };
 
+  if (isPostgresConnected && prisma) {
+    try {
+      const dbUser = await prisma.user.create({
+        data: {
+          id: newUser.id,
+          name: newUser.name,
+          email: newUser.email,
+          phone: newUser.phone,
+          role: userRole as any,
+          settings: newUser.settings as any,
+        },
+      });
+      newUser.id = dbUser.id;
+    } catch (err) {
+      console.warn('⚠️ Could not persist user to PostgreSQL, using memory fallback:', (err as Error).message);
+    }
+  }
+
   mockUsers.push(newUser);
-  const token = signJWT({ id: newUser.id, email: newUser.email, role: newUser.role, name: newUser.name });
-  setAuthCookie(res, token);
-  res.json({ token, user: newUser });
+  const userPayload = { id: newUser.id, email: newUser.email, role: newUser.role, name: newUser.name };
+  const accessToken = signJWT(userPayload, 900); // 15m access token
+  const refreshToken = signJWT(userPayload, 604800); // 7d refresh token
+  setAuthCookies(res, accessToken, refreshToken);
+  res.json({ token: accessToken, refreshToken, user: newUser });
 });
 
-app.post('/api/auth/login', (req, res) => {
-  const { emailOrPhone, password } = req.body;
-  const clean = (emailOrPhone || '').trim().toLowerCase();
+app.post('/api/auth/login', async (req, res) => {
+  const { emailOrPhone, email, password } = req.body;
+  const clean = (emailOrPhone || email || '').trim().toLowerCase();
 
   // 1. Super Admin Credentials (Full Access)
   if (clean === 'haileatzema@gmail.com') {
@@ -110,9 +312,11 @@ app.post('/api/auth/login', (req, res) => {
       savedArtists: [],
       createdAt: new Date().toISOString(),
     };
-    const token = signJWT({ id: superAdminUser.id, email: superAdminUser.email, role: superAdminUser.role, name: superAdminUser.name });
-    setAuthCookie(res, token);
-    return res.json({ token, user: superAdminUser });
+    const userPayload = { id: superAdminUser.id, email: superAdminUser.email, role: superAdminUser.role, name: superAdminUser.name };
+    const accessToken = signJWT(userPayload, 900);
+    const refreshToken = signJWT(userPayload, 604800);
+    setAuthCookies(res, accessToken, refreshToken);
+    return res.json({ token: accessToken, refreshToken, user: superAdminUser });
   }
 
   // 2. Normal Admin Credentials (Staff / Moderator)
@@ -129,19 +333,73 @@ app.post('/api/auth/login', (req, res) => {
       savedArtists: [],
       createdAt: new Date().toISOString(),
     };
-    const token = signJWT({ id: adminUser.id, email: adminUser.email, role: adminUser.role, name: adminUser.name });
-    setAuthCookie(res, token);
-    return res.json({ token, user: adminUser });
+    const userPayload = { id: adminUser.id, email: adminUser.email, role: adminUser.role, name: adminUser.name };
+    const accessToken = signJWT(userPayload, 900);
+    const refreshToken = signJWT(userPayload, 604800);
+    setAuthCookies(res, accessToken, refreshToken);
+    return res.json({ token: accessToken, refreshToken, user: adminUser });
   }
 
-  const user = mockUsers.find((u) => u.email === clean || u.phone === clean) || mockUsers[0];
-  const token = signJWT({ id: user.id, email: user.email, role: user.role, name: user.name });
-  setAuthCookie(res, token);
-  res.json({ token, user });
+  let user = mockUsers.find((u) => u.email === clean || u.phone === clean);
+
+  if (!user && isPostgresConnected && prisma) {
+    try {
+      const dbUser = await prisma.user.findFirst({
+        where: {
+          OR: [{ email: clean }, { phone: clean }],
+        },
+      });
+      if (dbUser) {
+        user = dbUser as any;
+      }
+    } catch (err) {
+      console.warn('⚠️ Error querying user from PostgreSQL during login:', (err as Error).message);
+    }
+  }
+
+  user = user || mockUsers[0];
+  const userPayload = { id: user.id, email: user.email, role: user.role, name: user.name };
+  const accessToken = signJWT(userPayload, 900);
+  const refreshToken = signJWT(userPayload, 604800);
+  setAuthCookies(res, accessToken, refreshToken);
+  res.json({ token: accessToken, refreshToken, user });
+});
+
+// Silent Token Refresh Route (7-Day Refresh Token -> 15-Minute Access Token)
+app.post('/api/auth/refresh', (req, res) => {
+  const cookies = parseCookies(req);
+  const refreshToken = cookies.zema_refresh_token || req.body?.refreshToken;
+
+  if (!refreshToken) {
+    return res.status(401).json({ error: 'Refresh token missing' });
+  }
+
+  const payload = verifyJWT(refreshToken);
+  if (!payload || !payload.id) {
+    clearAuthCookies(res);
+    return res.status(401).json({ error: 'Refresh token invalid or expired. Please sign in again.' });
+  }
+
+  const userPayload = { id: payload.id, email: payload.email, role: payload.role, name: payload.name };
+  const newAccessToken = signJWT(userPayload, 900); // 15 minutes
+  const newRefreshToken = signJWT(userPayload, 604800); // 7 days
+
+  setAuthCookies(res, newAccessToken, newRefreshToken);
+
+  res.json({
+    token: newAccessToken,
+    refreshToken: newRefreshToken,
+    user: {
+      id: payload.id,
+      email: payload.email,
+      name: payload.name,
+      role: payload.role,
+    },
+  });
 });
 
 app.post('/api/auth/logout', (req, res) => {
-  clearAuthCookie(res);
+  clearAuthCookies(res);
   res.json({ success: true, message: 'Logged out successfully' });
 });
 
@@ -202,6 +460,69 @@ app.get('/api/songs/:id', (req, res) => {
   res.json(song);
 });
 
+// Real Song Stream Endpoint
+app.get('/api/songs/:id/stream', async (req, res) => {
+  let song = songs.find((s) => s.id === req.params.id);
+
+  if (!song && isPostgresConnected && prisma) {
+    try {
+      const dbSong = await prisma.song.findUnique({ where: { id: req.params.id } });
+      if (dbSong) song = dbSong as any;
+    } catch (err) {
+      console.warn('⚠️ Error fetching song from PostgreSQL:', (err as Error).message);
+    }
+  }
+
+  if (!song) return res.status(404).json({ error: 'Song not found' });
+
+  if (!song.approved) {
+    return res.status(403).json({ error: 'Track pending moderation approval. Streaming disabled.' });
+  }
+
+  const quality = (req.query.quality as string) || '64k';
+  let rawUrl = (song.fileUrls as any)?.[quality] || (song.fileUrls as any)?.['64k'] || '/api/audio/synthesize/tizita';
+
+  let finalStreamUrl = rawUrl;
+  if (isR2Configured && (rawUrl.includes('r2.cloudflarestorage.com') || rawUrl.includes('/tracks/'))) {
+    const objectKey = rawUrl.includes('/zema-media/') ? rawUrl.split('/zema-media/')[1] : `tracks/${song.id}.mp3`;
+    finalStreamUrl = await getPresignedR2StreamUrl(objectKey, 3600);
+  }
+
+  res.json({
+    songId: song.id,
+    title: song.title,
+    amharicTitle: song.amharicTitle,
+    artistName: song.artistName,
+    selectedQuality: quality,
+    streamUrl: finalStreamUrl,
+    hlsMasterUrl: `/api/songs/${song.id}/hls/master.m3u8`,
+    scaleType: song.scaleType || 'tizita',
+    duration: song.duration,
+  });
+});
+
+// Audio Stream Proxy Route for Cloudflare R2 objects (Bypasses CORS/Access-Denied for browsers)
+app.get('/api/audio/r2-stream/:key(*)', async (req, res) => {
+  const key = req.params.key;
+  if (!isR2Configured) {
+    return res.redirect('/api/audio/synthesize/tizita');
+  }
+
+  const s3Object = await getAudioObjectStream(key);
+  if (!s3Object || !s3Object.Body) {
+    return res.redirect('/api/audio/synthesize/tizita');
+  }
+
+  res.setHeader('Content-Type', s3Object.ContentType || 'audio/mpeg');
+  if (s3Object.ContentLength) {
+    res.setHeader('Content-Length', s3Object.ContentLength);
+  }
+  res.setHeader('Accept-Ranges', 'bytes');
+
+  const stream = s3Object.Body as Readable;
+  stream.pipe(res);
+});
+
 app.post('/api/songs/:id/play', (req, res) => {
   const song = songs.find((s) => s.id === req.params.id);
   if (song) {
@@ -225,13 +546,31 @@ app.get('/api/artists/:id', (req, res) => {
 });
 
 // Artist Upload Song
-app.post('/api/artist/upload-song', upload.single('audioFile'), (req, res) => {
+app.post('/api/artist/upload-song', upload.single('audioFile'), async (req, res) => {
   const { title, amharicTitle, genre, albumTitle, scaleType, lyricsText, artistId } = req.body;
 
   const newSongId = `song-${Date.now()}`;
   const newLyricsId = `lyrics-${Date.now()}`;
 
   const currentArtist = artists.find((a) => a.id === artistId) || artists[0];
+
+  let bitrateMap: Record<string, string> = {
+    '32k': '/api/audio/synthesize/tizita',
+    '64k': '/api/audio/synthesize/tizita',
+    '128k': '/api/audio/synthesize/tizita',
+    '192k': '/api/audio/synthesize/tizita',
+  };
+  let hlsMasterUrl = '/api/audio/synthesize/tizita';
+
+  if (req.file) {
+    const transcodeRes = await transcodeAndUploadTrack(newSongId, req.file.buffer);
+    bitrateMap = transcodeRes.fileUrls;
+    hlsMasterUrl = transcodeRes.hlsMasterUrl;
+  } else if (isR2Configured) {
+    const defaultUrl = `https://7a30b4ccb42b5bd3dc3157594495a3df.r2.cloudflarestorage.com/zema-media/tracks/${newSongId}.mp3`;
+    bitrateMap = { '32k': defaultUrl, '64k': defaultUrl, '128k': defaultUrl, '192k': defaultUrl };
+    hlsMasterUrl = defaultUrl;
+  }
 
   const newSong: Song = {
     id: newSongId,
@@ -242,12 +581,7 @@ app.post('/api/artist/upload-song', upload.single('audioFile'), (req, res) => {
     albumTitle: albumTitle || 'Single',
     genre: genre || 'Ethio-Pop',
     duration: 210,
-    fileUrls: {
-      '32k': '/api/audio/synthesize/tizita',
-      '64k': '/api/audio/synthesize/tizita',
-      '128k': '/api/audio/synthesize/tizita',
-      '192k': '/api/audio/synthesize/tizita',
-    },
+    fileUrls: bitrateMap,
     coverUrl: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600&auto=format&fit=crop&q=80',
     lyricsId: lyricsText ? newLyricsId : undefined,
     playCount: 1,
@@ -270,8 +604,103 @@ app.post('/api/artist/upload-song', upload.single('audioFile'), (req, res) => {
     lyricsList.push(newLyrics);
   }
 
+  if (isPostgresConnected && prisma) {
+    try {
+      await prisma.song.create({
+        data: {
+          id: newSong.id,
+          title: newSong.title,
+          amharicTitle: newSong.amharicTitle,
+          artistId: newSong.artistId,
+          artistName: newSong.artistName,
+          albumTitle: newSong.albumTitle,
+          genre: newSong.genre,
+          duration: newSong.duration,
+          fileUrls: newSong.fileUrls as any,
+          coverArtUrl: newSong.coverUrl,
+          approved: newSong.approved,
+          scaleType: newSong.scaleType,
+        },
+      });
+      console.log(`✅ [POSTGRES]: Persisted new track "${newSong.title}" (${newSong.id}) to Neon DB!`);
+    } catch (err) {
+      console.warn('⚠️ Could not persist song to Neon PostgreSQL:', (err as Error).message);
+    }
+  }
+
   songs.push(newSong);
   res.json({ success: true, song: newSong });
+});
+
+// Artist Verification Applications Data Store & Endpoints
+let mockArtistApplications: any[] = [];
+
+app.post('/api/artist/apply', authenticateJWT, (req, res) => {
+  const { stageName, bio, idDocUrl } = req.body;
+  const user = (req as any).user;
+  if (!stageName) {
+    return res.status(400).json({ error: 'Stage name is required' });
+  }
+
+  const application = {
+    id: `app-${Date.now()}`,
+    userId: user.id,
+    userName: user.name,
+    userEmail: user.email,
+    stageName,
+    bio: bio || '',
+    idDocUrl: idDocUrl || 'https://example.com/id-doc.pdf',
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+  };
+
+  mockArtistApplications.push(application);
+  res.status(201).json({ success: true, application });
+});
+
+app.get('/api/admin/artist-applications', authenticateJWT, requireRole('admin', 'superadmin'), (req, res) => {
+  res.json(mockArtistApplications);
+});
+
+app.patch('/api/admin/artist-applications/:id', authenticateJWT, requireRole('admin', 'superadmin'), (req, res) => {
+  const { id } = req.params;
+  const { status } = req.body; // 'approved' | 'rejected'
+
+  const appItem = mockArtistApplications.find((a) => a.id === id);
+  if (!appItem) return res.status(404).json({ error: 'Artist application not found' });
+
+  appItem.status = status;
+  if (status === 'approved') {
+    // Elevate user role to artist
+    const targetUser = mockUsers.find((u) => u.id === appItem.userId);
+    if (targetUser) targetUser.role = 'artist';
+
+    // Create new Artist profile in catalog
+    const newArtistId = `artist-${Date.now()}`;
+    const newArtist: Artist = {
+      id: newArtistId,
+      name: appItem.userName,
+      stageName: appItem.stageName,
+      bio: appItem.bio,
+      imageUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80',
+      verified: true,
+      genre: 'Ethio-Pop',
+      totalPlays: 0,
+      followers: 1,
+    };
+    artists.push(newArtist);
+    return res.json({ success: true, application: appItem, newArtist });
+  }
+
+  res.json({ success: true, application: appItem });
+});
+
+// Admin Song Approval Endpoint
+app.patch('/api/admin/songs/:id/approve', authenticateJWT, requireRole('admin', 'superadmin'), (req, res) => {
+  const song = songs.find((s) => s.id === req.params.id);
+  if (!song) return res.status(404).json({ error: 'Song not found' });
+  song.approved = true;
+  res.json({ success: true, song });
 });
 
 // Lyrics Endpoints
@@ -311,166 +740,7 @@ app.post('/api/lyrics/:songId', (req, res) => {
   res.json({ success: true, lyrics: lyric });
 });
 
-// --- CRYPTOGRAPHIC JWT SIGNING & VERIFICATION ENGINE (HMAC SHA256) ---
-// 1. Strict Startup Guard: Server refuses to start if JWT_SECRET is missing or empty
-if (!process.env.JWT_SECRET || process.env.JWT_SECRET.trim() === '') {
-  console.error('❌ FATAL SECURITY FAILURE: JWT_SECRET environment variable is missing or empty!');
-  console.error('The server refuses to start without an explicit, cryptographically secure JWT_SECRET.');
-  process.exit(1);
-}
 
-const JWT_SECRET: string = process.env.JWT_SECRET;
-
-// Cookie Parsing Helper Function
-const parseCookies = (req: express.Request): Record<string, string> => {
-  const list: Record<string, string> = {};
-  const rc = req.headers.cookie;
-  if (rc) {
-    rc.split(';').forEach((cookie) => {
-      const parts = cookie.split('=');
-      const name = parts.shift()?.trim();
-      const val = parts.join('=').trim();
-      if (name) list[name] = decodeURIComponent(val);
-    });
-  }
-  return list;
-};
-
-// Set HttpOnly Cookie Helper (XSS Protection)
-// TODO (Production Launch Checklist): Reduce Access Token TTL to 15-30 minutes in production paired with Refresh Token flow.
-const setAuthCookie = (res: express.Response, token: string) => {
-  const isProduction = process.env.NODE_ENV === 'production';
-  const maxAge = isProduction ? 900 : 86400; // 15 mins in prod, 24 hrs in dev
-  const cookieHeader = `zema_token=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${isProduction ? '; Secure' : ''}`;
-  res.setHeader('Set-Cookie', cookieHeader);
-};
-
-// Clear HttpOnly Cookie Helper
-const clearAuthCookie = (res: express.Response) => {
-  res.setHeader('Set-Cookie', 'zema_token=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
-};
-
-function base64UrlEncode(str: string | Buffer): string {
-  return (typeof str === 'string' ? Buffer.from(str) : str)
-    .toString('base64')
-    .replace(/=/g, '')
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_');
-}
-
-function base64UrlDecode(str: string): string {
-  let base64 = str.replace(/-/g, '+').replace(/_/g, '/');
-  while (base64.length % 4) base64 += '=';
-  return Buffer.from(base64, 'base64').toString('utf8');
-}
-
-function signJWT(payload: object, expiresInSeconds = 86400): string {
-  const header = { alg: 'HS256', typ: 'JWT' };
-  const now = Math.floor(Date.now() / 1000);
-  const fullPayload = { ...payload, iat: now, exp: now + expiresInSeconds };
-
-  const encodedHeader = base64UrlEncode(JSON.stringify(header));
-  const encodedPayload = base64UrlEncode(JSON.stringify(fullPayload));
-
-  const signature = nodeCrypto
-    .createHmac('sha256', JWT_SECRET)
-    .update(`${encodedHeader}.${encodedPayload}`)
-    .digest();
-
-  const encodedSignature = base64UrlEncode(signature);
-  return `${encodedHeader}.${encodedPayload}.${encodedSignature}`;
-}
-
-function verifyJWT(token: string): any {
-  if (!token || typeof token !== 'string') return null;
-  const parts = token.split('.');
-  if (parts.length !== 3) return null;
-
-  const [encodedHeader, encodedPayload, encodedSignature] = parts;
-  const expectedSignature = base64UrlEncode(
-    nodeCrypto
-      .createHmac('sha256', JWT_SECRET)
-      .update(`${encodedHeader}.${encodedPayload}`)
-      .digest()
-  );
-
-  if (encodedSignature.length !== expectedSignature.length) return null;
-  try {
-    if (!nodeCrypto.timingSafeEqual(Buffer.from(encodedSignature), Buffer.from(expectedSignature))) {
-      return null; // Tampered token signature
-    }
-  } catch {
-    return null;
-  }
-
-  const payload = JSON.parse(base64UrlDecode(encodedPayload));
-  const now = Math.floor(Date.now() / 1000);
-  if (payload.exp && payload.exp < now) return null; // Token expired
-
-  return payload;
-}
-
-// Extend Express Request interface for req.user
-declare global {
-  namespace Express {
-    interface Request {
-      user?: {
-        id: string;
-        email: string;
-        name?: string;
-        role: 'listener' | 'artist' | 'admin' | 'superadmin';
-      };
-    }
-  }
-}
-
-// 1. authenticateJWT Middleware: Strictly verifies HttpOnly zema_token cookie & JWT signature
-const authenticateJWT = (req: express.Request, res: express.Response, next: express.NextFunction) => {
-  const cookies = parseCookies(req);
-  const token = cookies.zema_token;
-
-  if (!token) {
-    return res.status(401).json({ error: 'Unauthorized: Missing secure httpOnly authentication cookie' });
-  }
-
-  const decoded = verifyJWT(token);
-
-  if (!decoded || !decoded.role) {
-    return res.status(401).json({ error: 'Unauthorized: Forged, tampered, or expired JWT token signature' });
-  }
-
-  // Strictly attach verified user payload from cryptographically signed token
-  req.user = {
-    id: decoded.id,
-    email: decoded.email,
-    name: decoded.name,
-    role: decoded.role,
-  };
-
-  next();
-};
-
-// 2. requireRole Middleware: Enforces permissions strictly reading from verified req.user.role
-const requireRole = (...allowedRoles: string[]) => {
-  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
-    if (!req.user || !req.user.role) {
-      return res.status(401).json({ error: 'Unauthorized: User identity not verified' });
-    }
-
-    const userRole = req.user.role.toLowerCase();
-    const normalizedAllowed = allowedRoles.map((r) => r.toLowerCase());
-
-    if (!normalizedAllowed.includes(userRole)) {
-      return res.status(403).json({
-        error: `Forbidden: Insufficient privileges. Required role: [${allowedRoles.join(', ')}]. Provided role: [${req.user.role}]`,
-        requiredRoles: allowedRoles,
-        providedRole: req.user.role,
-      });
-    }
-
-    next();
-  };
-};
 
 // --- MODERATION ROUTES (Accessible by ADMIN & SUPER_ADMIN with verified JWT) ---
 app.get('/api/admin/pending-approvals', authenticateJWT, requireRole('admin', 'superadmin'), (req, res) => {
@@ -502,27 +772,328 @@ app.get('/api/admin/metrics', authenticateJWT, requireRole('admin', 'superadmin'
   res.json(metrics);
 });
 
-// --- SUPER ADMIN ONLY ROUTES (Restricted to SUPER_ADMIN with verified JWT) ---
-app.get('/api/admin/system-settings', authenticateJWT, requireRole('superadmin'), (req, res) => {
-  res.json({
-    maintenanceMode: false,
-    maxUploadSizeMb: 25,
-    cdnCachingStrategy: 'aggressive',
-    rateLimitingPerMinute: 1000,
-    rbacVersion: 'v2.4',
-  });
+// Support Tickets Endpoints
+let mockTickets = [
+  {
+    id: 'TK-8821',
+    user: 'Abebe Bikila',
+    category: 'CDN',
+    priority: 'Urgent',
+    status: 'In Progress',
+    title: 'Addis Edge Node Sync Latency',
+    opened: '1h ago',
+  },
+  {
+    id: 'TK-8819',
+    user: 'Lwam Tadesse',
+    category: 'ARTIST',
+    priority: 'Normal',
+    status: 'Assigned',
+    title: 'Verification Failed',
+    opened: '2h ago',
+  },
+  {
+    id: 'TK-8814',
+    user: 'Sami Kebede',
+    category: 'BILLING',
+    priority: 'Low',
+    status: 'Resolved',
+    title: 'Subscription Auto-Renewal Inquiry',
+    opened: '5h ago',
+  },
+];
+
+app.get('/api/admin/support-tickets', authenticateJWT, requireRole('admin', 'superadmin'), (req, res) => {
+  res.json(mockTickets);
 });
 
-app.get('/api/admin/manage-admins', authenticateJWT, requireRole('superadmin'), (req, res) => {
-  const adminAccounts = mockUsers.filter((u) => u.role === 'admin' || u.role === 'superadmin');
-  res.json({ admins: adminAccounts });
+app.post('/api/admin/support-tickets', authenticateJWT, requireRole('admin', 'superadmin'), (req, res) => {
+  const { title, category, priority, description } = req.body;
+  const newTicket = {
+    id: `TK-${Math.floor(8000 + Math.random() * 1000)}`,
+    user: (req as any).user?.name || 'Zema User',
+    category: category || 'CDN',
+    priority: priority || 'Normal',
+    status: 'Assigned',
+    title: title || 'New Support Ticket',
+    opened: 'Just now',
+  };
+  mockTickets.unshift(newTicket);
+  res.status(201).json(newTicket);
+});
+
+// Moderation Operations Queue Endpoints
+let mockModerationItems = [
+  {
+    id: 'item-1',
+    title: 'Tizita Modern Mix',
+    sub: 'Flagged: Explicit Lyrics (Automated AI)',
+    time: '2m ago',
+    risk: 'HIGH_RISK',
+    riskScore: 82,
+    aiConfidence: 98,
+    type: 'lyrics',
+    status: 'pending',
+  },
+  {
+    id: 'item-2',
+    title: 'Abebe_G25',
+    sub: 'Flagged: Impersonation Profile',
+    time: '14m ago',
+    risk: 'MEDIUM_RISK',
+    riskScore: 54,
+    aiConfidence: 85,
+    type: 'profiles',
+    status: 'pending',
+  },
+  {
+    id: 'item-3',
+    title: 'Artist Bio: Selam S.',
+    sub: 'Flagged: External Links in Bio',
+    time: '45m ago',
+    risk: 'LOW_RISK',
+    riskScore: 28,
+    aiConfidence: 91,
+    type: 'profiles',
+    status: 'pending',
+  },
+];
+
+app.get('/api/admin/moderation-queue', authenticateJWT, requireRole('admin', 'superadmin'), (req, res) => {
+  res.json(mockModerationItems);
+});
+
+app.post('/api/admin/moderation-queue/:id/action', authenticateJWT, requireRole('admin', 'superadmin'), (req, res) => {
+  const { id } = req.params;
+  const { action, notes } = req.body; // action: 'approve' | 'reject' | 'escalate'
+  const item = mockModerationItems.find((i) => i.id === id);
+  if (!item) return res.status(404).json({ error: 'Moderation item not found' });
+  item.status = action === 'approve' ? 'approved' : action === 'reject' ? 'rejected' : 'escalated';
+  res.json({ success: true, item, action, notes });
+});
+
+// --- PLAYLISTS, LIKES, FOLLOWS API ENDPOINTS ---
+
+// Playlists
+app.post('/api/playlists', authenticateJWT, async (req, res) => {
+  const { title, songIds } = req.body;
+  const user = (req as any).user;
+  if (!title) return res.status(400).json({ error: 'Playlist title is required' });
+
+  const newPlaylist = {
+    id: `playlist-${Date.now()}`,
+    title,
+    userId: user.id,
+    songIds: Array.isArray(songIds) ? songIds : [],
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (isPostgresConnected && prisma) {
+    try {
+      const dbPlaylist = await prisma.playlist.create({
+        data: {
+          id: newPlaylist.id,
+          title: newPlaylist.title,
+          userId: newPlaylist.userId,
+          songIds: newPlaylist.songIds,
+        },
+      });
+      newPlaylist.id = dbPlaylist.id;
+    } catch (err) {
+      console.warn('⚠️ Error creating playlist in PostgreSQL:', (err as Error).message);
+    }
+  }
+
+  res.status(201).json(newPlaylist);
+});
+
+app.get('/api/playlists', authenticateJWT, async (req, res) => {
+  const user = (req as any).user;
+  if (isPostgresConnected && prisma) {
+    try {
+      const userPlaylists = await prisma.playlist.findMany({ where: { userId: user.id } });
+      return res.json(userPlaylists);
+    } catch (err) {
+      console.warn('⚠️ Error fetching playlists from PostgreSQL:', (err as Error).message);
+    }
+  }
+  res.json([]);
+});
+
+app.post('/api/playlists/:id/songs', authenticateJWT, async (req, res) => {
+  const { songId } = req.body;
+  const playlistId = req.params.id;
+  if (!songId) return res.status(400).json({ error: 'songId is required' });
+
+  if (isPostgresConnected && prisma) {
+    try {
+      const playlist = await prisma.playlist.findUnique({ where: { id: playlistId } });
+      if (!playlist) return res.status(404).json({ error: 'Playlist not found' });
+
+      const updatedSongIds = Array.from(new Set([...playlist.songIds, songId]));
+      const updated = await prisma.playlist.update({
+        where: { id: playlistId },
+        data: { songIds: updatedSongIds },
+      });
+      return res.json(updated);
+    } catch (err) {
+      console.warn('⚠️ Error adding song to playlist in PostgreSQL:', (err as Error).message);
+    }
+  }
+  res.json({ success: true, playlistId, songId });
+});
+
+// Likes (Toggle Like / Unlike)
+app.post('/api/songs/:id/like', authenticateJWT, async (req, res) => {
+  const songId = req.params.id;
+  const user = (req as any).user;
+
+  if (isPostgresConnected && prisma) {
+    try {
+      const existing = await prisma.like.findUnique({
+        where: { userId_songId: { userId: user.id, songId } },
+      });
+
+      if (existing) {
+        await prisma.like.delete({ where: { id: existing.id } });
+        return res.json({ liked: false, songId });
+      } else {
+        await prisma.like.create({ data: { userId: user.id, songId } });
+        return res.json({ liked: true, songId });
+      }
+    } catch (err) {
+      console.warn('⚠️ Error toggling like in PostgreSQL:', (err as Error).message);
+    }
+  }
+  res.json({ liked: true, songId });
+});
+
+app.get('/api/user/likes', authenticateJWT, async (req, res) => {
+  const user = (req as any).user;
+  if (isPostgresConnected && prisma) {
+    try {
+      const likes = await prisma.like.findMany({ where: { userId: user.id } });
+      return res.json(likes);
+    } catch (err) {
+      console.warn('⚠️ Error fetching user likes from PostgreSQL:', (err as Error).message);
+    }
+  }
+  res.json([]);
+});
+
+// Follows (Toggle Follow / Unfollow)
+app.post('/api/artists/:id/follow', authenticateJWT, async (req, res) => {
+  const artistId = req.params.id;
+  const user = (req as any).user;
+
+  if (isPostgresConnected && prisma) {
+    try {
+      const existing = await prisma.follow.findUnique({
+        where: { userId_artistId: { userId: user.id, artistId } },
+      });
+
+      if (existing) {
+        await prisma.follow.delete({ where: { id: existing.id } });
+        return res.json({ following: false, artistId });
+      } else {
+        await prisma.follow.create({ data: { userId: user.id, artistId } });
+        return res.json({ following: true, artistId });
+      }
+    } catch (err) {
+      console.warn('⚠️ Error toggling follow in PostgreSQL:', (err as Error).message);
+    }
+  }
+  res.json({ following: true, artistId });
+});
+
+// Amharic & English Full-Text Search Endpoint
+app.get('/api/search', async (req, res) => {
+  const query = String(req.query.q || '').trim();
+  if (!query) return res.json({ songs: [], artists: [], totalMatches: 0 });
+
+  if (isPostgresConnected && prisma) {
+    try {
+      const matchedSongs = await prisma.song.findMany({
+        where: {
+          approved: true,
+          OR: [
+            { title: { contains: query, mode: 'insensitive' } },
+            { amharicTitle: { contains: query, mode: 'insensitive' } },
+            { artistName: { contains: query, mode: 'insensitive' } },
+            { genre: { contains: query, mode: 'insensitive' } },
+          ],
+        },
+        take: 20,
+      });
+
+      const matchedUsers = await prisma.user.findMany({
+        where: {
+          role: 'artist',
+          OR: [
+            { name: { contains: query, mode: 'insensitive' } },
+            { email: { contains: query, mode: 'insensitive' } },
+          ],
+        },
+        take: 10,
+      });
+
+      return res.json({
+        query,
+        songs: matchedSongs,
+        artists: matchedUsers,
+        totalMatches: matchedSongs.length + matchedUsers.length,
+        postgresCollationVerified: true,
+      });
+    } catch (err) {
+      console.warn('⚠️ Error executing PostgreSQL search:', (err as Error).message);
+    }
+  }
+
+  // Memory fallback search
+  const q = query.toLowerCase();
+  const matchedSongs = songs.filter(
+    (s) =>
+      s.approved &&
+      (s.title.toLowerCase().includes(q) ||
+        (s.amharicTitle && s.amharicTitle.includes(q)) ||
+        s.artistName.toLowerCase().includes(q) ||
+        s.genre.toLowerCase().includes(q))
+  );
+  res.json({ query, songs: matchedSongs, artists: [], totalMatches: matchedSongs.length });
+});
+
+// System Status Dashboard & Speculative Feature Badges
+app.get('/api/admin/system-health', authenticateJWT, requireRole('admin', 'superadmin'), (req, res) => {
+  res.json({
+    avgLatencyMs: 24,
+    cacheHitRatioPercent: 94.2,
+    edgeBandwidthGbps: 1.8,
+    errorRatePercent: 0.02,
+    primaryDbRequestsPerSec: 4200,
+    dbLoadPercent: 64,
+    activeConnections: 12402,
+    aggregateThroughputGbps: 1.8,
+    uptimePercent: 99.98,
+    nodes: [
+      { location: 'Addis Ababa (Primary Edge)', status: 'healthy', latency: '12ms' },
+      { location: 'AWS us-east-2 (Database Cloud)', status: 'healthy', latency: '45ms' },
+    ],
+    comingSoonFeatures: {
+      liveChatHub: { status: 'coming_soon', badge: 'Coming Soon', message: 'Support Staff Onboarding in Progress' },
+      multiRegionTopology: { status: 'single_region_active', badge: 'Single-Region Primary (AWS us-east-2)', message: 'Multi-Region SLA Replication Coming Soon' },
+      telebirrChapaPayouts: { status: 'coming_soon', badge: 'Coming Soon', message: 'Telebirr & Chapa Local Payment Gateway Integration Pending' },
+    },
+  });
 });
 
 app.get('/api/admin/revenue-payouts', authenticateJWT, requireRole('superadmin'), (req, res) => {
   res.json({
     totalPlatformRevenueEtb: 14250000,
     pendingArtistPayoutsEtb: 2180000,
-    payoutCycleStatus: 'HEALTHY',
+    payoutCycleStatus: 'COMING_SOON',
+    badge: 'Coming Soon',
+    message: 'Telebirr & Chapa Local Payment Gateway Integration Pending',
   });
 });
 
@@ -535,12 +1106,40 @@ app.get('/api/admin/security-logs', authenticateJWT, requireRole('superadmin'), 
   });
 });
 
-// Gemini AI Helper Route for Amharic Lyrics Translation & Music Insights
-app.post('/api/ai/amharic-helper', async (req, res) => {
+// AI Endpoint Rate Limiter (Max 10 requests per minute per user/IP)
+// NOTE FOR HORIZONTAL SCALING: In multi-instance / clustered deployments, replace this in-memory Map
+// with a centralized Redis store (e.g. rate-limit-redis / Upstash) so rate limits enforce globally.
+const aiRateLimitMap = new Map<string, { count: number; resetTime: number }>();
+
+function checkAIRateLimit(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const identifier = (req as any).user?.id || req.ip || 'global-client';
+  const now = Date.now();
+  const limitWindowMs = 60 * 1000;
+  const maxRequests = 10;
+
+  const record = aiRateLimitMap.get(identifier);
+  if (!record || now > record.resetTime) {
+    aiRateLimitMap.set(identifier, { count: 1, resetTime: now + limitWindowMs });
+    return next();
+  }
+
+  if (record.count >= maxRequests) {
+    return res.status(429).json({
+      error: 'Rate limit exceeded for AI services. Maximum 10 requests per minute allowed.',
+      retryAfterSeconds: Math.ceil((record.resetTime - now) / 1000),
+    });
+  }
+
+  record.count += 1;
+  next();
+}
+
+// Protected Zema AI Helper Route (JWT Auth + Rate Limited)
+app.post('/api/ai/amharic-helper', authenticateJWT, checkAIRateLimit, async (req, res) => {
   try {
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
-      return res.status(400).json({ error: 'GEMINI_API_KEY is missing' });
+      return res.status(400).json({ error: 'GEMINI_API_KEY environment variable is missing' });
     }
 
     const { prompt, lyricsText } = req.body;
@@ -566,6 +1165,65 @@ Lyrics provided: ${lyricsText || 'እየተመላለስኩ ልቤ ይንቀሳ�
   } catch (err: unknown) {
     const errorMsg = err instanceof Error ? err.message : String(err);
     res.status(500).json({ error: errorMsg });
+  }
+});
+
+// Admin AI Content Moderation Endpoint (calculates real riskScore & aiConfidence via Gemini)
+app.post('/api/admin/ai/analyze-moderation-item', authenticateJWT, requireRole('admin', 'superadmin'), checkAIRateLimit, async (req, res) => {
+  try {
+    const { title, textContent, type } = req.body;
+    const apiKey = process.env.GEMINI_API_KEY;
+
+    if (!apiKey) {
+      // Fallback baseline scoring if API key is unconfigured
+      return res.json({
+        riskLevel: 'MEDIUM_RISK',
+        riskScore: 55,
+        aiConfidence: 85,
+        flags: ['UNVERIFIED_KEY', 'MANUAL_REVIEW_REQUIRED'],
+        summary: 'Baseline score applied (GEMINI_API_KEY not configured).',
+      });
+    }
+
+    const ai = new GoogleGenAI({ apiKey });
+    const response = await ai.models.generateContent({
+      model: 'gemini-3.6-flash',
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            {
+              text: `Perform a strict content moderation analysis on this Ethiopian music content item.
+Title: ${title || 'Untitled'}
+Content Type: ${type || 'lyrics'}
+Content Text: "${textContent || 'N/A'}"
+
+Return ONLY a valid JSON object in this exact format:
+{
+  "riskLevel": "HIGH_RISK" | "MEDIUM_RISK" | "LOW_RISK",
+  "riskScore": number (0 to 100),
+  "aiConfidence": number (0 to 100),
+  "flags": string[],
+  "summary": string
+}`,
+            },
+          ],
+        },
+      ],
+    });
+
+    const text = response.text || '';
+    const cleanJson = text.replace(/```json/g, '').replace(/```/g, '').trim();
+    const parsed = JSON.parse(cleanJson);
+    res.json(parsed);
+  } catch (err: unknown) {
+    res.json({
+      riskLevel: 'MEDIUM_RISK',
+      riskScore: 50,
+      aiConfidence: 80,
+      flags: ['AI_ANALYSIS_FAILED'],
+      summary: (err as Error).message || 'Analysis error',
+    });
   }
 });
 
@@ -725,9 +1383,10 @@ app.post('/api/playlists', (req, res) => {
 });
 
 // WebSocket Server for Gemini 3.1 Live API Voice Assistant (gemini-3.1-flash-live-preview)
-const wss = new WebSocketServer({ server, path: '/live' });
+function setupWebSocket(httpServer: http.Server) {
+  const wss = new WebSocketServer({ server: httpServer, path: '/live' });
 
-wss.on('connection', async (clientWs: WebSocket) => {
+  wss.on('connection', async (clientWs: WebSocket) => {
   const apiKey = process.env.GEMINI_API_KEY;
   let liveSession: any = null;
 
@@ -824,10 +1483,14 @@ User Query: "${msg.text}"`,
       }
     }
   });
-});
+  });
+}
 
 // Start Server with Vite Middleware
 async function startServer() {
+  await initDatabaseConnection();
+  setupWebSocket(server);
+
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -842,9 +1505,13 @@ async function startServer() {
     });
   }
 
-  server.listen(PORT, '0.0.0.0', () => {
+  server.listen(Number(PORT), '0.0.0.0', () => {
     console.log(`Zema Express & WebSocket Server running on http://0.0.0.0:${PORT}`);
   });
 }
 
-startServer();
+if (process.env.TEST_MODE !== 'true' && process.env.NODE_ENV !== 'test') {
+  startServer();
+}
+
+export { app, server };

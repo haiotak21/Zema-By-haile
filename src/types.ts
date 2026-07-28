@@ -108,9 +108,11 @@ export interface OfflineTrack {
 }
 
 export interface SystemMetrics {
+  totalUsers?: number;
+  activeArtists?: number;
   totalStreams: number;
   averageBufferingMs: number;
-  bitrateDistribution: Record<string, number>;
+  bitrateDistribution?: Record<string, number>;
   cdnBandwidthMbps: number;
   downloadSuccessRate: number;
 }

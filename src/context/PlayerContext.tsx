@@ -163,8 +163,20 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     // Notify server of play count
     fetch(`/api/songs/${song.id}/play`, { method: 'POST' }).catch(() => {});
 
-    // Check for actual track audio URL (e.g. data URL, blob, or audio link)
+    // Fetch real streaming manifest & pre-signed URL from Express backend
     let audioUrl = song.fileUrls?.[bitrate !== 'auto' ? bitrate : '128k'] || song.fileUrls?.['128k'] || song.fileUrls?.['64k'] || song.fileUrls?.['32k'];
+
+    try {
+      const streamRes = await fetch(`/api/songs/${song.id}/stream?quality=${bitrate !== 'auto' ? bitrate : '128k'}`);
+      if (streamRes.ok) {
+        const streamData = await streamRes.json();
+        if (streamData.streamUrl) {
+          audioUrl = streamData.streamUrl;
+        }
+      }
+    } catch (err) {
+      console.warn('⚠️ Could not fetch stream manifest from backend, using default fileUrls:', err);
+    }
 
     if (!audioUrl || audioUrl.includes('/api/audio/synthesize')) {
       audioUrl = generatePentatonicBuffer(song.scaleType || 'tizita', song.duration || 210);

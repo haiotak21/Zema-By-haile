@@ -68,7 +68,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <span className="hidden lg:inline">Lyria 3 Studio</span>
         </button>
 
-        {/* Gemini Live Voice Assistant Button */}
+        {/* Zema Live Voice Assistant Button */}
         <button
           onClick={openVoiceModal}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-cyan-500/20 to-blue-600/20 text-cyan-300 hover:from-cyan-500/30 hover:to-blue-600/30 text-xs font-semibold border border-cyan-500/40 transition-all cursor-pointer shadow-sm shadow-cyan-500/10"

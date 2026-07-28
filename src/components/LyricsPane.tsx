@@ -46,7 +46,7 @@ export const LyricsPane: React.FC<LyricsPaneProps> = ({ onClose }) => {
       const data = await res.json();
       setAiAnalysis(data.response || 'Translation generated successfully.');
     } catch {
-      setAiAnalysis('Gemini AI Helper requires GEMINI_API_KEY environment variable configured.');
+      setAiAnalysis('Zema AI Helper requires ZEMA_API_KEY environment variable configured.');
     } finally {
       setLoadingAi(false);
     }
@@ -143,7 +143,7 @@ export const LyricsPane: React.FC<LyricsPaneProps> = ({ onClose }) => {
           </div>
         )}
 
-        {/* Gemini AI Translation Box */}
+        {/* Zema AI Translation Box */}
         {aiAnalysis && (
           <div className="mt-6 p-4 bg-gradient-to-br from-neutral-900 to-[#121212] border border-yellow-500/20 rounded-2xl space-y-2 text-xs text-white/80">
             <div className="flex items-center gap-2 text-yellow-500 font-bold">

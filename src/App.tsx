@@ -185,7 +185,7 @@ function MainApp() {
         }}
       />
 
-      {/* Gemini 3.1 Live Voice Conversation Modal */}
+      {/* Zema 3.1 Live Voice Conversation Modal */}
       <LiveVoiceModal
         isOpen={showVoiceModal}
         onClose={() => setShowVoiceModal(false)}

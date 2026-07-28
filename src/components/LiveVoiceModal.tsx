@@ -297,7 +297,7 @@ export const LiveVoiceModal: React.FC<LiveVoiceModalProps> = ({ isOpen, onClose 
                   </span>
                 </h2>
                 <p className="text-xs text-zinc-400">
-                  Real-time audio with model <span className="text-amber-400">gemini-3.1-flash-live-preview</span>
+                  Real-time audio with model <span className="text-amber-400">zema-3.1-flash-live-preview</span>
                 </p>
               </div>
             </div>
