@@ -39,7 +39,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { Language } from '../types';
 
 export const SettingsView: React.FC = () => {
-  const { user, role, setRole, updateSettings, logout } = useAuth();
+  const { user, role, setRole, canPreviewRole, updateSettings, logout } = useAuth();
   const { dataSaver, setDataSaver, offlineTracks, removeDownload } = usePlayer();
   const { language, setLanguage } = useLanguage();
 
@@ -1319,7 +1319,9 @@ export const SettingsView: React.FC = () => {
                     title: 'Admin Control Panel',
                     desc: 'System moderation, content approval queue, user management, and security logs.',
                   },
-                ].map((item) => (
+                ]
+                  .filter((item) => canPreviewRole(item.r as 'listener' | 'artist' | 'admin'))
+                  .map((item) => (
                   <button
                     key={item.r}
                     onClick={() => setRole(item.r as 'listener' | 'artist' | 'admin')}

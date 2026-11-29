@@ -23,8 +23,27 @@ import { SettingsView } from './views/SettingsView';
 import { PlaylistsView } from './views/PlaylistsView';
 import { ArtistOnboardingView } from './views/ArtistOnboardingView';
 
+function NoticeBanner({ message, onClose, tone }: { message: string; onClose: () => void; tone: 'info' | 'warning' }) {
+  const colors =
+    tone === 'warning'
+      ? 'bg-amber-500/15 border-amber-500/40 text-amber-200'
+      : 'bg-[#00ddfa]/10 border-[#00ddfa]/40 text-[#c8f6ff]';
+  return (
+    <div
+      role="status"
+      className={`fixed top-4 left-1/2 -translate-x-1/2 z-[200] max-w-xl w-[calc(100%-2rem)] border rounded-xl px-4 py-3 text-sm flex items-start gap-3 shadow-2xl backdrop-blur-xl ${colors}`}
+    >
+      <span className="flex-1">{message}</span>
+      <button onClick={onClose} aria-label="Dismiss" className="opacity-70 hover:opacity-100 cursor-pointer">
+        ✕
+      </button>
+    </div>
+  );
+}
+
 function MainApp() {
-  const { user } = useAuth();
+  const { user, sessionExpiredNotice, clearSessionExpiredNotice } = useAuth();
+  const [appNotice, setAppNotice] = useState<string | null>(null);
   const { isLyricsOpen, setIsLyricsOpen, playSong } = usePlayer();
 
   const [currentTab, setCurrentTab] = useState<string>('landing');
@@ -71,7 +90,12 @@ function MainApp() {
   if (currentTab === 'artist-onboarding') {
     return (
       <ArtistOnboardingView
-        onComplete={() => setCurrentTab('artist-studio')}
+        onComplete={() => {
+          setAppNotice(
+            "Your artist application was submitted. You'll get Artist Studio access as soon as an admin approves it."
+          );
+          setCurrentTab('home');
+        }}
         onCancel={() => setCurrentTab('landing')}
         onSwitchToLogin={() => setCurrentTab('landing')}
       />
@@ -127,6 +151,9 @@ function MainApp() {
           }}
           onStartArtistOnboarding={() => setCurrentTab('artist-onboarding')}
         />
+        {sessionExpiredNotice && (
+          <NoticeBanner tone="warning" message={sessionExpiredNotice} onClose={clearSessionExpiredNotice} />
+        )}
         {/* Floating Bottom Music Player Bar if track is playing */}
         <FloatingPlayer openLyrics={() => setIsLyricsOpen(!isLyricsOpen)} />
         {isLyricsOpen && <LyricsPane onClose={() => setIsLyricsOpen(false)} />}
@@ -158,6 +185,8 @@ function MainApp() {
         openMusicModal={() => setShowMusicModal(true)}
         openVoiceModal={() => setShowVoiceModal(true)}
       />
+
+      {appNotice && <NoticeBanner tone="info" message={appNotice} onClose={() => setAppNotice(null)} />}
 
       {/* Main Content Area */}
       <main className="pt-24 pb-32 px-8 md:ml-72 min-h-screen bg-[#131315]">

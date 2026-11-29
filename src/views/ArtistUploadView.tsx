@@ -98,30 +98,39 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
   };
 
   const handleFinalSubmit = async () => {
+    if (!audioFile) {
+      window.alert('Please choose an audio file to upload.');
+      return;
+    }
     setIsSubmitting(true);
     try {
-      const res = await fetch('/api/artist/upload-song', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: trackTitle || 'Untitled Ethiopian Harmony',
-          amharicTitle: amharicTitle || 'አዲስ ዜማ',
-          genre: primaryGenre,
-          scaleType,
-          albumTitle: albumTitle || 'Single',
-          lyricsText: rawLyricsText,
-          artistId: 'artist-1',
-        }),
-      });
+      // multipart/form-data so the real audio file reaches the server (it used to send JSON with no file).
+      // The artist is taken from the signed-in account on the server — never from the request.
+      const form = new FormData();
+      form.append('audioFile', audioFile);
+      form.append('title', trackTitle || 'Untitled Ethiopian Harmony');
+      form.append('amharicTitle', amharicTitle || 'አዲስ ዜማ');
+      form.append('genre', primaryGenre);
+      form.append('scaleType', scaleType);
+      form.append('albumTitle', albumTitle || 'Single');
+      form.append('lyricsText', rawLyricsText);
 
-      const data = await res.json();
-      if (data.song) {
+      const res = await fetch('/api/artist/upload-song', { method: 'POST', body: form });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.song) {
         onSuccess(data.song);
-      } else {
-        onCancel();
+        return;
       }
+      const reason =
+        res.status === 401
+          ? 'Your session has expired. Please sign in again.'
+          : res.status === 403
+            ? 'Only approved artists can upload. If you applied, please wait for an admin to approve your application.'
+            : data.error || `Upload failed (${res.status}).`;
+      // Keep the form open so the artist doesn't lose their work.
+      window.alert(reason);
     } catch {
-      onCancel();
+      window.alert('Upload failed — please check your connection and try again.');
     } finally {
       setIsSubmitting(false);
     }

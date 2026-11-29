@@ -6,14 +6,20 @@ The following items are mandatory technical prerequisites that must be completed
 
 ## 🚨 Hard Security & Session Blockers (Must Complete Before Launch)
 
-### 1. [CRITICAL] Refresh Token Architecture & Silent Renewal (`/api/auth/refresh`)
-- **Status**: 🔴 BLOCKER FOR PROD LAUNCH
-- **Issue**: Short-lived access tokens (15–30 minutes) in production without a refresh token endpoint will cause user sessions to die mid-listening every 15 minutes.
-- **Required Implementation**:
-  - Implement `POST /api/auth/refresh` endpoint.
-  - Issue a cryptographically signed, HTTP-Only `zema_refresh_token` cookie (7–30 day expiration).
-  - Add client-side silent refresh interceptor in `AuthContext` to seamlessly fetch a new access token before expiration without interrupting audio playback.
-  - **Graceful Session Expiration UX**: When silent refresh fails due to refresh token expiry (e.g. after 7–30 days of inactivity), clear auth state, redirect to login cleanly, and display a user-friendly banner: *"Your session has expired. Please sign in to continue."* rather than failing silently with unhandled errors.
+### 0. [COMPLETED] Real Authentication & Authorization (security pass, Nov 2026)
+- **Status**: ✅ COMPLETED — verified by `DATABASE_URL= npx tsx server/test-e2e-flow.ts` (47 checks)
+- Passwords required and hashed with scrypt; no more hard-coded admin emails or "log in as anyone" fallback.
+- Sign-up ignores `role`; artists are created only by admin approval; admins only by a superadmin (`PATCH /api/admin/users/role`).
+- First superadmin comes from `BOOTSTRAP_SUPERADMIN_EMAIL` / `BOOTSTRAP_SUPERADMIN_PASSWORD` (see `.env.example`).
+- Google sign-in is verified on the server (`POST /api/auth/google`, Firebase ID token).
+- Every write endpoint and every paid AI endpoint (including the `/live` WebSocket) requires a session; AI music & Live Voice also require Pro, checked on the server.
+- **Still open**: email verification + password reset; token revocation on logout/password change (needs a `tokenVersion` column); real Pro subscriptions (payments).
+
+### 1. [COMPLETED] Refresh Token Architecture & Silent Renewal (`/api/auth/refresh`)
+- **Status**: ✅ COMPLETED
+- Typed tokens: a refresh token can't be used as an access token or vice versa. Tokens live only in HttpOnly cookies (never in JSON or `localStorage`).
+- Refresh re-reads the user, so role changes and suspensions apply within 15 minutes.
+- `AuthContext` refreshes on page load and every 14 minutes; on a 401 it shows *"Your session has expired. Please sign in to continue."*; when offline it keeps the cached user so offline listening keeps working.
 
 ---
 

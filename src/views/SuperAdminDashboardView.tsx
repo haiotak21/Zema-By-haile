@@ -97,8 +97,8 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
 
   const fetchAdminData = async () => {
     try {
-      const token = localStorage.getItem('zema_token') || '';
-      const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+      // Session cookie is sent automatically.
+      const headers: Record<string, string> = {};
 
       const [mRes, pRes] = await Promise.all([
         fetch('/api/admin/metrics', { headers }),

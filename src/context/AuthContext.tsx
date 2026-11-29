@@ -1,33 +1,33 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { User, UserRole, Language } from '../types';
-import {
-  auth,
-  signInWithGoogle,
-  logoutFirebase,
-  onAuthStateChanged,
-  db,
-  doc,
-  getDoc,
-  setDoc,
-} from '../lib/firebase';
+import { auth, signInWithGoogle, logoutFirebase, db, doc, setDoc } from '../lib/firebase';
+
+// Session model: the server sets HttpOnly cookies (zema_token 15m, zema_refresh_token 7d).
+// The browser never sees or stores tokens; `fetch` sends the cookies automatically (same origin).
+// The cached `zema_user` in localStorage is only for instant UI on reload and offline mode —
+// it grants nothing, because every protected request is checked on the server.
 
 interface AuthContextType {
   user: User | null;
   role: UserRole;
   setRole: (role: UserRole) => void;
-  login: (emailOrPhone: string, password?: string) => Promise<void>;
-  loginWithGoogle: () => Promise<void>;
-  register: (name: string, email: string, phone: string, role?: UserRole) => Promise<void>;
+  /** Whether the signed-in account may switch to this view (server role rank). */
+  canPreviewRole: (role: UserRole) => boolean;
+  login: (emailOrPhone: string, password: string) => Promise<User>;
+  loginWithGoogle: () => Promise<User>;
+  register: (name: string, email: string, phone: string, password: string) => Promise<User>;
   registerArtist: (artistData: {
     fullName: string;
     stageName: string;
     email: string;
+    password: string;
     avatarUrl?: string;
     bio?: string;
     genres?: string[];
     socials?: { instagram?: string; tiktok?: string; facebook?: string };
     portfolioLink?: string;
   }) => Promise<void>;
+  continueAsGuest: () => void;
   logout: () => void;
   completeOnboarding: (language: Language, genres: string[], artists: string[]) => Promise<void>;
   updateSettings: (settings: Partial<User['settings']>) => void;
@@ -39,8 +39,46 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+// Higher rank can preview the UI of lower ranks (e.g. an admin viewing the listener app).
+const ROLE_RANK: Record<UserRole, number> = { guest: 0, listener: 1, pro: 1, artist: 2, admin: 3, superadmin: 4 };
+
+async function postJson(url: string, body?: unknown): Promise<any> {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  let data: any = {};
+  try {
+    data = await res.json();
+  } catch {
+    // non-JSON response
+  }
+  if (!res.ok) {
+    const err = new Error(data.error || `Request failed (${res.status})`) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+const makeGuestUser = (): User => ({
+  id: `guest-${Date.now()}`,
+  name: 'Guest Listener',
+  email: '',
+  role: 'guest',
+  settings: { dataSaver: true, preferredQuality: '64k', language: 'am', autoPlayNext: true },
+  onboardingCompleted: true,
+  savedGenres: [],
+  savedArtists: [],
+  createdAt: new Date().toISOString(),
+});
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(() => {
+    // Tokens used to be kept in localStorage; remove any left over from older versions.
+    localStorage.removeItem('zema_token');
+    localStorage.removeItem('zema_refresh_token');
     const cached = localStorage.getItem('zema_user');
     if (cached) {
       try {
@@ -52,102 +90,66 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return null;
   });
 
+  // The role the server granted. `user.role` may be lower while previewing another view.
+  const serverRoleRef = useRef<UserRole>(user?.role ?? 'guest');
+
   const [isFirebaseConnected, setIsFirebaseConnected] = useState<boolean>(false);
   const [sessionExpiredNotice, setSessionExpiredNotice] = useState<string | null>(null);
 
-  const handleSessionExpired = () => {
+  const applyServerUser = useCallback((serverUser: User) => {
+    serverRoleRef.current = serverUser.role;
+    setUser(serverUser);
+    localStorage.setItem('zema_user', JSON.stringify(serverUser));
+  }, []);
+
+  const handleSessionExpired = useCallback(() => {
+    serverRoleRef.current = 'guest';
     setUser(null);
     localStorage.removeItem('zema_user');
     setSessionExpiredNotice('Your session has expired. Please sign in to continue.');
-  };
+  }, []);
 
   const clearSessionExpiredNotice = () => {
     setSessionExpiredNotice(null);
   };
 
   const role: UserRole = user ? user.role : 'guest';
+  const hasServerSession = Boolean(user && user.role !== 'guest');
 
-  // Silent token refresh every 14 minutes before 15m access token expires
+  // Refresh the session now (on load, so a reload after 15+ minutes works and the role is synced
+  // with the server) and then every 14 minutes, before the 15-minute access cookie expires.
   useEffect(() => {
-    if (!user) return;
-    const interval = setInterval(async () => {
+    if (!hasServerSession) return;
+
+    let cancelled = false;
+    const refresh = async () => {
       try {
-        const storedRefreshToken = localStorage.getItem('zema_refresh_token');
-        const res = await fetch('/api/auth/refresh', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refreshToken: storedRefreshToken }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.token) localStorage.setItem('zema_token', data.token);
-          if (data.refreshToken) localStorage.setItem('zema_refresh_token', data.refreshToken);
-        } else {
-          handleSessionExpired();
+        const data = await postJson('/api/auth/refresh');
+        if (!cancelled && data.user) {
+          // Keep a lower "preview" role if the user picked one and is still allowed it.
+          setUser((prev) => {
+            const keepPreview =
+              prev && ROLE_RANK[prev.role] < ROLE_RANK[data.user.role as UserRole] ? prev.role : data.user.role;
+            const next = { ...data.user, role: keepPreview };
+            localStorage.setItem('zema_user', JSON.stringify(next));
+            return next;
+          });
+          serverRoleRef.current = data.user.role;
         }
-      } catch {
-        // silent fail during network offline
+      } catch (err: any) {
+        // 401 = session really ended. Anything else (offline, server restarting) keeps the cached
+        // user so offline listening keeps working; the next refresh will try again.
+        if (!cancelled && err?.status === 401) handleSessionExpired();
       }
-    }, 14 * 60 * 1000);
+    };
 
-    return () => clearInterval(interval);
-  }, [user]);
-
-  useEffect(() => {
-    // Listen to Firebase Auth state
-    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
-      if (fbUser) {
-        setIsFirebaseConnected(true);
-        try {
-          const userDocRef = doc(db, 'users', fbUser.uid);
-          const userSnap = await getDoc(userDocRef);
-
-          let savedGenres = ['Ethio-Pop', 'Ethio-Jazz'];
-          let savedArtists: string[] = [];
-
-          if (userSnap.exists()) {
-            const data = userSnap.data();
-            savedGenres = data.savedGenres || savedGenres;
-            savedArtists = data.savedArtists || savedArtists;
-          } else {
-            await setDoc(userDocRef, {
-              uid: fbUser.uid,
-              displayName: fbUser.displayName || 'Zema Listener',
-              email: fbUser.email || '',
-              photoURL: fbUser.photoURL || '',
-              savedGenres,
-              savedArtists,
-              createdAt: new Date().toISOString(),
-            });
-          }
-
-          const appUser: User = {
-            id: fbUser.uid,
-            name: fbUser.displayName || fbUser.email?.split('@')[0] || 'Zema User',
-            email: fbUser.email || '',
-            role: 'listener',
-            avatarUrl: fbUser.photoURL || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-            settings: user?.settings || {
-              dataSaver: true,
-              preferredQuality: '64k',
-              language: 'am',
-              autoPlayNext: true,
-            },
-            onboardingCompleted: true,
-            savedGenres,
-            savedArtists,
-            createdAt: new Date().toISOString(),
-          };
-
-          setUser(appUser);
-        } catch (err) {
-          console.error('Error fetching user profile from Firestore:', err);
-        }
-      }
-    });
-
-    return () => unsubscribe();
-  }, []);
+    refresh();
+    const interval = setInterval(refresh, 14 * 60 * 1000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [hasServerSession, handleSessionExpired]);
 
   useEffect(() => {
     if (user) {
@@ -157,175 +159,56 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [user]);
 
+  const canPreviewRole = (r: UserRole) => Boolean(user) && ROLE_RANK[r] <= ROLE_RANK[serverRoleRef.current];
+
+  /** Switch the UI view. You can only preview roles at or below what the server granted you. */
   const setRole = (newRole: UserRole) => {
-    if (!user) {
-      setUser({
-        id: `guest-${Date.now()}`,
-        name: newRole === 'artist' ? 'Teddy Afro (Test)' : newRole === 'admin' ? 'System Admin' : 'Guest Listener',
-        email: 'test@zema.et',
-        role: newRole,
-        settings: { dataSaver: true, preferredQuality: '64k', language: 'am', autoPlayNext: true },
-        onboardingCompleted: true,
-        savedGenres: [],
-        savedArtists: [],
-        createdAt: new Date().toISOString(),
-      });
-    } else {
-      setUser({ ...user, role: newRole });
-    }
-  };
-
-  const loginWithGoogle = async () => {
-    try {
-      await signInWithGoogle();
-    } catch (err) {
-      console.error('Google login failed:', err);
-      throw err;
-    }
-  };
-
-  const login = async (emailOrPhone: string, password?: string) => {
-    const cleanEmail = emailOrPhone.trim().toLowerCase();
-
-    if (cleanEmail === 'haileatzema@gmail.com') {
-      const superAdminUser: User = {
-        id: 'super-admin-01',
-        name: 'Haile T.',
-        email: 'Haileatzema@gmail.com',
-        role: 'superadmin',
-        avatarUrl: 'https://lh3.googleusercontent.com/aida-public/AB6AXuCW6hYfhF3xA7yM5I0FWgTrZn5Sg9fQkXuZwz7J7il4FATyfjbApxuVdEjYbmXFCa4U7vZLTXiEa5iCqfTYBnXicUP5I-gNDRkib0dXSgTuTz_sBMxhxjs2uyjbzuyQkfdji9NVYkb22yF1iJYCnhiRDqUzg8saMQAHERL9pO-xBk_5gBLO5pQ34a0lQ6gFKb5i2tfxzGJcRtR8PSA2kNhijNHjJ-4kVBic-B0MDEtetILtKxJ5IC5HvIABgYTfkZ4cQ_5tK_CaZoc',
-        settings: { dataSaver: true, preferredQuality: '192k', language: 'en', autoPlayNext: true },
-        onboardingCompleted: true,
-        savedGenres: ['Ethio-Jazz'],
-        savedArtists: [],
-        createdAt: new Date().toISOString(),
-      };
-      setUser(superAdminUser);
-      localStorage.setItem('zema_user', JSON.stringify(superAdminUser));
-      try {
-        await fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ emailOrPhone, password }),
-        });
-      } catch {}
+    if (!user) return;
+    if (!canPreviewRole(newRole)) {
+      console.warn(`Cannot switch to "${newRole}" view: your account role is "${serverRoleRef.current}".`);
       return;
     }
-
-    if (cleanEmail === 'haileadmin@gmail.com') {
-      const adminUser: User = {
-        id: 'admin-staff-01',
-        name: 'Zema Admin',
-        email: 'Haileadmin@gmail.com',
-        role: 'admin',
-        avatarUrl: 'https://lh3.googleusercontent.com/aida-public/AB6AXuCj5uaq1J6F8fZDFw7ZPM_RiV0nl_U6bCdzjtesBc6_X1TSWfNtqEwlK5gVBH114HDp9p0UrhWCZZ1s1GDMoqiCoG5WwUCpJw-0EJS_YnkfrQ_A1MrA2zCvwN9upqwfZJ0ejNdUwOCUjg4wMqtZSi2pOixxOWEYGN-fYiTAPvhMl1uBmLgvp-QI-yLZWf-LaxqCv_dg97nja7JW6Afsi76tXPEr91j4sgbsf5ouVVOBaHlyWMPmpbmX5wzthypEoAKJnjusL__OEzU',
-        settings: { dataSaver: true, preferredQuality: '192k', language: 'en', autoPlayNext: true },
-        onboardingCompleted: true,
-        savedGenres: ['Ethio-Pop'],
-        savedArtists: [],
-        createdAt: new Date().toISOString(),
-      };
-      setUser(adminUser);
-      localStorage.setItem('zema_user', JSON.stringify(adminUser));
-      try {
-        await fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ emailOrPhone, password }),
-        });
-      } catch {}
-      return;
-    }
-
-    try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ emailOrPhone, password }),
-      });
-      const data = await res.json();
-      if (data.token) {
-        localStorage.setItem('zema_token', data.token);
-      }
-      if (data.refreshToken) {
-        localStorage.setItem('zema_refresh_token', data.refreshToken);
-      }
-      if (data.user) {
-        setUser(data.user);
-        localStorage.setItem('zema_user', JSON.stringify(data.user));
-      }
-    } catch {
-      // Fallback local storage
-      const cleanEmail = emailOrPhone.trim().toLowerCase();
-      let role: UserRole = 'listener';
-      if (cleanEmail === 'haileatzema@gmail.com') role = 'superadmin';
-      if (cleanEmail === 'haileadmin@gmail.com') role = 'admin';
-
-      const fallbackUser: User = {
-        id: `user-${Date.now()}`,
-        name: cleanEmail === 'haileatzema@gmail.com' ? 'Haile T.' : cleanEmail === 'haileadmin@gmail.com' ? 'Zema Admin' : 'Abebe Bikila',
-        email: emailOrPhone,
-        role,
-        settings: { dataSaver: true, preferredQuality: '192k', language: 'en', autoPlayNext: true },
-        onboardingCompleted: true,
-        savedGenres: ['Ethio-Pop'],
-        savedArtists: [],
-        createdAt: new Date().toISOString(),
-      };
-      setUser(fallbackUser);
-      localStorage.setItem('zema_user', JSON.stringify(fallbackUser));
-    }
+    setUser({ ...user, role: newRole });
   };
 
-  const register = async (name: string, email: string, phone: string, newRole: UserRole = 'listener') => {
-    try {
-      const res = await fetch('/api/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, email, phone, role: newRole }),
-      });
-      const data = await res.json();
-      if (data.user) setUser(data.user);
-    } catch {
-      setUser({
-        id: `user-${Date.now()}`,
-        name,
-        email,
-        phone,
-        role: newRole,
-        settings: { dataSaver: true, preferredQuality: '64k', language: 'am', autoPlayNext: true },
-        onboardingCompleted: false,
-        savedGenres: [],
-        savedArtists: [],
-        createdAt: new Date().toISOString(),
-      });
-    }
+  const loginWithGoogle = async (): Promise<User> => {
+    const fbUser = await signInWithGoogle();
+    const idToken = await fbUser.getIdToken();
+    const data = await postJson('/api/auth/google', { idToken });
+    setIsFirebaseConnected(true);
+    setSessionExpiredNotice(null);
+    applyServerUser(data.user);
+    return data.user;
   };
 
-  const registerArtist = async (artistData: {
-    fullName: string;
-    stageName: string;
-    email: string;
-    avatarUrl?: string;
-    bio?: string;
-    genres?: string[];
-    socials?: { instagram?: string; tiktok?: string; facebook?: string };
-    portfolioLink?: string;
-  }) => {
-    const artistUser: User = {
-      id: `artist-${Date.now()}`,
-      name: artistData.stageName || artistData.fullName,
-      email: artistData.email,
-      role: 'artist',
-      avatarUrl: artistData.avatarUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-      settings: { dataSaver: true, preferredQuality: '64k', language: 'am', autoPlayNext: true },
-      onboardingCompleted: true,
-      savedGenres: artistData.genres || ['Ethio-Jazz', 'Tizita'],
-      savedArtists: [],
-      createdAt: new Date().toISOString(),
-    };
-    setUser(artistUser);
-    localStorage.setItem('zema_user', JSON.stringify(artistUser));
+  const login = async (emailOrPhone: string, password: string): Promise<User> => {
+    const data = await postJson('/api/auth/login', { emailOrPhone: emailOrPhone.trim(), password });
+    setSessionExpiredNotice(null);
+    applyServerUser(data.user);
+    return data.user;
+  };
+
+  const register = async (name: string, email: string, phone: string, password: string): Promise<User> => {
+    const data = await postJson('/api/auth/register', { name, email, phone, password });
+    setSessionExpiredNotice(null);
+    applyServerUser(data.user);
+    return data.user;
+  };
+
+  /**
+   * Artist sign-up = a normal listener account + an artist application.
+   * The account becomes an artist only after an admin approves the application.
+   */
+  const registerArtist: AuthContextType['registerArtist'] = async (artistData) => {
+    if (!hasServerSession) {
+      await register(artistData.fullName, artistData.email, '', artistData.password);
+    }
+    await postJson('/api/artist/apply', { stageName: artistData.stageName, bio: artistData.bio || '' });
+  };
+
+  const continueAsGuest = () => {
+    serverRoleRef.current = 'guest';
+    setUser(makeGuestUser());
   };
 
   const completeOnboarding = async (language: Language, genres: string[], artists: string[]) => {
@@ -342,28 +225,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (auth.currentUser) {
       try {
         const userRef = doc(db, 'users', auth.currentUser.uid);
-        await setDoc(
-          userRef,
-          {
-            savedGenres: genres,
-            savedArtists: artists,
-            language,
-          },
-          { merge: true }
-        );
+        await setDoc(userRef, { savedGenres: genres, savedArtists: artists, language }, { merge: true });
       } catch (e) {
         console.error('Firestore onboarding update error:', e);
       }
     }
 
+    if (user.role === 'guest') return; // guests have no server account
     try {
-      await fetch('/api/onboarding/save', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: user.id, language, genres, artists }),
-      });
-    } catch {
-      // ignore
+      await postJson('/api/onboarding/save', { language, genres, artists });
+    } catch (e) {
+      console.warn('Could not save onboarding preferences to the server:', e);
     }
   };
 
@@ -378,11 +250,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = async () => {
     try {
       await fetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // offline — cookies expire on their own
+    }
+    try {
       await logoutFirebase();
     } catch {
-      // fallback
+      // not signed in with Google
     }
-    localStorage.removeItem('zema_token');
+    serverRoleRef.current = 'guest';
     localStorage.removeItem('zema_user');
     setUser(null);
   };
@@ -393,10 +269,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user,
         role,
         setRole,
+        canPreviewRole,
         login,
         loginWithGoogle,
         register,
         registerArtist,
+        continueAsGuest,
         logout,
         completeOnboarding,
         updateSettings,

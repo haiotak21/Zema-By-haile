@@ -56,6 +56,10 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
       setErrorMessage('Please provide your name and email address.');
       return;
     }
+    if (password.length < 8) {
+      setErrorMessage('Password must be at least 8 characters.');
+      return;
+    }
     setErrorMessage('');
     setStep(2);
   };
@@ -63,10 +67,13 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
   const handleGoogleAuth = async () => {
     try {
       setIsSubmitting(true);
-      await loginWithGoogle();
+      setErrorMessage('');
+      const googleUser = await loginWithGoogle();
+      if (!fullName) setFullName(googleUser.name);
+      if (!email) setEmail(googleUser.email);
       setStep(2);
-    } catch {
-      setStep(2);
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Google sign-in failed. Please try again or use email.');
     } finally {
       setIsSubmitting(false);
     }
@@ -119,7 +126,8 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
       await registerArtist({
         fullName: fullName || 'Ethiopian Musician',
         stageName: stageName || fullName || 'Zema Artist',
-        email: email || 'artist@zema.et',
+        email: email.trim(),
+        password,
         avatarUrl: photoPreview || undefined,
         bio,
         genres: selectedGenres,

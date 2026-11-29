@@ -19,6 +19,21 @@ import { Readable } from 'stream';
 import { initDatabaseConnection, isPostgresConnected, prisma } from './server/db';
 import { uploadMediaToR2, isR2Configured, getAudioObjectStream, getPresignedR2StreamUrl } from './server/r2';
 import { transcodeAndUploadTrack } from './server/transcoder';
+import { hashPassword, verifyPassword, burnPasswordCheck, MIN_PASSWORD_LENGTH } from './server/passwords';
+import {
+  StoredUser,
+  EmailTakenError,
+  toPublicUser,
+  hasProAccess,
+  findUserById,
+  findUserByEmail,
+  findUserByLogin,
+  createUser,
+  updateUser,
+  normalizeEmail,
+  ensureBootstrapSuperadmin,
+} from './server/users';
+import { verifyFirebaseIdToken } from './server/firebaseAuth';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -34,28 +49,13 @@ let lyricsList: Lyrics[] = [...initialLyrics];
 let playlists: Playlist[] = [...initialPlaylists];
 let metrics = { ...initialMetrics };
 
-let mockUsers: User[] = [
-  {
-    id: 'user-demo',
-    name: 'Abebe Bikila',
-    email: 'abebe@zema.et',
-    phone: '+251911223344',
-    role: 'listener',
-    avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-    settings: {
-      dataSaver: true,
-      preferredQuality: '64k',
-      language: 'am',
-      autoPlayNext: true,
-    },
-    onboardingCompleted: true,
-    savedGenres: ['Ethio-Pop', 'Ethio-Jazz', 'Tizita'],
-    savedArtists: ['artist-1', 'artist-2'],
-    createdAt: new Date().toISOString(),
-  },
-];
+// Behind Cloud Run / a load balancer, trust exactly one proxy hop so req.ip is the real client
+// (used by rate limiting). Without a proxy, X-Forwarded-For must not be trusted.
+if (process.env.TRUST_PROXY ?? (process.env.NODE_ENV === 'production' ? '1' : '')) {
+  app.set('trust proxy', Number(process.env.TRUST_PROXY ?? 1));
+}
 
-app.use(express.json({ limit: '15mb' }));
+app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true }));
 
 // Attach database and storage mode headers for developer/tester visibility
@@ -74,19 +74,26 @@ if (!process.env.JWT_SECRET || process.env.JWT_SECRET.trim() === '') {
 
 const JWT_SECRET: string = process.env.JWT_SECRET;
 
-const parseCookies = (req: express.Request): Record<string, string> => {
+const parseCookieHeader = (rc: string | undefined): Record<string, string> => {
   const list: Record<string, string> = {};
-  const rc = req.headers.cookie;
   if (rc) {
     rc.split(';').forEach((cookie) => {
       const parts = cookie.split('=');
       const name = parts.shift()?.trim();
       const val = parts.join('=').trim();
-      if (name) list[name] = decodeURIComponent(val);
+      if (!name) return;
+      try {
+        list[name] = decodeURIComponent(val);
+      } catch {
+        // malformed cookie value — ignore it rather than crash the request
+      }
     });
   }
   return list;
 };
+
+const parseCookies = (req: express.Request | http.IncomingMessage): Record<string, string> =>
+  parseCookieHeader(req.headers.cookie);
 
 const setAuthCookies = (res: express.Response, accessToken: string, refreshToken: string) => {
   const isProduction = process.env.NODE_ENV === 'production';
@@ -159,12 +166,84 @@ function verifyJWT(token: string): any {
     return null;
   }
 
-  const payload = JSON.parse(base64UrlDecode(encodedPayload));
+  let payload: any;
+  try {
+    payload = JSON.parse(base64UrlDecode(encodedPayload));
+  } catch {
+    return null;
+  }
   const now = Math.floor(Date.now() / 1000);
-  if (payload.exp && payload.exp < now) return null;
+  // Every token we issue has an exp; a token without one is never valid.
+  if (typeof payload.exp !== 'number' || payload.exp < now) return null;
 
   return payload;
 }
+
+const ACCESS_TOKEN_TTL = 900; // 15 minutes
+const REFRESH_TOKEN_TTL = 7 * 86400; // 7 days
+
+/** Access tokens carry identity + role; refresh tokens carry only the user id and are typed
+ *  separately so one can never be used in place of the other. */
+function issueSession(res: express.Response, user: StoredUser) {
+  const accessToken = signJWT(
+    { typ: 'access', id: user.id, email: user.email, role: user.role, name: user.name },
+    ACCESS_TOKEN_TTL
+  );
+  const refreshToken = signJWT({ typ: 'refresh', id: user.id }, REFRESH_TOKEN_TTL);
+  setAuthCookies(res, accessToken, refreshToken);
+}
+
+/** Decode a verified *access* token from a cookie header or Authorization header. */
+function readAccessToken(req: express.Request | http.IncomingMessage): any | null {
+  let token = parseCookies(req).zema_token;
+  const authHeader = req.headers.authorization;
+  if (!token && authHeader && authHeader.startsWith('Bearer ')) {
+    token = authHeader.substring(7);
+  }
+  if (!token) return null;
+  const decoded = verifyJWT(token);
+  if (!decoded || decoded.typ !== 'access' || !decoded.id || !decoded.role) return null;
+  return decoded;
+}
+
+// Simple fixed-window limiter. NOTE: in-memory; use Redis when running more than one instance.
+function createRateLimiter(opts: { windowMs: number; max: number; key: (req: express.Request) => string; message: string }) {
+  const hits = new Map<string, { count: number; resetTime: number }>();
+  const limiter = (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const now = Date.now();
+    const k = opts.key(req);
+    const rec = hits.get(k);
+    if (!rec || now > rec.resetTime) {
+      hits.set(k, { count: 1, resetTime: now + opts.windowMs });
+      if (hits.size > 50_000) {
+        for (const [key, v] of hits) if (now > v.resetTime) hits.delete(key);
+      }
+      return next();
+    }
+    if (rec.count >= opts.max) {
+      res.setHeader('Retry-After', String(Math.ceil((rec.resetTime - now) / 1000)));
+      return res.status(429).json({ error: opts.message });
+    }
+    rec.count += 1;
+    next();
+  };
+  limiter.reset = (req: express.Request) => hits.delete(opts.key(req));
+  return limiter;
+}
+
+const loginLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  key: (req) => `${req.ip}|${String(req.body?.emailOrPhone || req.body?.email || '').trim().toLowerCase()}`,
+  message: 'Too many sign-in attempts. Please wait 15 minutes and try again.',
+});
+
+const registerLimiter = createRateLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 10,
+  key: (req) => req.ip || 'unknown',
+  message: 'Too many accounts created from this network. Please try again later.',
+});
 
 declare global {
   namespace Express {
@@ -181,24 +260,9 @@ declare global {
 
 // 1. authenticateJWT Middleware: Supports HttpOnly zema_token cookie AND Bearer token header
 const authenticateJWT = (req: express.Request, res: express.Response, next: express.NextFunction) => {
-  const cookies = parseCookies(req);
-  let token = cookies.zema_token;
-
-  if (!token && req.headers.authorization) {
-    const authHeader = req.headers.authorization;
-    if (authHeader.startsWith('Bearer ')) {
-      token = authHeader.substring(7);
-    }
-  }
-
-  if (!token) {
-    return res.status(401).json({ error: 'Unauthorized: Missing authentication token or cookie' });
-  }
-
-  const decoded = verifyJWT(token);
-
-  if (!decoded || !decoded.role) {
-    return res.status(401).json({ error: 'Unauthorized: Forged, tampered, or expired JWT token signature' });
+  const decoded = readAccessToken(req);
+  if (!decoded) {
+    return res.status(401).json({ error: 'Unauthorized: missing, invalid or expired session' });
   }
 
   req.user = {
@@ -209,6 +273,30 @@ const authenticateJWT = (req: express.Request, res: express.Response, next: expr
   };
 
   next();
+};
+
+/** Like authenticateJWT but never rejects: sets req.user only when a valid session exists. */
+const optionalAuth = (req: express.Request, _res: express.Response, next: express.NextFunction) => {
+  const decoded = readAccessToken(req);
+  if (decoded) req.user = { id: decoded.id, email: decoded.email, name: decoded.name, role: decoded.role };
+  next();
+};
+
+const isStaff = (req: express.Request) => req.user?.role === 'admin' || req.user?.role === 'superadmin';
+
+/** Pro features cost real money per request (Gemini/Lyria), so access is checked on the server
+ *  against the stored user, not the JWT or anything the browser says. */
+const requirePro = async (req: express.Request, res: express.Response, next: express.NextFunction) => {
+  try {
+    const user = req.user ? await findUserById(req.user.id) : null;
+    if (!user || user.status !== 'active') return res.status(401).json({ error: 'Unauthorized' });
+    if (!hasProAccess(user)) {
+      return res.status(403).json({ error: 'This feature requires Zema Pro.', code: 'PRO_REQUIRED' });
+    }
+    next();
+  } catch (err) {
+    next(err);
+  }
 };
 
 // 2. requireRole Middleware: Enforces permissions strictly reading from verified req.user.role
@@ -241,161 +329,135 @@ app.get('/api/health', (req, res) => {
 });
 
 // Authentication Routes
-app.post('/api/auth/register', async (req, res) => {
-  const { name, email, phone, role } = req.body;
-  if (!name || (!email && !phone)) {
-    return res.status(400).json({ error: 'Name and email or phone are required' });
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_RE = /^\+?[0-9]{9,15}$/;
+
+app.post('/api/auth/register', registerLimiter, async (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  const rawEmail = String(req.body?.email || '').trim();
+  const phone = String(req.body?.phone || '').replace(/[\s-]/g, '');
+  const password = String(req.body?.password || '');
+  // NOTE: any `role` in the body is ignored on purpose. Everyone signs up as a listener;
+  // artist status comes from an approved application, admin status from a superadmin.
+
+  if (!name || name.length > 100) return res.status(400).json({ error: 'Please enter your name' });
+  if (!rawEmail && !phone) return res.status(400).json({ error: 'Email or phone number is required' });
+  if (rawEmail && !EMAIL_RE.test(rawEmail)) return res.status(400).json({ error: 'Please enter a valid email address' });
+  if (phone && !PHONE_RE.test(phone)) return res.status(400).json({ error: 'Please enter a valid phone number' });
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    return res.status(400).json({ error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` });
   }
 
-  const userEmail = email || `${phone}@zema.et`;
-  const userRole = role || 'listener';
-
-  const newUser: User = {
-    id: `user-${Date.now()}`,
-    name,
-    email: userEmail,
-    phone,
-    role: userRole,
-    settings: {
-      dataSaver: true,
-      preferredQuality: '64k',
-      language: 'am',
-      autoPlayNext: true,
-    },
-    onboardingCompleted: false,
-    savedGenres: [],
-    savedArtists: [],
-    createdAt: new Date().toISOString(),
-  };
-
-  if (isPostgresConnected && prisma) {
-    try {
-      const dbUser = await prisma.user.create({
-        data: {
-          id: newUser.id,
-          name: newUser.name,
-          email: newUser.email,
-          phone: newUser.phone,
-          role: userRole as any,
-          settings: newUser.settings as any,
-        },
-      });
-      newUser.id = dbUser.id;
-    } catch (err) {
-      console.warn('⚠️ Could not persist user to PostgreSQL, using memory fallback:', (err as Error).message);
+  try {
+    if (!rawEmail && (await findUserByLogin(phone))) {
+      return res.status(409).json({ error: 'An account with this phone number already exists' });
     }
+    const user = await createUser({
+      name,
+      email: rawEmail ? normalizeEmail(rawEmail) : `${phone.replace('+', '')}@phone.zema.et`,
+      phone: phone || undefined,
+      passwordHash: await hashPassword(password),
+      role: 'listener',
+    });
+    issueSession(res, user);
+    res.status(201).json({ user: toPublicUser(user) });
+  } catch (err) {
+    if (err instanceof EmailTakenError) return res.status(409).json({ error: err.message });
+    console.error('❌ [AUTH]: Registration failed:', (err as Error).message);
+    res.status(500).json({ error: 'Could not create account. Please try again.' });
   }
-
-  mockUsers.push(newUser);
-  const userPayload = { id: newUser.id, email: newUser.email, role: newUser.role, name: newUser.name };
-  const accessToken = signJWT(userPayload, 900); // 15m access token
-  const refreshToken = signJWT(userPayload, 604800); // 7d refresh token
-  setAuthCookies(res, accessToken, refreshToken);
-  res.json({ token: accessToken, refreshToken, user: newUser });
 });
 
-app.post('/api/auth/login', async (req, res) => {
-  const { emailOrPhone, email, password } = req.body;
-  const clean = (emailOrPhone || email || '').trim().toLowerCase();
+app.post('/api/auth/login', loginLimiter, async (req, res) => {
+  const identifier = String(req.body?.emailOrPhone || req.body?.email || '').trim();
+  const password = String(req.body?.password || '');
+  const INVALID = 'Incorrect email/phone or password';
 
-  // 1. Super Admin Credentials (Full Access)
-  if (clean === 'haileatzema@gmail.com') {
-    const superAdminUser: User = {
-      id: 'super-admin-01',
-      name: 'Haile T.',
-      email: 'Haileatzema@gmail.com',
-      role: 'superadmin',
-      avatarUrl: 'https://lh3.googleusercontent.com/aida-public/AB6AXuCW6hYfhF3xA7yM5I0FWgTrZn5Sg9fQkXuZwz7J7il4FATyfjbApxuVdEjYbmXFCa4U7vZLTXiEa5iCqfTYBnXicUP5I-gNDRkib0dXSgTuTz_sBMxhxjs2uyjbzuyQkfdji9NVYkb22yF1iJYCnhiRDqUzg8saMQAHERL9pO-xBk_5gBLO5pQ34a0lQ6gFKb5i2tfxzGJcRtR8PSA2kNhijNHjJ-4kVBic-B0MDEtetILtKxJ5IC5HvIABgYTfkZ4cQ_5tK_CaZoc',
-      settings: { dataSaver: true, preferredQuality: '192k', language: 'en', autoPlayNext: true },
-      onboardingCompleted: true,
-      savedGenres: ['Ethio-Jazz'],
-      savedArtists: [],
-      createdAt: new Date().toISOString(),
-    };
-    const userPayload = { id: superAdminUser.id, email: superAdminUser.email, role: superAdminUser.role, name: superAdminUser.name };
-    const accessToken = signJWT(userPayload, 900);
-    const refreshToken = signJWT(userPayload, 604800);
-    setAuthCookies(res, accessToken, refreshToken);
-    return res.json({ token: accessToken, refreshToken, user: superAdminUser });
-  }
+  if (!identifier || !password) return res.status(400).json({ error: 'Email/phone and password are required' });
 
-  // 2. Normal Admin Credentials (Staff / Moderator)
-  if (clean === 'haileadmin@gmail.com') {
-    const adminUser: User = {
-      id: 'admin-staff-01',
-      name: 'Zema Admin',
-      email: 'Haileadmin@gmail.com',
-      role: 'admin',
-      avatarUrl: 'https://lh3.googleusercontent.com/aida-public/AB6AXuCj5uaq1J6F8fZDFw7ZPM_RiV0nl_U6bCdzjtesBc6_X1TSWfNtqEwlK5gVBH114HDp9p0UrhWCZZ1s1GDMoqiCoG5WwUCpJw-0EJS_YnkfrQ_A1MrA2zCvwN9upqwfZJ0ejNdUwOCUjg4wMqtZSi2pOixxOWEYGN-fYiTAPvhMl1uBmLgvp-QI-yLZWf-LaxqCv_dg97nja7JW6Afsi76tXPEr91j4sgbsf5ouVVOBaHlyWMPmpbmX5wzthypEoAKJnjusL__OEzU',
-      settings: { dataSaver: true, preferredQuality: '192k', language: 'en', autoPlayNext: true },
-      onboardingCompleted: true,
-      savedGenres: ['Ethio-Pop'],
-      savedArtists: [],
-      createdAt: new Date().toISOString(),
-    };
-    const userPayload = { id: adminUser.id, email: adminUser.email, role: adminUser.role, name: adminUser.name };
-    const accessToken = signJWT(userPayload, 900);
-    const refreshToken = signJWT(userPayload, 604800);
-    setAuthCookies(res, accessToken, refreshToken);
-    return res.json({ token: accessToken, refreshToken, user: adminUser });
-  }
-
-  let user = mockUsers.find((u) => u.email === clean || u.phone === clean);
-
-  if (!user && isPostgresConnected && prisma) {
-    try {
-      const dbUser = await prisma.user.findFirst({
-        where: {
-          OR: [{ email: clean }, { phone: clean }],
-        },
-      });
-      if (dbUser) {
-        user = dbUser as any;
-      }
-    } catch (err) {
-      console.warn('⚠️ Error querying user from PostgreSQL during login:', (err as Error).message);
+  try {
+    const user = await findUserByLogin(identifier.includes('@') ? identifier : identifier.replace(/[\s-]/g, ''));
+    if (!user) {
+      await burnPasswordCheck(password);
+      return res.status(401).json({ error: INVALID });
     }
-  }
+    if (!user.passwordHash) {
+      await burnPasswordCheck(password);
+      return res.status(401).json({ error: 'This account has no password set. Please continue with Google, or contact support.' });
+    }
+    if (!(await verifyPassword(password, user.passwordHash))) {
+      return res.status(401).json({ error: INVALID });
+    }
+    if (user.status !== 'active') {
+      return res.status(403).json({ error: 'This account has been suspended. Please contact support.' });
+    }
 
-  user = user || mockUsers[0];
-  const userPayload = { id: user.id, email: user.email, role: user.role, name: user.name };
-  const accessToken = signJWT(userPayload, 900);
-  const refreshToken = signJWT(userPayload, 604800);
-  setAuthCookies(res, accessToken, refreshToken);
-  res.json({ token: accessToken, refreshToken, user });
+    loginLimiter.reset(req);
+    issueSession(res, user);
+    res.json({ user: toPublicUser(user) });
+  } catch (err) {
+    console.error('❌ [AUTH]: Login failed:', (err as Error).message);
+    res.status(500).json({ error: 'Could not sign in right now. Please try again.' });
+  }
 });
 
-// Silent Token Refresh Route (7-Day Refresh Token -> 15-Minute Access Token)
-app.post('/api/auth/refresh', (req, res) => {
-  const cookies = parseCookies(req);
-  const refreshToken = cookies.zema_refresh_token || req.body?.refreshToken;
+// Google sign-in: the client signs in with Firebase, then trades the Firebase ID token for a Zema session.
+app.post('/api/auth/google', loginLimiter, async (req, res) => {
+  const decoded = await verifyFirebaseIdToken(String(req.body?.idToken || ''));
+  if (!decoded || !decoded.email) return res.status(401).json({ error: 'Google sign-in could not be verified' });
+  if (!decoded.email_verified) return res.status(401).json({ error: 'Your Google email address is not verified' });
 
-  if (!refreshToken) {
-    return res.status(401).json({ error: 'Refresh token missing' });
+  try {
+    let user = await findUserByEmail(decoded.email);
+    if (!user) {
+      user = await createUser({
+        name: decoded.name || decoded.email.split('@')[0],
+        email: decoded.email,
+        avatarUrl: decoded.picture,
+        passwordHash: null,
+        role: 'listener',
+      });
+    }
+    if (user.status !== 'active') {
+      return res.status(403).json({ error: 'This account has been suspended. Please contact support.' });
+    }
+    issueSession(res, user);
+    res.json({ user: toPublicUser(user) });
+  } catch (err) {
+    console.error('❌ [AUTH]: Google sign-in failed:', (err as Error).message);
+    res.status(500).json({ error: 'Could not sign in with Google right now.' });
   }
+});
 
-  const payload = verifyJWT(refreshToken);
-  if (!payload || !payload.id) {
+// Silent Token Refresh (7-day refresh cookie -> new 15-minute access cookie).
+// Re-reads the user so role changes and suspensions take effect within one refresh cycle.
+app.post('/api/auth/refresh', async (req, res) => {
+  const refreshToken = parseCookies(req).zema_refresh_token;
+  const payload = refreshToken ? verifyJWT(refreshToken) : null;
+
+  if (!payload || payload.typ !== 'refresh' || !payload.id) {
     clearAuthCookies(res);
-    return res.status(401).json({ error: 'Refresh token invalid or expired. Please sign in again.' });
+    return res.status(401).json({ error: 'Your session has expired. Please sign in again.' });
   }
 
-  const userPayload = { id: payload.id, email: payload.email, role: payload.role, name: payload.name };
-  const newAccessToken = signJWT(userPayload, 900); // 15 minutes
-  const newRefreshToken = signJWT(userPayload, 604800); // 7 days
+  try {
+    const user = await findUserById(payload.id);
+    if (!user || user.status !== 'active') {
+      clearAuthCookies(res);
+      return res.status(401).json({ error: 'Your session has expired. Please sign in again.' });
+    }
+    issueSession(res, user);
+    res.json({ user: toPublicUser(user) });
+  } catch (err) {
+    console.error('❌ [AUTH]: Refresh failed:', (err as Error).message);
+    res.status(503).json({ error: 'Could not refresh session right now.' });
+  }
+});
 
-  setAuthCookies(res, newAccessToken, newRefreshToken);
-
-  res.json({
-    token: newAccessToken,
-    refreshToken: newRefreshToken,
-    user: {
-      id: payload.id,
-      email: payload.email,
-      name: payload.name,
-      role: payload.role,
-    },
-  });
+app.get('/api/auth/me', authenticateJWT, async (req, res) => {
+  const user = await findUserById(req.user!.id);
+  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+  res.json({ user: toPublicUser(user) });
 });
 
 app.post('/api/auth/logout', (req, res) => {
@@ -403,24 +465,57 @@ app.post('/api/auth/logout', (req, res) => {
   res.json({ success: true, message: 'Logged out successfully' });
 });
 
-app.post('/api/onboarding/save', (req, res) => {
-  const { userId, language, genres, artists: favArtists } = req.body;
-  const user = mockUsers.find((u) => u.id === userId) || mockUsers[0];
+const LANGUAGES = ['en', 'am', 'om', 'ti'];
 
-  if (language) user.settings.language = language;
-  if (genres) user.savedGenres = genres;
-  if (favArtists) user.savedArtists = favArtists;
-  user.onboardingCompleted = true;
+app.post('/api/onboarding/save', authenticateJWT, async (req, res) => {
+  const { language, genres, artists: favArtists } = req.body || {};
+  const isStringList = (v: unknown) => Array.isArray(v) && v.length <= 50 && v.every((x) => typeof x === 'string' && x.length <= 100);
 
-  res.json({ success: true, user });
+  try {
+    const user = await findUserById(req.user!.id);
+    if (!user) return res.status(401).json({ error: 'Unauthorized' });
+
+    const updated = await updateUser(user.id, {
+      settings: LANGUAGES.includes(language) ? { ...user.settings, language } : user.settings,
+      savedGenres: isStringList(genres) ? genres : user.savedGenres,
+      savedArtists: isStringList(favArtists) ? favArtists : user.savedArtists,
+      onboardingCompleted: true,
+    });
+    res.json({ success: true, user: updated ? toPublicUser(updated) : null });
+  } catch (err) {
+    console.error('❌ Onboarding save failed:', (err as Error).message);
+    res.status(500).json({ error: 'Could not save your preferences' });
+  }
+});
+
+// Superadmin-only: change a user's role (e.g. create staff admins). Replaces hard-coded admin emails.
+app.patch('/api/admin/users/role', authenticateJWT, requireRole('superadmin'), async (req, res) => {
+  const email = String(req.body?.email || '');
+  const role = String(req.body?.role || '');
+  if (!['listener', 'artist', 'admin'].includes(role)) {
+    return res.status(400).json({ error: 'Role must be one of: listener, artist, admin' });
+  }
+  const target = email ? await findUserByEmail(email) : null;
+  if (!target) return res.status(404).json({ error: 'User not found' });
+  if (target.id === req.user!.id) return res.status(400).json({ error: 'You cannot change your own role' });
+  if (target.role === 'superadmin') return res.status(403).json({ error: 'Superadmin roles cannot be changed here' });
+
+  const updated = await updateUser(target.id, { role: role as any });
+  console.log(`🔐 [AUDIT]: ${req.user!.email} set role of ${target.email} to ${role}`);
+  res.json({ success: true, user: updated ? toPublicUser(updated) : null });
 });
 
 // Songs & Search
-app.get('/api/songs', (req, res) => {
+app.get('/api/songs', optionalAuth, (req, res) => {
   const { search, genre, artistId, featured, trending, approvedOnly } = req.query;
   let result = [...songs];
 
-  if (approvedOnly !== 'false') {
+  // Unapproved (pending moderation) songs are visible only to staff, or to an artist for their own songs.
+  if (approvedOnly === 'false' && isStaff(req)) {
+    // staff see everything
+  } else if (approvedOnly === 'false' && req.user?.role === 'artist') {
+    result = result.filter((s) => s.approved || canManageSong(req, s));
+  } else {
     result = result.filter((s) => s.approved);
   }
 
@@ -461,21 +556,13 @@ app.get('/api/songs/:id', (req, res) => {
 });
 
 // Real Song Stream Endpoint
-app.get('/api/songs/:id/stream', async (req, res) => {
-  let song = songs.find((s) => s.id === req.params.id);
-
-  if (!song && isPostgresConnected && prisma) {
-    try {
-      const dbSong = await prisma.song.findUnique({ where: { id: req.params.id } });
-      if (dbSong) song = dbSong as any;
-    } catch (err) {
-      console.warn('⚠️ Error fetching song from PostgreSQL:', (err as Error).message);
-    }
-  }
+app.get('/api/songs/:id/stream', optionalAuth, async (req, res) => {
+  const song = await findSong(req.params.id);
 
   if (!song) return res.status(404).json({ error: 'Song not found' });
 
-  if (!song.approved) {
+  // Staff and the song's own artist may preview a track that is still pending moderation.
+  if (!song.approved && !canManageSong(req, song)) {
     return res.status(403).json({ error: 'Track pending moderation approval. Streaming disabled.' });
   }
 
@@ -502,10 +589,20 @@ app.get('/api/songs/:id/stream', async (req, res) => {
 });
 
 // Audio Stream Proxy Route for Cloudflare R2 objects (Bypasses CORS/Access-Denied for browsers)
-app.get('/api/audio/r2-stream/:key(*)', async (req, res) => {
+app.get('/api/audio/r2-stream/:key(*)', optionalAuth, async (req, res) => {
   const key = req.params.key;
   if (!isR2Configured) {
     return res.redirect('/api/audio/synthesize/tizita');
+  }
+
+  // Only serve track audio (never arbitrary bucket objects), and only for approved songs
+  // unless the caller is staff or the song's own artist.
+  const match = /^tracks\/([A-Za-z0-9_-]+)\//.exec(key);
+  if (!match || key.includes('..')) return res.status(404).json({ error: 'Not found' });
+  const song = await findSong(match[1]);
+  if (!song) return res.status(404).json({ error: 'Not found' });
+  if (!song.approved && !canManageSong(req, song)) {
+    return res.status(403).json({ error: 'Track pending moderation approval.' });
   }
 
   const s3Object = await getAudioObjectStream(key);
@@ -523,9 +620,25 @@ app.get('/api/audio/r2-stream/:key(*)', async (req, res) => {
   stream.pipe(res);
 });
 
-app.post('/api/songs/:id/play', (req, res) => {
-  const song = songs.find((s) => s.id === req.params.id);
+// Count at most one play per listener (user or IP) per song every 30s, so counts that will
+// later drive artist payouts can't be inflated with a simple loop.
+// NOTE: in-memory; move to Redis when running more than one instance.
+const recentPlays = new Map<string, number>();
+const PLAY_DEDUPE_MS = 30_000;
+
+app.post('/api/songs/:id/play', optionalAuth, (req, res) => {
+  const song = songs.find((s) => s.id === req.params.id && s.approved);
+  const now = Date.now();
+  const playKey = `${req.user?.id || req.ip}|${req.params.id}`;
+  const last = recentPlays.get(playKey);
+  if (song && last && now - last < PLAY_DEDUPE_MS) {
+    return res.json({ success: true, counted: false, playCount: song.playCount });
+  }
   if (song) {
+    recentPlays.set(playKey, now);
+    if (recentPlays.size > 100_000) {
+      for (const [k, t] of recentPlays) if (now - t > PLAY_DEDUPE_MS) recentPlays.delete(k);
+    }
     song.playCount += 1;
     metrics.totalStreams += 1;
     const artist = artists.find((a) => a.id === song.artistId);
@@ -545,101 +658,172 @@ app.get('/api/artists/:id', (req, res) => {
   res.json(artist);
 });
 
-// Artist Upload Song
-app.post('/api/artist/upload-song', upload.single('audioFile'), async (req, res) => {
-  const { title, amharicTitle, genre, albumTitle, scaleType, lyricsText, artistId } = req.body;
-
-  const newSongId = `song-${Date.now()}`;
-  const newLyricsId = `lyrics-${Date.now()}`;
-
-  const currentArtist = artists.find((a) => a.id === artistId) || artists[0];
-
-  let bitrateMap: Record<string, string> = {
-    '32k': '/api/audio/synthesize/tizita',
-    '64k': '/api/audio/synthesize/tizita',
-    '128k': '/api/audio/synthesize/tizita',
-    '192k': '/api/audio/synthesize/tizita',
-  };
-  let hlsMasterUrl = '/api/audio/synthesize/tizita';
-
-  if (req.file) {
-    const transcodeRes = await transcodeAndUploadTrack(newSongId, req.file.buffer);
-    bitrateMap = transcodeRes.fileUrls;
-    hlsMasterUrl = transcodeRes.hlsMasterUrl;
-  } else if (isR2Configured) {
-    const defaultUrl = `https://7a30b4ccb42b5bd3dc3157594495a3df.r2.cloudflarestorage.com/zema-media/tracks/${newSongId}.mp3`;
-    bitrateMap = { '32k': defaultUrl, '64k': defaultUrl, '128k': defaultUrl, '192k': defaultUrl };
-    hlsMasterUrl = defaultUrl;
-  }
-
-  const newSong: Song = {
-    id: newSongId,
-    title: title || 'New Ethiopian Song',
-    amharicTitle: amharicTitle || 'አዲስ የኢትዮጵያ ዘፈን',
-    artistId: currentArtist.id,
-    artistName: currentArtist.stageName || currentArtist.name,
-    albumTitle: albumTitle || 'Single',
-    genre: genre || 'Ethio-Pop',
-    duration: 210,
-    fileUrls: bitrateMap,
-    coverUrl: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600&auto=format&fit=crop&q=80',
-    lyricsId: lyricsText ? newLyricsId : undefined,
-    playCount: 1,
-    approved: false, // requires admin approval
-    releaseDate: new Date().toISOString().split('T')[0],
-    scaleType: scaleType || 'tizita',
-  };
-
-  if (lyricsText) {
-    const newLyrics: Lyrics = {
-      id: newLyricsId,
-      songId: newSongId,
-      plainText: lyricsText,
-      lrcLines: [],
-      language: 'am',
-      uploadedBy: currentArtist.id,
-      status: 'pending',
-      updatedAt: new Date().toISOString(),
-    };
-    lyricsList.push(newLyrics);
-  }
-
+// Look up a song in memory first, then Postgres (songs uploaded before a restart only exist in the DB).
+async function findSong(id: string): Promise<Song | null> {
+  const mem = songs.find((s) => s.id === id);
+  if (mem) return mem;
   if (isPostgresConnected && prisma) {
     try {
-      await prisma.song.create({
-        data: {
-          id: newSong.id,
-          title: newSong.title,
-          amharicTitle: newSong.amharicTitle,
-          artistId: newSong.artistId,
-          artistName: newSong.artistName,
-          albumTitle: newSong.albumTitle,
-          genre: newSong.genre,
-          duration: newSong.duration,
-          fileUrls: newSong.fileUrls as any,
-          coverArtUrl: newSong.coverUrl,
-          approved: newSong.approved,
-          scaleType: newSong.scaleType,
-        },
-      });
-      console.log(`✅ [POSTGRES]: Persisted new track "${newSong.title}" (${newSong.id}) to Neon DB!`);
+      const dbSong = await prisma.song.findUnique({ where: { id } });
+      if (dbSong) return { ...(dbSong as any), coverUrl: dbSong.coverArtUrl } as Song;
     } catch (err) {
-      console.warn('⚠️ Could not persist song to Neon PostgreSQL:', (err as Error).message);
+      console.warn('⚠️ Error fetching song from PostgreSQL:', (err as Error).message);
     }
   }
+  return null;
+}
 
-  songs.push(newSong);
-  res.json({ success: true, song: newSong });
-});
+/**
+ * The artist profile that belongs to the signed-in user.
+ * Artist profiles are still in memory (no Artist table yet), so after a restart an approved artist
+ * has role=artist but no profile; we recreate a minimal one so they can keep uploading.
+ * TODO(step 2): persist artists in Postgres and remove this.
+ */
+function getOrRecreateArtistForUser(user: NonNullable<express.Request['user']>): Artist {
+  let artist = artists.find((a) => a.userId === user.id);
+  if (!artist) {
+    artist = {
+      id: `artist-${user.id}`,
+      userId: user.id,
+      name: user.name || 'Zema Artist',
+      stageName: user.name || 'Zema Artist',
+      bio: '',
+      imageUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80',
+      verified: true,
+      genre: 'Ethio-Pop',
+      totalPlays: 0,
+      followers: 0,
+    };
+    artists.push(artist);
+  }
+  return artist;
+}
 
-// Artist Verification Applications Data Store & Endpoints
+/** Can the signed-in user edit this song (its artist, or staff)? */
+function canManageSong(req: express.Request, song: Song): boolean {
+  if (isStaff(req)) return true;
+  if (req.user?.role !== 'artist') return false;
+  return artists.some((a) => a.userId === req.user!.id && a.id === song.artistId);
+}
+
+// Multer errors (file too large, wrong field) would otherwise become an HTML 500.
+const audioUpload = (req: express.Request, res: express.Response, next: express.NextFunction) => {
+  upload.single('audioFile')(req, res, (err: any) => {
+    if (!err) return next();
+    if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'Audio file is too large (max 25 MB)' });
+    return res.status(400).json({ error: `Upload failed: ${err.message}` });
+  });
+};
+
+// Artist Upload Song — auth + role are checked BEFORE the file is read into memory.
+app.post(
+  '/api/artist/upload-song',
+  authenticateJWT,
+  requireRole('artist', 'admin', 'superadmin'),
+  audioUpload,
+  async (req, res) => {
+    const { title, amharicTitle, genre, albumTitle, scaleType, lyricsText, artistId } = req.body;
+
+    if (!req.file) return res.status(400).json({ error: 'Please attach an audio file' });
+    if (!req.file.mimetype.startsWith('audio/')) {
+      return res.status(400).json({ error: 'Only audio files can be uploaded' });
+    }
+
+    // Artists always upload as themselves; staff may upload on behalf of a specific artist.
+    let currentArtist: Artist | undefined;
+    if (req.user!.role === 'artist') {
+      currentArtist = getOrRecreateArtistForUser(req.user!);
+    } else {
+      currentArtist = artists.find((a) => a.id === artistId);
+      if (!currentArtist) return res.status(400).json({ error: 'Staff uploads must specify a valid artistId' });
+    }
+
+    const newSongId = `song-${Date.now()}`;
+    const newLyricsId = `lyrics-${Date.now()}`;
+
+    let transcodeRes;
+    try {
+      transcodeRes = await transcodeAndUploadTrack(newSongId, req.file.buffer);
+    } catch (err) {
+      console.error('❌ Transcode/upload failed:', (err as Error).message);
+      return res.status(500).json({ error: 'Could not process the audio file. Please try another file.' });
+    }
+
+    const newSong: Song = {
+      id: newSongId,
+      title: String(title || '').slice(0, 200) || 'New Ethiopian Song',
+      amharicTitle: String(amharicTitle || '').slice(0, 200) || 'አዲስ የኢትዮጵያ ዘፈን',
+      artistId: currentArtist.id,
+      artistName: currentArtist.stageName || currentArtist.name,
+      albumTitle: String(albumTitle || '').slice(0, 200) || 'Single',
+      genre: String(genre || '').slice(0, 60) || 'Ethio-Pop',
+      duration: 210, // TODO: read real duration from the file during transcoding
+      fileUrls: transcodeRes.fileUrls,
+      coverUrl: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600&auto=format&fit=crop&q=80',
+      lyricsId: lyricsText ? newLyricsId : undefined,
+      playCount: 0,
+      approved: false, // requires admin approval
+      releaseDate: new Date().toISOString().split('T')[0],
+      scaleType: scaleType || 'tizita',
+    };
+
+    if (lyricsText) {
+      lyricsList.push({
+        id: newLyricsId,
+        songId: newSongId,
+        plainText: String(lyricsText).slice(0, 20000),
+        lrcLines: [],
+        language: 'am',
+        uploadedBy: req.user!.id,
+        status: 'pending',
+        updatedAt: new Date().toISOString(),
+      });
+    }
+
+    if (isPostgresConnected && prisma) {
+      try {
+        await prisma.song.create({
+          data: {
+            id: newSong.id,
+            title: newSong.title,
+            amharicTitle: newSong.amharicTitle,
+            artistId: newSong.artistId,
+            artistName: newSong.artistName,
+            albumTitle: newSong.albumTitle,
+            genre: newSong.genre,
+            duration: newSong.duration,
+            hlsMasterUrl: transcodeRes.hlsMasterUrl,
+            fileUrls: newSong.fileUrls as any,
+            coverArtUrl: newSong.coverUrl,
+            approved: newSong.approved,
+            scaleType: newSong.scaleType,
+          },
+        });
+      } catch (err) {
+        console.warn('⚠️ Could not persist song to Neon PostgreSQL:', (err as Error).message);
+      }
+    }
+
+    songs.push(newSong);
+    res.status(201).json({ success: true, song: newSong });
+  }
+);
+
+// Artist Verification Applications
+// TODO(step 2): persist to the ArtistApplication table — these are lost on restart.
 let mockArtistApplications: any[] = [];
 
 app.post('/api/artist/apply', authenticateJWT, (req, res) => {
-  const { stageName, bio, idDocUrl } = req.body;
-  const user = (req as any).user;
-  if (!stageName) {
+  const { stageName, bio } = req.body || {};
+  const user = req.user!;
+  if (!stageName || typeof stageName !== 'string' || !stageName.trim()) {
     return res.status(400).json({ error: 'Stage name is required' });
+  }
+  if (user.role !== 'listener') {
+    return res.status(400).json({ error: 'Only listener accounts can apply to become an artist' });
+  }
+  if (mockArtistApplications.some((a) => a.userId === user.id && a.status === 'pending')) {
+    return res.status(409).json({ error: 'You already have an application under review' });
   }
 
   const application = {
@@ -647,9 +831,9 @@ app.post('/api/artist/apply', authenticateJWT, (req, res) => {
     userId: user.id,
     userName: user.name,
     userEmail: user.email,
-    stageName,
-    bio: bio || '',
-    idDocUrl: idDocUrl || 'https://example.com/id-doc.pdf',
+    stageName: stageName.trim().slice(0, 100),
+    bio: typeof bio === 'string' ? bio.slice(0, 2000) : '',
+    idDocUrl: null, // TODO: real ID document upload to private storage
     status: 'pending',
     createdAt: new Date().toISOString(),
   };
@@ -658,27 +842,36 @@ app.post('/api/artist/apply', authenticateJWT, (req, res) => {
   res.status(201).json({ success: true, application });
 });
 
+app.get('/api/artist/application', authenticateJWT, (req, res) => {
+  const mine = mockArtistApplications.filter((a) => a.userId === req.user!.id);
+  res.json({ application: mine[mine.length - 1] || null });
+});
+
 app.get('/api/admin/artist-applications', authenticateJWT, requireRole('admin', 'superadmin'), (req, res) => {
   res.json(mockArtistApplications);
 });
 
-app.patch('/api/admin/artist-applications/:id', authenticateJWT, requireRole('admin', 'superadmin'), (req, res) => {
+app.patch('/api/admin/artist-applications/:id', authenticateJWT, requireRole('admin', 'superadmin'), async (req, res) => {
   const { id } = req.params;
-  const { status } = req.body; // 'approved' | 'rejected'
+  const { status } = req.body || {};
+  if (status !== 'approved' && status !== 'rejected') {
+    return res.status(400).json({ error: "status must be 'approved' or 'rejected'" });
+  }
 
   const appItem = mockArtistApplications.find((a) => a.id === id);
   if (!appItem) return res.status(404).json({ error: 'Artist application not found' });
+  if (appItem.status !== 'pending') return res.status(409).json({ error: `Application was already ${appItem.status}` });
 
-  appItem.status = status;
   if (status === 'approved') {
-    // Elevate user role to artist
-    const targetUser = mockUsers.find((u) => u.id === appItem.userId);
-    if (targetUser) targetUser.role = 'artist';
+    const targetUser = await findUserById(appItem.userId);
+    if (!targetUser) return res.status(404).json({ error: 'The applicant account no longer exists' });
 
-    // Create new Artist profile in catalog
-    const newArtistId = `artist-${Date.now()}`;
+    // Never downgrade staff; only listeners become artists.
+    if (targetUser.role === 'listener') await updateUser(targetUser.id, { role: 'artist' });
+
     const newArtist: Artist = {
-      id: newArtistId,
+      id: `artist-${targetUser.id}`,
+      userId: targetUser.id,
       name: appItem.userName,
       stageName: appItem.stageName,
       bio: appItem.bio,
@@ -686,20 +879,42 @@ app.patch('/api/admin/artist-applications/:id', authenticateJWT, requireRole('ad
       verified: true,
       genre: 'Ethio-Pop',
       totalPlays: 0,
-      followers: 1,
+      followers: 0,
     };
+    artists = artists.filter((a) => a.userId !== targetUser.id);
     artists.push(newArtist);
+
+    appItem.status = 'approved';
+    appItem.reviewedBy = req.user!.id;
+    appItem.reviewedAt = new Date().toISOString();
     return res.json({ success: true, application: appItem, newArtist });
   }
 
+  appItem.status = 'rejected';
+  appItem.reviewedBy = req.user!.id;
+  appItem.reviewedAt = new Date().toISOString();
   res.json({ success: true, application: appItem });
 });
 
+async function setSongApproved(songId: string, approved: boolean): Promise<Song | null> {
+  const song = await findSong(songId);
+  if (!song) return null;
+  song.approved = approved;
+  if (!songs.includes(song)) songs.push(song);
+  if (isPostgresConnected && prisma) {
+    try {
+      await prisma.song.update({ where: { id: songId }, data: { approved } });
+    } catch (err: any) {
+      if (err?.code !== 'P2025') console.warn('⚠️ Could not persist approval:', err.message);
+    }
+  }
+  return song;
+}
+
 // Admin Song Approval Endpoint
-app.patch('/api/admin/songs/:id/approve', authenticateJWT, requireRole('admin', 'superadmin'), (req, res) => {
-  const song = songs.find((s) => s.id === req.params.id);
+app.patch('/api/admin/songs/:id/approve', authenticateJWT, requireRole('admin', 'superadmin'), async (req, res) => {
+  const song = await setSongApproved(req.params.id, true);
   if (!song) return res.status(404).json({ error: 'Song not found' });
-  song.approved = true;
   res.json({ success: true, song });
 });
 
@@ -710,9 +925,23 @@ app.get('/api/lyrics/:songId', (req, res) => {
   res.json(lyric);
 });
 
-app.post('/api/lyrics/:songId', (req, res) => {
-  const { plainText, lrcLines, uploadedBy } = req.body;
+app.post('/api/lyrics/:songId', authenticateJWT, requireRole('artist', 'admin', 'superadmin'), async (req, res) => {
+  const { plainText, lrcLines } = req.body || {};
   const songId = req.params.songId;
+
+  const song = await findSong(songId);
+  if (!song) return res.status(404).json({ error: 'Song not found' });
+  if (!canManageSong(req, song)) return res.status(403).json({ error: 'You can only edit lyrics for your own songs' });
+
+  if (plainText !== undefined && (typeof plainText !== 'string' || plainText.length > 20000)) {
+    return res.status(400).json({ error: 'plainText must be text up to 20,000 characters' });
+  }
+  const validLines =
+    lrcLines === undefined ||
+    (Array.isArray(lrcLines) &&
+      lrcLines.length <= 1000 &&
+      lrcLines.every((l: any) => l && typeof l.time === 'number' && typeof l.text === 'string'));
+  if (!validLines) return res.status(400).json({ error: 'lrcLines must be a list of { time, text }' });
 
   let lyric = lyricsList.find((l) => l.songId === songId);
   if (!lyric) {
@@ -722,21 +951,20 @@ app.post('/api/lyrics/:songId', (req, res) => {
       plainText: plainText || '',
       lrcLines: lrcLines || [],
       language: 'am',
-      uploadedBy: uploadedBy || 'artist-1',
+      uploadedBy: req.user!.id,
       status: 'pending',
       updatedAt: new Date().toISOString(),
     };
     lyricsList.push(lyric);
   } else {
-    lyric.plainText = plainText || lyric.plainText;
-    lyric.lrcLines = lrcLines || lyric.lrcLines;
+    lyric.plainText = plainText ?? lyric.plainText;
+    lyric.lrcLines = lrcLines ?? lyric.lrcLines;
+    lyric.uploadedBy = req.user!.id;
     lyric.status = 'pending';
     lyric.updatedAt = new Date().toISOString();
   }
 
-  const song = songs.find((s) => s.id === songId);
-  if (song) song.lyricsId = lyric.id;
-
+  song.lyricsId = lyric.id;
   res.json({ success: true, lyrics: lyric });
 });
 
@@ -749,12 +977,10 @@ app.get('/api/admin/pending-approvals', authenticateJWT, requireRole('admin', 's
   res.json({ pendingSongs, pendingLyrics });
 });
 
-app.post('/api/admin/moderate-song', authenticateJWT, requireRole('admin', 'superadmin'), (req, res) => {
-  const { songId, approve } = req.body;
-  const song = songs.find((s) => s.id === songId);
-  if (song) {
-    song.approved = approve;
-  }
+app.post('/api/admin/moderate-song', authenticateJWT, requireRole('admin', 'superadmin'), async (req, res) => {
+  const { songId, approve } = req.body || {};
+  const song = await setSongApproved(String(songId || ''), approve === true);
+  if (!song) return res.status(404).json({ error: 'Song not found' });
   res.json({ success: true, song });
 });
 
@@ -930,6 +1156,7 @@ app.post('/api/playlists/:id/songs', authenticateJWT, async (req, res) => {
     try {
       const playlist = await prisma.playlist.findUnique({ where: { id: playlistId } });
       if (!playlist) return res.status(404).json({ error: 'Playlist not found' });
+      if (playlist.userId !== req.user!.id) return res.status(403).json({ error: 'You can only edit your own playlists' });
 
       const updatedSongIds = Array.from(new Set([...playlist.songIds, songId]));
       const updated = await prisma.playlist.update({
@@ -1027,14 +1254,13 @@ app.get('/api/search', async (req, res) => {
         take: 20,
       });
 
+      // Public endpoint: never return email, phone, password hash or settings, and don't search by email.
       const matchedUsers = await prisma.user.findMany({
         where: {
           role: 'artist',
-          OR: [
-            { name: { contains: query, mode: 'insensitive' } },
-            { email: { contains: query, mode: 'insensitive' } },
-          ],
+          name: { contains: query, mode: 'insensitive' },
         },
+        select: { id: true, name: true, avatarUrl: true },
         take: 10,
       });
 
@@ -1100,8 +1326,8 @@ app.get('/api/admin/revenue-payouts', authenticateJWT, requireRole('superadmin')
 app.get('/api/admin/security-logs', authenticateJWT, requireRole('superadmin'), (req, res) => {
   res.json({
     auditLogs: [
-      { id: 'log-1', action: 'CREATE_ADMIN_ACCOUNT', performer: 'Haileatzema@gmail.com', timestamp: new Date().toISOString() },
-      { id: 'log-2', action: 'UPDATE_SYSTEM_RBAC', performer: 'Haileatzema@gmail.com', timestamp: new Date().toISOString() },
+      { id: 'log-1', action: 'CREATE_ADMIN_ACCOUNT', performer: 'superadmin (sample data)', timestamp: new Date().toISOString() },
+      { id: 'log-2', action: 'UPDATE_SYSTEM_RBAC', performer: 'superadmin (sample data)', timestamp: new Date().toISOString() },
     ],
   });
 });
@@ -1136,36 +1362,45 @@ function checkAIRateLimit(req: express.Request, res: express.Response, next: exp
 
 // Protected Zema AI Helper Route (JWT Auth + Rate Limited)
 app.post('/api/ai/amharic-helper', authenticateJWT, checkAIRateLimit, async (req, res) => {
+  const { prompt, lyricsText } = req.body;
+  const pText = prompt || lyricsText || '';
+  const isAmharic = /[\u1200-\u137F]/.test(pText);
+
   try {
     const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      return res.status(400).json({ error: 'GEMINI_API_KEY environment variable is missing' });
+    if (apiKey) {
+      const ai = new GoogleGenAI({ apiKey });
+      const response = await ai.models.generateContent({
+        model: 'gemini-2.0-flash',
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: `You are Zema AI, an Ethiopian Music & Amharic Lyrics Specialist. Provide a warm, helpful, and informative answer in ${isAmharic ? 'Amharic (አማርኛ)' : 'English'}.
+User Query: ${pText || 'Explain Tizita scale'}`,
+              },
+            ],
+          },
+        ],
+      });
+      if (response.text) {
+        return res.json({ response: response.text });
+      }
     }
-
-    const { prompt, lyricsText } = req.body;
-    const ai = new GoogleGenAI({ apiKey });
-
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.6-flash',
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            {
-              text: `You are Zema AI, an Ethiopian Music & Amharic Lyrics Specialist.
-User Prompt: ${prompt || 'Explain and translate these Amharic lyrics into English line by line.'}
-Lyrics provided: ${lyricsText || 'እየተመላለስኩ ልቤ ይንቀሳቀሳል'}`,
-            },
-          ],
-        },
-      ],
-    });
-
-    res.json({ response: response.text });
   } catch (err: unknown) {
-    const errorMsg = err instanceof Error ? err.message : String(err);
-    res.status(500).json({ error: errorMsg });
+    console.warn('⚠️ Gemini API quota/network notice:', (err as Error).message);
   }
+
+  // Graceful Fallback Knowledge Engine
+  let fallbackAnswer = '';
+  if (isAmharic) {
+    fallbackAnswer = 'ሰላም! የትዝታ ቅኝት በኢትዮጵያ ሙዚቃ ውስጥ ትልቅ ቦታ ያለውና የናፍቆትና የፍቅር ስሜትን የሚገልፅ ዋና የፔንታቶኒክ ቅኝት ነው። ስለ ሌሎች ቅኝቶች (ባቲ፣ አምባሰል፣ አንቺሆዬ) እና አርቲስቶች ተጨማሪ ጥያቄ ቢኖርዎት ልረዳዎት ዝግጁ ነኝ።';
+  } else {
+    fallbackAnswer = 'Greetings! Tizita (ትዝታ) is the classic Ethiopian pentatonic scale that evokes nostalgia, love, and deep emotion. Zema AI is ready to discuss Ethiopian scales (Bati, Ambassel, Anchihoye) and Ethio-jazz legends like Mulatu Astatke!';
+  }
+
+  res.json({ response: fallbackAnswer });
 });
 
 // Admin AI Content Moderation Endpoint (calculates real riskScore & aiConfidence via Gemini)
@@ -1285,210 +1520,242 @@ app.get('/api/audio/synthesize/:scale', (req, res) => {
   res.send(wavBuffer);
 });
 
-// AI Music Generation Endpoint using Gemini AI & Pentatonic Synthesizer Engine
-app.post('/api/ai/generate-music', async (req, res) => {
+function createFallbackTrack(prompt: string, targetModel: string) {
+  const pLower = (prompt || '').toLowerCase();
+  const scaleName = pLower.includes('guragigna') || pLower.includes('anchihoye')
+    ? 'anchihoye'
+    : pLower.includes('pop') || pLower.includes('bati')
+    ? 'bati'
+    : pLower.includes('jazz') || pLower.includes('ambassel')
+    ? 'ambassel'
+    : 'tizita';
+
+  const audioPath = `/api/audio/synthesize/${scaleName}`;
+  const lyrics = pLower.includes('guragigna')
+    ? 'ጉራጊኛ በከበሮ እና በኪራር ይመታል\nየወንዙ ማዕበል በደስታ ይደንሳል\nየሀገር ባህል በባህል ልብስ ይደምቃል'
+    : 'በእርጋታ የወረደው የዜማ ማዕበል\nየእናት አገር ትዝታ በልብ ይንሸራሸራል';
+
+  const track: Song = {
+    id: `ai-track-${Date.now()}`,
+    title: prompt ? `Zema AI: ${prompt.slice(0, 24)}` : 'AI Ethiopian Harmonies',
+    amharicTitle: 'አርቲፊሻል ኢንቴሊጀንስ ዜማ',
+    artistId: 'zema-ai-studio',
+    artistName: `Zema AI (${targetModel === 'lyria-3-pro-preview' ? 'Lyria 3 Pro' : 'Lyria 3 Clip'})`,
+    albumTitle: 'Google Lyria 3 Horizons',
+    genre: scaleName.toUpperCase() + ' Ethio-Style',
+    duration: targetModel === 'lyria-3-pro-preview' ? 180 : 30,
+    fileUrls: {
+      '32k': audioPath,
+      '64k': audioPath,
+      '128k': audioPath,
+      '192k': audioPath,
+    },
+    coverUrl: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80',
+    playCount: 1,
+    approved: true,
+    releaseDate: new Date().toISOString().split('T')[0],
+    scaleType: scaleName as any,
+  };
+
+  return { success: true, track, lyrics };
+}
+
+// AI Music Generation Endpoint using Google Lyria 3 & Pentatonic Synthesizer Engine
+// Requires sign-in + Pro + rate limit: every call spends paid Gemini/Lyria quota.
+// Generated tracks are returned only to the requester. They are NOT added to the shared public catalog
+// (previously every generation became an auto-approved public song, stored as base64 in memory).
+app.post('/api/ai/generate-music', authenticateJWT, checkAIRateLimit, requirePro, async (req, res) => {
   try {
-    const { prompt, model } = req.body;
+    const prompt = String(req.body?.prompt || '').slice(0, 1000);
+    const model = req.body?.model;
     const apiKey = process.env.GEMINI_API_KEY;
     const targetModel = model === 'lyria-3-pro-preview' ? 'lyria-3-pro-preview' : 'lyria-3-clip-preview';
-
-    const pLower = (prompt || '').toLowerCase();
-    const scaleName = pLower.includes('guragigna') || pLower.includes('anchihoye')
-      ? 'anchihoye'
-      : pLower.includes('pop') || pLower.includes('bati')
-      ? 'bati'
-      : pLower.includes('jazz') || pLower.includes('ambassel')
-      ? 'ambassel'
-      : 'tizita';
-
-    let generatedLyrics = pLower.includes('guragigna')
-      ? 'ጉራጊኛ በከበሮ እና በኪራር ይመታል\nየወንዙ ማዕበል በደስታ ይደንሳል\nየሀገር ባህል በባህል ልብስ ይደምቃል'
-      : pLower.includes('pop')
-      ? 'የአዲስ አበባ ምሽት በብርሃን ያበራል\nየወጣቱ ድምፅ በዜማ ይንሸራሸራል\nአዲስ አየር በከተማዋ ይነፍሳል'
-      : pLower.includes('jazz')
-      ? 'የኢትዮ-ጃዝ ዜማ በሳክሶፎን ይፈሳል\nየአርጋኖው ድምፅ ነፍስን ያንቀሳቅሳል\nየቅኝት ማዕበል በጨለማው ያበራል'
-      : 'በእርጋታ የወረደው የዜማ ማዕበል\nየእናት አገር ትዝታ በልብ ይንሸራሸራል\nየኪራሩ ድምፅ የነፍስ ጸሎት ይሆናል';
 
     if (apiKey) {
       try {
         const ai = new GoogleGenAI({ apiKey });
-        const textRes = await ai.models.generateContent({
-          model: 'gemini-2.0-flash',
-          contents: `You are Zema AI Ethiopian Music Composer. Write short, beautiful authentic Amharic lyrics (4 lines) and a title for a song generated with prompt: "${prompt || 'Ethio-jazz groove'}"`,
+        const responseStream = await ai.models.generateContentStream({
+          model: targetModel,
+          contents: prompt || 'Ethio-jazz groove with Kirar string melody',
         });
-        if (textRes.text) {
-          generatedLyrics = textRes.text;
+
+        let audioBase64 = '';
+        let lyrics = '';
+        let mimeType = 'audio/wav';
+
+        for await (const chunk of responseStream) {
+          const parts = chunk.candidates?.[0]?.content?.parts;
+          if (!parts) continue;
+          for (const part of parts) {
+            if (part.inlineData?.data) {
+              if (!audioBase64 && part.inlineData.mimeType) {
+                mimeType = part.inlineData.mimeType;
+              }
+              audioBase64 += part.inlineData.data;
+            }
+            if (part.text && !lyrics) lyrics = part.text;
+          }
+        }
+
+        if (audioBase64) {
+          const dataUrl = `data:${mimeType};base64,${audioBase64}`;
+          const newTrack: Song = {
+            id: `ai-track-${Date.now()}`,
+            title: prompt ? `Zema AI: ${prompt.slice(0, 24)}...` : 'AI Ethiopian Creation',
+            amharicTitle: 'አርቲፊሻል ኢንቴሊጀንስ ዜማ',
+            artistId: 'zema-ai-studio',
+            artistName: `Zema AI (${targetModel})`,
+            genre: 'Ethio-Jazz AI',
+            duration: targetModel === 'lyria-3-pro-preview' ? 180 : 30,
+            fileUrls: { '128k': dataUrl },
+            coverUrl: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600&auto=format&fit=crop&q=80',
+            playCount: 1,
+            approved: true,
+            releaseDate: new Date().toISOString().split('T')[0],
+          };
+
+          return res.json({ success: true, track: newTrack, lyrics });
         }
       } catch (e) {
-        console.warn('Gemini text composition notice:', e);
+        console.warn('Google Lyria 3 stream notice, using Zema AI Engine fallback:', (e as Error).message);
       }
     }
 
-    const audioPath = `/api/audio/synthesize/${scaleName}`;
-
-    const newTrack: Song = {
-      id: `ai-track-${Date.now()}`,
-      title: prompt ? `Zema AI: ${prompt.slice(0, 24)}` : 'AI Ethiopian Harmonies',
-      amharicTitle: 'አርቲፊሻል ኢንቴሊጀንስ ዜማ',
-      artistId: 'zema-ai-studio',
-      artistName: `Zema AI (${targetModel === 'lyria-3-pro-preview' ? 'Lyria 3 Pro' : 'Lyria 3 Clip'})`,
-      albumTitle: 'Google Lyria 3 Horizons',
-      genre: scaleName.toUpperCase() + ' Ethio-Style',
-      duration: targetModel === 'lyria-3-pro-preview' ? 180 : 30,
-      fileUrls: {
-        '32k': audioPath,
-        '64k': audioPath,
-        '128k': audioPath,
-        '192k': audioPath,
-      },
-      coverUrl: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80',
-      playCount: 1,
-      approved: true,
-      releaseDate: new Date().toISOString().split('T')[0],
-      scaleType: scaleName as any,
-    };
-
-    songs.unshift(newTrack);
-
-    res.json({
-      success: true,
-      track: newTrack,
-      model: targetModel,
-      lyrics: generatedLyrics,
-    });
+    const fallbackResult = createFallbackTrack(prompt, targetModel);
+    return res.json(fallbackResult);
   } catch (err) {
     res.status(500).json({ error: String(err) });
   }
 });
 
-// Playlists
-app.get('/api/playlists', (req, res) => {
-  res.json(playlists);
-});
-
-app.post('/api/playlists', (req, res) => {
-  const { title, description, songIds, userId } = req.body;
-  const newPlaylist: Playlist = {
-    id: `playlist-${Date.now()}`,
-    title: title || 'My Ethiopian Playlist',
-    description: description || 'Custom selection of songs on Zema',
-    userId: userId || 'user-demo',
-    songIds: songIds || [],
-    coverUrl: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600&auto=format&fit=crop&q=80',
-    isPublic: true,
-    createdAt: new Date().toISOString(),
-  };
-  playlists.push(newPlaylist);
-  res.json(newPlaylist);
-});
-
 // WebSocket Server for Gemini 3.1 Live API Voice Assistant (gemini-3.1-flash-live-preview)
 function setupWebSocket(httpServer: http.Server) {
-  const wss = new WebSocketServer({ server: httpServer, path: '/live' });
+  const wss = new WebSocketServer({ server: httpServer, path: '/live', maxPayload: 1024 * 1024 });
 
-  wss.on('connection', async (clientWs: WebSocket) => {
-  const apiKey = process.env.GEMINI_API_KEY;
-  let liveSession: any = null;
+  wss.on('connection', async (clientWs: WebSocket, req: http.IncomingMessage) => {
+    const reject = (message: string, code: string) => {
+      clientWs.send(JSON.stringify({ error: message, code }));
+      clientWs.close(1008, code);
+    };
 
-  if (apiKey) {
+    // Browsers attach cookies to WebSocket handshakes, so block other sites from opening
+    // a socket with the user's session (cross-site WebSocket hijacking).
+    const origin = req.headers.origin;
+    if (origin) {
+      let originHost = '';
+      try {
+        originHost = new URL(origin).host;
+      } catch {
+        // invalid origin header
+      }
+      if (originHost !== req.headers.host) return reject('Origin not allowed', 'BAD_ORIGIN');
+    }
+
+    // Each connection opens a paid Gemini Live session: require a signed-in Pro user.
+    const session = readAccessToken(req);
+    if (!session) return reject('Please sign in to use Live Voice.', 'UNAUTHORIZED');
+    let wsUser: StoredUser | null = null;
+    try {
+      wsUser = await findUserById(session.id);
+    } catch {
+      // treated as unauthorized below
+    }
+    if (!wsUser || wsUser.status !== 'active') return reject('Please sign in to use Live Voice.', 'UNAUTHORIZED');
+    if (!hasProAccess(wsUser)) return reject('Live Voice requires Zema Pro.', 'PRO_REQUIRED');
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      clientWs.send(JSON.stringify({ error: 'GEMINI_API_KEY is missing' }));
+      return;
+    }
+
+    let liveSession: any = null;
     try {
       const ai = new GoogleGenAI({ apiKey });
-      ai.live
-        .connect({
-          model: 'gemini-3.1-flash-live-preview',
-          config: {
-            responseModalities: [Modality.AUDIO],
-            speechConfig: {
-              voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Zephyr' } },
-            },
-            systemInstruction:
-              'You are Zema Live Voice Assistant, an authentic and enthusiastic AI music companion specializing in Ethiopian music, Ethio-jazz, Amharic lyrics, Kirar, Masinko, and Washint instruments.',
+      liveSession = await ai.live.connect({
+        model: 'gemini-3.1-flash-live-preview',
+        config: {
+          responseModalities: [Modality.AUDIO],
+          speechConfig: {
+            voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Zephyr' } },
           },
-          callbacks: {
-            onmessage: (message) => {
-              const audio = message.serverContent?.modelTurn?.parts?.[0]?.inlineData?.data;
-              if (audio) {
-                clientWs.send(JSON.stringify({ audio }));
-              }
-              const text = message.serverContent?.modelTurn?.parts?.[0]?.text;
-              if (text) {
-                clientWs.send(JSON.stringify({ text }));
-              }
-            },
+          systemInstruction:
+            'You are Zema Live Voice Assistant, an authentic and enthusiastic AI music companion specializing in Ethiopian music, Ethio-jazz, Amharic lyrics, Kirar, Masinko, and Washint instruments.',
+        },
+        callbacks: {
+          onmessage: (message) => {
+            const audio = message.serverContent?.modelTurn?.parts?.[0]?.inlineData?.data;
+            if (audio) clientWs.send(JSON.stringify({ audio }));
+            const text = message.serverContent?.modelTurn?.parts?.[0]?.text;
+            if (text) clientWs.send(JSON.stringify({ text }));
           },
-        })
-        .then((session) => {
-          liveSession = session;
-        })
-        .catch((err) => {
-          console.warn('Gemini Live session connect notice:', err);
-        });
-    } catch (e) {
-      console.warn('Gemini Live initialization notice:', e);
-    }
-  }
-
-  clientWs.on('message', async (rawData) => {
-    try {
-      const msg = JSON.parse(rawData.toString());
-      if (liveSession && msg.audio) {
-        liveSession.sendRealtimeInput({
-          audio: { data: msg.audio, mimeType: 'audio/pcm;rate=16000' },
-        });
-      } else if (liveSession && msg.text) {
-        liveSession.sendRealtimeInput({
-          text: msg.text,
-        });
-      } else if (msg.text) {
-        let answer = '';
-        if (apiKey) {
-          try {
-            const ai = new GoogleGenAI({ apiKey });
-            const aiRes = await ai.models.generateContent({
-              model: 'gemini-2.0-flash',
-              contents: `You are Zema AI Voice Assistant, a master of Ethiopian music and global music culture.
-CRITICAL MANDATE:
-1. Detect the user's language (Amharic / አማርኛ, Afaan Oromoo, Tigrinya / ትግርኛ, English, French, etc.).
-2. Respond COMPLETELY, DYNAMICALLY, and ENTIRELY in that EXACT SAME LANGUAGE without repeating boilerplate text.
-3. Provide a warm, intelligent, and unique response (2 to 4 sentences) tailored strictly to what the user said.
-User Query: "${msg.text}"`,
-            });
-            if (aiRes.text) answer = aiRes.text;
-          } catch (err) {
-            console.error('Gemini response error:', err);
-          }
-        }
-
-        if (!answer) {
-          if (/[\u1200-\u137F]/.test(msg.text)) {
-            answer = 'ሰላም! ስለ ኢትዮጵያ ሙዚቃ፣ ትዝታ፣ ባቲ እና እንችሆዬ ዜማዎች ወይም ስለ አርቲስቶች የተጠየቁትን ማብራሪያ ለመስጠት ዝግጁ ነኝ።';
-          } else {
-            answer = 'Greetings! I am Zema AI Voice Assistant, ready to discuss Ethiopian pentatonic scales, Ethio-jazz legends like Mulatu Astatke, or recommend great music in your language!';
-          }
-        }
-
-        clientWs.send(JSON.stringify({ text: answer }));
-      }
+        },
+      });
     } catch (err) {
-      console.error('Error handling WS frame:', err);
+      console.warn('Gemini 3.1 Live session connect notice:', (err as Error).message);
     }
-  });
 
-  clientWs.on('close', () => {
-    if (liveSession) {
+    clientWs.on('message', async (rawData) => {
       try {
-        liveSession.close();
-      } catch {
-        // ignore
+        const msg = JSON.parse(rawData.toString());
+        if (liveSession && msg.audio) {
+          liveSession.sendRealtimeInput({
+            audio: { data: msg.audio, mimeType: 'audio/pcm;rate=16000' },
+          });
+        } else if (liveSession && msg.text) {
+          liveSession.sendRealtimeInput({
+            text: msg.text,
+          });
+        } else if (typeof msg.text === 'string' && msg.text.length <= 2000) {
+          let answer = '';
+          if (apiKey) {
+            try {
+              const ai = new GoogleGenAI({ apiKey });
+              const aiRes = await ai.models.generateContent({
+                model: 'gemini-2.0-flash',
+                contents: `You are Zema AI Voice Assistant, a master of Ethiopian music and global music culture.
+User Query: "${msg.text}"`,
+              });
+              if (aiRes.text) answer = aiRes.text;
+            } catch (err) {
+              console.error('Gemini response error:', err);
+            }
+          }
+
+          if (!answer) {
+            answer = /[\u1200-\u137F]/.test(msg.text)
+              ? 'ሰላም! ስለ ኢትዮጵያ ሙዚቃ፣ ትዝታ፣ ባቲ እና እንችሆዬ ዜማዎች ወይም ስለ አርቲስቶች የተጠየቁትን ማብራሪያ ለመስጠት ዝግጁ ነኝ።'
+              : 'Greetings! I am Zema AI Voice Assistant, ready to discuss Ethiopian pentatonic scales!';
+          }
+
+          clientWs.send(JSON.stringify({ text: answer }));
+        }
+      } catch (err) {
+        console.error('Error handling WS frame:', err);
       }
-    }
-  });
+    });
+
+    clientWs.on('close', () => {
+      if (liveSession) {
+        try {
+          liveSession.close();
+        } catch {
+          // ignore
+        }
+      }
+    });
   });
 }
 
 // Start Server with Vite Middleware
 async function startServer() {
   await initDatabaseConnection();
+  try {
+    await ensureBootstrapSuperadmin();
+  } catch (err) {
+    // Don't take the whole site down over this; the error is visible in logs.
+    console.error('❌ [AUTH]: Could not ensure superadmin account:', (err as Error).message);
+  }
   setupWebSocket(server);
 
   if (process.env.NODE_ENV !== 'production') {
@@ -1514,4 +1781,4 @@ if (process.env.TEST_MODE !== 'true' && process.env.NODE_ENV !== 'test') {
   startServer();
 }
 
-export { app, server };
+export { app, server, setupWebSocket };

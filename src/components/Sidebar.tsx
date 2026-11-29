@@ -89,23 +89,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="flex flex-col gap-1.5">
             <button
               onClick={openMusicModal}
-              className="flex items-center gap-3.5 px-4 py-2.5 rounded-xl text-amber-300 bg-amber-500/10 border border-amber-500/20 hover:bg-amber-500/20 transition-all cursor-pointer text-left"
+              className="flex items-center gap-3.5 px-4 py-2.5 rounded-xl text-amber-300 bg-amber-500/10 border border-amber-500/20 hover:bg-amber-500/20 transition-all cursor-pointer text-left group"
             >
               <Wand2 className="w-5 h-5 text-amber-400 shrink-0" />
-              <div className="min-w-0">
-                <div className="font-bold text-xs">Lyria 3 Music Studio</div>
-                <div className="text-[10px] text-amber-400/70 truncate">Lyria Clip & Pro Tracks</div>
+              <div className="min-w-0 flex-1">
+                <div className="font-bold text-xs flex items-center justify-between">
+                  <span>Lyria 3 Studio</span>
+                  <span className="px-1.5 py-0.5 text-[9px] font-extrabold uppercase rounded bg-gradient-to-r from-amber-500 to-amber-600 text-black shadow-sm">PRO</span>
+                </div>
+                <div className="text-[10px] text-amber-400/70 truncate flex items-center gap-1">
+                  <span>Lyria Clip & Pro</span>
+                  <span className="text-[9px] text-amber-300/80 italic font-medium">(Coming Soon)</span>
+                </div>
               </div>
             </button>
 
             <button
               onClick={openVoiceModal}
-              className="flex items-center gap-3.5 px-4 py-2.5 rounded-xl text-cyan-300 bg-cyan-500/10 border border-cyan-500/20 hover:bg-cyan-500/20 transition-all cursor-pointer text-left"
+              className="flex items-center gap-3.5 px-4 py-2.5 rounded-xl text-cyan-300 bg-cyan-500/10 border border-cyan-500/20 hover:bg-cyan-500/20 transition-all cursor-pointer text-left group"
             >
               <Mic className="w-5 h-5 text-cyan-400 shrink-0 animate-pulse" />
-              <div className="min-w-0">
-                <div className="font-bold text-xs">Zema Live Voice Chat</div>
-                <div className="text-[10px] text-cyan-400/70 truncate">Real-time voice assistant</div>
+              <div className="min-w-0 flex-1">
+                <div className="font-bold text-xs flex items-center justify-between">
+                  <span>Live Voice Chat</span>
+                  <span className="px-1.5 py-0.5 text-[9px] font-extrabold uppercase rounded bg-gradient-to-r from-cyan-500 to-blue-500 text-black shadow-sm">PRO</span>
+                </div>
+                <div className="text-[10px] text-cyan-400/70 truncate flex items-center gap-1">
+                  <span>Gemini 3.1 Live</span>
+                  <span className="text-[9px] text-cyan-300/80 italic font-medium">(Coming Soon)</span>
+                </div>
               </div>
             </button>
           </div>

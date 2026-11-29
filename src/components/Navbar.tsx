@@ -22,7 +22,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   openVoiceModal,
 }) => {
   const { language, setLanguage, t } = useLanguage();
-  const { user, loginWithGoogle, logout, role, setRole, isFirebaseConnected } = useAuth();
+  const { user, loginWithGoogle, logout, role, setRole, canPreviewRole, isFirebaseConnected } = useAuth();
   const { network, setNetwork, dataSaver, bitrate } = usePlayer();
 
   const [showRoleDropdown, setShowRoleDropdown] = useState(false);
@@ -66,6 +66,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         >
           <Wand2 className="w-3.5 h-3.5 text-amber-400" />
           <span className="hidden lg:inline">Lyria 3 Studio</span>
+          <span className="px-1.5 py-0.2 text-[9px] font-extrabold uppercase rounded bg-amber-500 text-black">PRO</span>
         </button>
 
         {/* Zema Live Voice Assistant Button */}
@@ -75,6 +76,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         >
           <Mic className="w-3.5 h-3.5 text-cyan-400 animate-pulse" />
           <span className="hidden lg:inline">Live Voice</span>
+          <span className="px-1.5 py-0.2 text-[9px] font-extrabold uppercase rounded bg-cyan-400 text-black">PRO</span>
         </button>
 
         {/* Network Status Badge */}
@@ -241,22 +243,22 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 {t('listener')}
               </button>
-              <button
+              {canPreviewRole('artist') && (<button
                 onClick={() => { setRole('artist'); setShowRoleDropdown(false); }}
                 className={`w-full text-left px-4 py-2 cursor-pointer ${
                   role === 'artist' ? 'text-[#00ddfa] font-bold bg-white/5' : 'text-[#bac9cd] hover:bg-white/5'
                 }`}
               >
                 {t('artistStudio')}
-              </button>
-              <button
+              </button>)}
+              {canPreviewRole('admin') && (<button
                 onClick={() => { setRole('admin'); setShowRoleDropdown(false); }}
                 className={`w-full text-left px-4 py-2 cursor-pointer ${
                   role === 'admin' ? 'text-[#00ddfa] font-bold bg-white/5' : 'text-[#bac9cd] hover:bg-white/5'
                 }`}
               >
                 {t('adminPanel')}
-              </button>
+              </button>)}
 
               <div className="border-t border-white/10 my-1" />
               <button

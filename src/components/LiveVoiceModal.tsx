@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Mic, MicOff, Volume2, X, Sparkles, Radio, MessageSquare, AlertCircle, Globe } from 'lucide-react';
+import { Mic, MicOff, Volume2, X, Sparkles, Radio, MessageSquare, AlertCircle, Globe, Crown, Lock, Zap } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 
 interface LiveVoiceModalProps {
   isOpen: boolean;
@@ -8,6 +9,10 @@ interface LiveVoiceModalProps {
 }
 
 export const LiveVoiceModal: React.FC<LiveVoiceModalProps> = ({ isOpen, onClose }) => {
+  const { user } = useAuth();
+  // Display hint only — the server decides Pro access (`isPro` comes from the server) and enforces it.
+  const isProUser = Boolean(user?.isPro) || user?.role === 'pro' || user?.role === 'admin' || user?.role === 'superadmin';
+
   const [isConnected, setIsConnected] = useState<boolean>(false);
   const [isListening, setIsListening] = useState<boolean>(false);
   const [transcripts, setTranscripts] = useState<Array<{ sender: 'user' | 'model'; text: string }>>([]);
@@ -24,7 +29,8 @@ export const LiveVoiceModal: React.FC<LiveVoiceModalProps> = ({ isOpen, onClose 
   const recognitionRef = useRef<any>(null);
 
   useEffect(() => {
-    if (isOpen) {
+    // The server rejects non-Pro sockets anyway; don't open one we know will be refused.
+    if (isOpen && isProUser) {
       connectWebSocket();
     } else {
       disconnectWebSocket();
@@ -32,7 +38,7 @@ export const LiveVoiceModal: React.FC<LiveVoiceModalProps> = ({ isOpen, onClose 
     return () => {
       disconnectWebSocket();
     };
-  }, [isOpen]);
+  }, [isOpen, isProUser]);
 
   const connectWebSocket = () => {
     try {
@@ -286,18 +292,18 @@ export const LiveVoiceModal: React.FC<LiveVoiceModalProps> = ({ isOpen, onClose 
           {/* Header */}
           <div className="flex items-center justify-between pb-4 border-b border-zinc-800">
             <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20">
+              <div className="p-2.5 rounded-xl bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
                 <Radio className="w-6 h-6 animate-pulse" />
               </div>
               <div>
                 <h2 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
                   Zema Voice Assistant
-                  <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                    Live API
+                  <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-gradient-to-r from-cyan-500 to-blue-600 text-black flex items-center gap-1 shadow-sm">
+                    <Crown className="w-3 h-3 fill-black" /> ZEMA PRO
                   </span>
                 </h2>
                 <p className="text-xs text-zinc-400">
-                  Real-time audio with model <span className="text-amber-400">zema-3.1-flash-live-preview</span>
+                  Real-time conversational voice assistant • <span className="text-cyan-400 font-medium">gemini-3.1-flash-live-preview</span>
                 </p>
               </div>
             </div>
@@ -308,6 +314,37 @@ export const LiveVoiceModal: React.FC<LiveVoiceModalProps> = ({ isOpen, onClose 
               <X className="w-5 h-5" />
             </button>
           </div>
+
+          {!isProUser ? (
+            /* ZEMA PRO COMING SOON BANNER FOR FREE USERS */
+            <div className="my-6 p-6 rounded-2xl bg-gradient-to-b from-cyan-950/40 via-zinc-900 to-zinc-900 border border-cyan-500/30 text-center flex flex-col items-center">
+              <div className="w-14 h-14 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 mb-4 shadow-lg shadow-cyan-500/10">
+                <Lock className="w-7 h-7 text-cyan-400" />
+              </div>
+
+              <span className="px-3 py-1 text-xs font-bold uppercase tracking-wider rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 mb-2">
+                Zema Pro Exclusive • Coming Soon
+              </span>
+
+              <h3 className="text-lg font-bold text-white mb-2">
+                Real-Time Voice Assistant Access Reserved for Pro Users
+              </h3>
+
+              <p className="text-xs text-zinc-300 max-w-md leading-relaxed mb-6">
+                Gemini 3.1 Live Voice streaming requires a Zema Pro subscription. Premium members get instant hands-free Amharic & English vocal discussions on pentatonic scales, artist bios, and lyrics composition.
+              </p>
+
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  disabled
+                  className="px-5 py-2.5 rounded-xl bg-cyan-500/20 text-cyan-300 font-extrabold text-xs flex items-center gap-2 cursor-not-allowed"
+                >
+                  <Zap className="w-4 h-4" /> Zema Pro upgrades coming soon
+                </button>
+              </div>
+            </div>
+          ) : null}
 
           {/* Voice Visualizer Area */}
           <div className="py-8 flex flex-col items-center justify-center">
