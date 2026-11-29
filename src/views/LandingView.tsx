@@ -1,3 +1,4 @@
+import { ProCheckoutModal } from '../components/ProCheckout';
 import React, { useState, useRef } from 'react';
 import {
   PlayCircle,
@@ -1806,62 +1807,12 @@ export const LandingView: React.FC<LandingViewProps> = ({
         </div>
       )}
 
-      {/* Modal: Payment Upgrade */}
-      {showPaymentModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className="w-full max-w-md bg-[#1c1b1d] border border-[#00ddfa]/30 rounded-3xl p-6 space-y-6 shadow-2xl">
-            <div className="flex justify-between items-center">
-              <div className="flex items-center gap-2">
-                <Crown className="w-5 h-5 text-[#00ddfa]" />
-                <h3 className="text-base font-extrabold text-white">Upgrade to Zema Pro Master</h3>
-              </div>
-              <button
-                onClick={() => setShowPaymentModal(false)}
-                className="text-[#bac9cd] hover:text-white text-xs font-bold"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="space-y-3 bg-[#131315] p-4 rounded-2xl border border-white/10 text-xs">
-              <div className="flex justify-between text-white font-bold">
-                <span>Zema Pro Master ({billingCycle})</span>
-                <span className="text-[#00ddfa]">{billingCycle === 'yearly' ? '$45.00 / yr' : '$4.99 / mo'}</span>
-              </div>
-              <p className="text-[#bac9cd] text-[11px]">Instant access to 24-bit/192kHz audio, unlimited offline sync, and zero ads.</p>
-            </div>
-
-            <div className="space-y-3">
-              <label className="text-xs font-bold text-white block">Select Payment Method</label>
-              <div className="grid grid-cols-2 gap-3">
-                <button className="p-3 rounded-xl bg-[#201f22] border border-[#00ddfa] text-xs font-bold text-white flex items-center gap-2 cursor-pointer">
-                  <div className="w-2 h-2 rounded-full bg-[#00ddfa]" />
-                  <span>Telebirr</span>
-                </button>
-                <button className="p-3 rounded-xl bg-[#201f22] border border-white/10 text-xs font-bold text-[#bac9cd] hover:text-white flex items-center gap-2 cursor-pointer">
-                  <span>CBE Birr</span>
-                </button>
-                <button className="p-3 rounded-xl bg-[#201f22] border border-white/10 text-xs font-bold text-[#bac9cd] hover:text-white flex items-center gap-2 cursor-pointer">
-                  <span>Chapa</span>
-                </button>
-                <button className="p-3 rounded-xl bg-[#201f22] border border-white/10 text-xs font-bold text-[#bac9cd] hover:text-white flex items-center gap-2 cursor-pointer">
-                  <span>Credit Card / PayPal</span>
-                </button>
-              </div>
-            </div>
-
-            <button
-              onClick={() => {
-                alert('Pro Master Subscription successfully activated!');
-                setShowPaymentModal(false);
-              }}
-              className="w-full py-3.5 bg-[#00ddfa] text-[#001f25] font-extrabold text-xs rounded-xl shadow-xl hover:scale-[1.02] transition-transform cursor-pointer"
-            >
-              Confirm &amp; Activate Pro
-            </button>
-          </div>
-        </div>
-      )}
+      {/* Modal: Payment Upgrade (real Chapa checkout) */}
+      <ProCheckoutModal
+        isOpen={showPaymentModal}
+        onClose={() => setShowPaymentModal(false)}
+        initialPlan={billingCycle === 'yearly' ? 'pro_yearly' : 'pro_monthly'}
+      />
 
       {/* Modal: Login / Sign Up */}
       {showAuthModal && (

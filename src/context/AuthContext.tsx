@@ -28,6 +28,8 @@ interface AuthContextType {
     portfolioLink?: string;
   }) => Promise<void>;
   continueAsGuest: () => void;
+  /** Replace the signed-in user with a fresh copy from the server (e.g. after a payment). */
+  setSessionUser: (user: User) => void;
   logout: () => void;
   completeOnboarding: (language: Language, genres: string[], artists: string[]) => Promise<void>;
   updateSettings: (settings: Partial<User['settings']>) => void;
@@ -285,6 +287,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         register,
         registerArtist,
         continueAsGuest,
+        setSessionUser: applyServerUser,
         logout,
         completeOnboarding,
         updateSettings,

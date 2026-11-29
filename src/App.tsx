@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { api } from './lib/api';
+import type { User } from './types';
 import { LanguageProvider } from './context/LanguageContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { PlayerProvider, usePlayer } from './context/PlayerContext';
@@ -42,8 +44,51 @@ function NoticeBanner({ message, onClose, tone }: { message: string; onClose: ()
 }
 
 function MainApp() {
-  const { user, sessionExpiredNotice, clearSessionExpiredNotice } = useAuth();
+  const { user, sessionExpiredNotice, clearSessionExpiredNotice, setSessionUser } = useAuth();
   const [appNotice, setAppNotice] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState<{ id: string; title: string; body: string } | null>(null);
+
+  // Back from Chapa checkout (?payment=<txRef>): ask the server to verify, then refresh Pro status.
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const txRef = params.get('payment');
+    if (!txRef) return;
+    params.delete('payment');
+    const qs = params.toString();
+    window.history.replaceState(null, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
+    api
+      .post<{ status: string; user?: User }>(`/api/payments/verify/${encodeURIComponent(txRef)}`)
+      .then((r) => {
+        if (r.user) setSessionUser(r.user);
+        setAppNotice(
+          r.status === 'success'
+            ? 'Payment confirmed — welcome to Zema Pro! 🎉'
+            : r.status === 'failed'
+              ? 'Your payment could not be confirmed. If money left your account, please contact support with your payment reference.'
+              : "We haven't received confirmation from Chapa yet. If you completed the payment, Pro will activate within a few minutes."
+        );
+      })
+      .catch((e) => setAppNotice(e instanceof Error ? e.message : 'Could not verify your payment.'));
+  }, []);
+
+  // Latest staff announcement the user hasn't dismissed.
+  React.useEffect(() => {
+    if (!user || user.role === 'guest') return;
+    api
+      .get<{ id: string; title: string; body: string }[]>('/api/announcements')
+      .then((list) => {
+        const dismissed = JSON.parse(localStorage.getItem('zema_dismissed_announcements') || '[]') as string[];
+        setAnnouncement(list.find((a) => !dismissed.includes(a.id)) || null);
+      })
+      .catch(() => {});
+  }, [user?.id]);
+
+  const dismissAnnouncement = () => {
+    if (!announcement) return;
+    const dismissed = JSON.parse(localStorage.getItem('zema_dismissed_announcements') || '[]') as string[];
+    localStorage.setItem('zema_dismissed_announcements', JSON.stringify([...dismissed, announcement.id].slice(-100)));
+    setAnnouncement(null);
+  };
   const { isLyricsOpen, setIsLyricsOpen, playSong } = usePlayer();
 
   const [currentTab, setCurrentTab] = useState<string>('landing');
@@ -154,6 +199,7 @@ function MainApp() {
         {sessionExpiredNotice && (
           <NoticeBanner tone="warning" message={sessionExpiredNotice} onClose={clearSessionExpiredNotice} />
         )}
+        {appNotice && <NoticeBanner tone="info" message={appNotice} onClose={() => setAppNotice(null)} />}
         {/* Floating Bottom Music Player Bar if track is playing */}
         <FloatingPlayer openLyrics={() => setIsLyricsOpen(!isLyricsOpen)} />
         {isLyricsOpen && <LyricsPane onClose={() => setIsLyricsOpen(false)} />}
@@ -187,6 +233,9 @@ function MainApp() {
       />
 
       {appNotice && <NoticeBanner tone="info" message={appNotice} onClose={() => setAppNotice(null)} />}
+      {!appNotice && announcement && (
+        <NoticeBanner tone="info" message={`📣 ${announcement.title} — ${announcement.body}`} onClose={dismissAnnouncement} />
+      )}
 
       {/* Main Content Area */}
       <main className="pt-24 pb-32 px-8 md:ml-72 min-h-screen bg-[#131315]">

@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Sparkles, Music, Play, Pause, Plus, Check, X, Wand2, Disc, Clock, AlertCircle, Crown, Lock, Zap } from 'lucide-react';
 import { Song } from '../types';
 import { usePlayer } from '../context/PlayerContext';
+import { UpgradeToProButton } from './ProCheckout';
 import { useAuth } from '../context/AuthContext';
 import { db, collection, addDoc } from '../lib/firebase';
 
@@ -169,13 +170,9 @@ export const MusicGeneratorModal: React.FC<MusicGeneratorModalProps> = ({
               </p>
 
               <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  disabled
-                  className="px-5 py-2.5 rounded-xl bg-amber-500/20 text-amber-300 font-extrabold text-xs flex items-center gap-2 cursor-not-allowed"
-                >
-                  <Zap className="w-4 h-4" /> Zema Pro upgrades coming soon
-                </button>
+                <UpgradeToProButton className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-extrabold text-xs flex items-center gap-2 shadow-lg transition-all cursor-pointer">
+                  <Zap className="w-4 h-4 fill-black" /> Upgrade to Zema Pro
+                </UpgradeToProButton>
               </div>
             </div>
           ) : null}

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Mic, MicOff, Volume2, X, Sparkles, Radio, MessageSquare, AlertCircle, Globe, Crown, Lock, Zap } from 'lucide-react';
+import { UpgradeToProButton } from './ProCheckout';
 import { useAuth } from '../context/AuthContext';
 
 interface LiveVoiceModalProps {
@@ -335,13 +336,9 @@ export const LiveVoiceModal: React.FC<LiveVoiceModalProps> = ({ isOpen, onClose 
               </p>
 
               <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  disabled
-                  className="px-5 py-2.5 rounded-xl bg-cyan-500/20 text-cyan-300 font-extrabold text-xs flex items-center gap-2 cursor-not-allowed"
-                >
-                  <Zap className="w-4 h-4" /> Zema Pro upgrades coming soon
-                </button>
+                <UpgradeToProButton className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-black font-extrabold text-xs flex items-center gap-2 shadow-lg transition-all cursor-pointer">
+                  <Zap className="w-4 h-4 fill-black" /> Upgrade to Zema Pro
+                </UpgradeToProButton>
               </div>
             </div>
           ) : null}

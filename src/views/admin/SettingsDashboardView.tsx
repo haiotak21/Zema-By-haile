@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
+import { useAuth } from '../../context/AuthContext';
 
 interface SettingsDashboardViewProps {
   onBack?: () => void;
 }
 
 export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({ onBack }) => {
+  const { user } = useAuth();
   const [dataSaverMode, setDataSaverMode] = useState(true);
   const [cacheEncryption, setCacheEncryption] = useState(true);
   const [streamKbps, setStreamKbps] = useState(128);
@@ -76,7 +78,7 @@ export const SettingsDashboardView: React.FC<SettingsDashboardViewProps> = ({ on
           <div className="space-y-4">
             <div className="flex flex-col gap-1">
               <label className="font-mono text-xs text-[#8e8e8e] uppercase">Email Address</label>
-              <div className="text-sm font-medium py-2 border-b border-[#2a2a2a] text-[#e5e2e1]">Haileatzema@gmail.com</div>
+              <div className="text-sm font-medium py-2 border-b border-[#2a2a2a] text-[#e5e2e1]">{user?.email}</div>
             </div>
             <button
               type="button"

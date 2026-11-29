@@ -11,10 +11,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({ onSwitch
   const { user } = useAuth();
 
   const role = (user?.role || '').toString().toLowerCase();
-  const email = (user?.email || '').toString().toLowerCase();
 
-  // Render Super Admin View for superadmin role or Haileatzema@gmail.com
-  if (role === 'superadmin' || email === 'haileatzema@gmail.com') {
+  // The server decides the role; every admin API also checks it server-side.
+  if (role === 'superadmin') {
     return <SuperAdminDashboardView onSwitchToListener={onSwitchToListener} />;
   }
 

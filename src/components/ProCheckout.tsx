@@ -1,0 +1,130 @@
+// Zema Pro checkout: prices come from the server; payment happens on Chapa's hosted page
+// (Telebirr, CBE Birr, M-Pesa, cards). Pro is activated only after the server verifies the payment.
+import React, { useEffect, useState } from 'react';
+import { Crown, X } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { api, ApiError } from '../lib/api';
+
+interface Plan {
+  id: 'pro_monthly' | 'pro_yearly';
+  name: string;
+  amount: number;
+  currency: string;
+  durationDays: number;
+}
+
+export const ProCheckoutModal: React.FC<{ isOpen: boolean; onClose: () => void; initialPlan?: Plan['id'] }> = ({
+  isOpen,
+  onClose,
+  initialPlan = 'pro_monthly',
+}) => {
+  const { user } = useAuth();
+  const [plans, setPlans] = useState<Plan[] | null>(null);
+  const [configured, setConfigured] = useState(true);
+  const [planId, setPlanId] = useState<Plan['id']>(initialPlan);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setError(null);
+    setPlanId(initialPlan);
+    api
+      .get<{ configured: boolean; plans: Plan[] }>('/api/payments/plans')
+      .then((d) => {
+        setPlans(d.plans);
+        setConfigured(d.configured);
+      })
+      .catch((e) => setError(e.message));
+  }, [isOpen, initialPlan]);
+
+  if (!isOpen) return null;
+  const signedIn = Boolean(user && user.role !== 'guest');
+
+  const startCheckout = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const { checkoutUrl } = await api.post<{ checkoutUrl: string }>('/api/payments/checkout', { plan: planId });
+      window.location.assign(checkoutUrl); // Chapa hosted checkout; it redirects back with ?payment=<txRef>
+    } catch (e) {
+      setError(e instanceof ApiError && e.status === 401 ? 'Please sign in first.' : e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md" role="dialog" aria-modal="true" aria-label="Upgrade to Zema Pro">
+      <div className="w-full max-w-md bg-[#1c1b1d] border border-[#00ddfa]/30 rounded-3xl p-6 space-y-5 shadow-2xl">
+        <div className="flex justify-between items-center">
+          <div className="flex items-center gap-2">
+            <Crown className="w-5 h-5 text-[#00ddfa]" />
+            <h3 className="text-base font-extrabold text-white">Upgrade to Zema Pro</h3>
+          </div>
+          <button onClick={onClose} aria-label="Close" className="text-[#bac9cd] hover:text-white cursor-pointer">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {user?.isPro && (
+          <p className="text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3">
+            You already have Pro{(user as any).proExpiresAt ? ` until ${new Date((user as any).proExpiresAt).toLocaleDateString()}` : ''}. Paying again adds time.
+          </p>
+        )}
+
+        <div className="grid grid-cols-2 gap-3">
+          {(plans || []).map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => setPlanId(p.id)}
+              className={`p-4 rounded-2xl border text-left cursor-pointer ${planId === p.id ? 'border-[#00ddfa] bg-[#00ddfa]/10' : 'border-white/10 bg-[#131315] hover:border-white/30'}`}
+            >
+              <p className="text-xs font-bold text-white">{p.id === 'pro_yearly' ? 'Yearly' : 'Monthly'}</p>
+              <p className="text-lg font-extrabold text-[#00ddfa] mt-1">
+                {p.amount.toLocaleString()} {p.currency}
+              </p>
+              <p className="text-[10px] text-[#bac9cd]">
+                {p.id === 'pro_yearly' ? `≈ ${Math.round(p.amount / 12).toLocaleString()} ${p.currency} / month` : 'billed every 30 days'}
+              </p>
+            </button>
+          ))}
+          {!plans && !error && <p className="col-span-2 text-xs text-[#bac9cd]">Loading prices…</p>}
+        </div>
+
+        <p className="text-[11px] text-[#bac9cd]">
+          Pay securely on Chapa with Telebirr, CBE Birr, M-Pesa or a bank card. Pro unlocks the AI music studio and Live Voice. It does not renew
+          automatically.
+        </p>
+
+        {!configured && <p className="text-xs text-amber-300">Payments are not available yet. Please check back soon.</p>}
+        {error && <p className="text-xs text-red-300" role="alert">{error}</p>}
+
+        {signedIn ? (
+          <button
+            onClick={startCheckout}
+            disabled={busy || !configured || !plans}
+            className="w-full py-3.5 bg-[#00ddfa] text-[#001f25] font-extrabold text-xs rounded-xl shadow-xl hover:brightness-110 transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+          >
+            {busy ? 'Opening secure checkout…' : 'Continue to secure payment'}
+          </button>
+        ) : (
+          <p className="text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl p-3">Please sign in or create an account first, then upgrade.</p>
+        )}
+      </div>
+    </div>
+  );
+};
+
+/** Drop-in "Upgrade" button that opens the checkout modal. */
+export const UpgradeToProButton: React.FC<{ className?: string; children?: React.ReactNode }> = ({ className, children }) => {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className={className}>
+        {children || 'Upgrade to Zema Pro'}
+      </button>
+      <ProCheckoutModal isOpen={open} onClose={() => setOpen(false)} />
+    </>
+  );
+};
