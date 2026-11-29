@@ -37,6 +37,9 @@ model User {
   proExpiresAt        DateTime?
   /// Bumped to invalidate every existing session (log out everywhere, suspension, password change).
   tokenVersion        Int       @default(0)
+  /// True once the user proved they control the email address (link, password reset or Google).
+  emailVerified       Boolean   @default(false)
+  emailVerifiedAt     DateTime?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
@@ -47,8 +50,24 @@ model User {
   follows      Follow[]
   playEvents   PlayEvent[]
   payments     Payment[]
+  authTokens   AuthToken[]
 
   @@index([phone])
+}
+
+/// One-time tokens sent by email. Only a SHA-256 hash is stored, never the token itself.
+model AuthToken {
+  id        String    @id @default(uuid())
+  userId    String
+  type      String    // "verify_email" | "reset_password"
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
 }
 
 // -----------------------------------------------------------------------------

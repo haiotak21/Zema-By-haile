@@ -1,8 +1,8 @@
 import express, { Router } from 'express';
 import nodeCrypto from 'node:crypto';
 import { prisma } from '../db';
-import { h } from '../http';
-import { authenticateJWT, loadUser } from '../auth/middleware';
+import { h, publicBaseUrl } from '../http';
+import { authenticateJWT, loadUser, requireVerifiedEmail } from '../auth/middleware';
 import { toPublicUser } from '../users';
 import { audit } from '../audit';
 import { isChapaConfigured, initializeChapaPayment, verifyChapaPayment, isValidChapaSignature } from '../payments/chapa';
@@ -20,11 +20,6 @@ export function getPlans() {
 }
 type PlanId = keyof ReturnType<typeof getPlans>;
 
-const appUrl = (req: express.Request) => {
-  const configured = process.env.APP_URL;
-  if (configured && /^https?:\/\//.test(configured)) return configured.replace(/\/$/, '');
-  return `${req.protocol}://${req.get('host')}`;
-};
 
 /**
  * Verifies a payment with Chapa and, if it is genuinely paid for the right amount, grants Pro.
@@ -70,6 +65,7 @@ paymentsRouter.post(
   '/api/payments/checkout',
   authenticateJWT,
   loadUser,
+  requireVerifiedEmail,
   h(async (req, res) => {
     if (!isChapaConfigured()) {
       return res.status(503).json({ error: 'Payments are not available yet. Please try again later.', code: 'PAYMENTS_NOT_CONFIGURED' });
@@ -82,7 +78,7 @@ paymentsRouter.post(
     const email = user.email.endsWith('@phone.zema.et') ? `user-${user.id.slice(0, 8)}@zema.et` : user.email;
     const [firstName, ...rest] = user.name.trim().split(/\s+/);
     const txRef = `zema-${nodeCrypto.randomUUID()}`;
-    const base = appUrl(req);
+    const base = publicBaseUrl(req);
 
     const payment = await prisma.payment.create({
       data: { userId: user.id, txRef, plan: plan.id, amount: plan.amount, currency: plan.currency, status: 'pending' },

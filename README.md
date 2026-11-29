@@ -55,6 +55,16 @@ Take a Neon branch/backup first. If `migrate deploy` reports a mismatch, the liv
 original `schema.prisma`; run `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`
 to see how.
 
+## Email (Resend)
+
+Sign-up confirmation and password-reset emails are sent through [Resend](https://resend.com).
+
+- **Development:** leave `RESEND_API_KEY` empty — emails (with their links) are printed in the server log.
+- **Production:** create a Resend account, verify your domain, then set `RESEND_API_KEY`,
+  `EMAIL_FROM="Zema <no-reply@your-domain.com>"` and `APP_URL=https://your-domain.com`.
+
+Unconfirmed accounts can listen normally, but can't be approved as artists or buy Pro until they confirm.
+
 ## Payments (Chapa)
 
 Set `CHAPA_SECRET_KEY` (test keys start with `CHASECK_TEST-`). Optionally `CHAPA_WEBHOOK_SECRET`, and

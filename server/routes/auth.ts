@@ -1,5 +1,9 @@
 import { Router } from 'express';
-import { h, createRateLimiter, str, isStringList } from '../http';
+import type express from 'express';
+import type { User as DbUser } from '@prisma/client';
+import { h, createRateLimiter, str, isStringList, publicBaseUrl } from '../http';
+import { sendEmail, verificationEmail, passwordResetEmail } from '../email';
+import { createAuthToken, consumeAuthToken, isPlaceholderEmail } from '../authTokens';
 import { issueSession, clearAuthCookies, readRefreshToken } from '../auth/tokens';
 import { authenticateJWT, loadUser, requireRole } from '../auth/middleware';
 import { hashPassword, verifyPassword, burnPasswordCheck, MIN_PASSWORD_LENGTH } from '../passwords';
@@ -29,6 +33,21 @@ const loginLimiter = createRateLimiter({
   key: (req) => `${req.ip}|${String(req.body?.emailOrPhone || req.body?.email || '').trim().toLowerCase()}`,
   message: 'Too many sign-in attempts. Please wait 15 minutes and try again.',
 });
+
+// Emails cost money and can be used to spam someone: limit per IP and per target address.
+const emailLimiter = createRateLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  key: (req) => `${req.ip}|${String(req.body?.email || req.user?.email || '').trim().toLowerCase()}`,
+  message: 'Too many emails requested. Please wait an hour and try again.',
+});
+
+async function sendVerificationEmail(req: express.Request, user: DbUser): Promise<boolean> {
+  if (user.emailVerified || isPlaceholderEmail(user.email)) return false;
+  const token = await createAuthToken(user.id, 'verify_email');
+  const link = `${publicBaseUrl(req)}/verify-email?token=${encodeURIComponent(token)}`;
+  return sendEmail(verificationEmail(user.email, user.name, link));
+}
 
 const registerLimiter = createRateLimiter({
   windowMs: 60 * 60 * 1000,
@@ -66,7 +85,9 @@ authRouter.post(
         passwordHash: await hashPassword(password),
       });
       issueSession(res, user);
-      res.status(201).json({ user: toPublicUser(user) });
+      // A mail outage must not block sign-up: the user can resend from the app.
+      const emailSent = await sendVerificationEmail(req, user).catch(() => false);
+      res.status(201).json({ user: toPublicUser(user), verificationEmailSent: emailSent });
     } catch (err) {
       if (err instanceof EmailTakenError) return res.status(409).json({ error: err.message });
       throw err;
@@ -113,6 +134,17 @@ authRouter.post(
     if (!decoded.email_verified) return res.status(401).json({ error: 'Your Google email address is not verified' });
 
     let user = await findUserByEmail(decoded.email);
+    if (user && !user.emailVerified) {
+      // Google just proved this person owns the address. If the existing account was never verified,
+      // its password may have been set by someone else who registered the address first
+      // ("pre-hijacking"), so remove that password and end its sessions.
+      user = await updateUser(user.id, {
+        emailVerified: true,
+        emailVerifiedAt: new Date(),
+        ...(user.passwordHash ? { passwordHash: null, tokenVersion: { increment: 1 } } : {}),
+      });
+      if (user) await audit(user.id, 'EMAIL_VERIFIED_VIA_GOOGLE', user.id);
+    }
     if (!user) {
       try {
         user = await createUser({
@@ -120,6 +152,7 @@ authRouter.post(
           email: decoded.email,
           avatarUrl: decoded.picture,
           passwordHash: null,
+          emailVerified: true,
         });
       } catch (err) {
         if (!(err instanceof EmailTakenError)) throw err;
@@ -198,6 +231,82 @@ authRouter.post(
     issueSession(res, updated!); // keep this device signed in
     await audit(user.id, 'CHANGE_PASSWORD', user.id);
     res.json({ success: true });
+  })
+);
+
+// ---- Email verification ----
+
+authRouter.post(
+  '/api/auth/verify-email',
+  h(async (req, res) => {
+    const userId = await consumeAuthToken(String(req.body?.token || ''), 'verify_email');
+    if (!userId) {
+      return res.status(400).json({ error: 'This confirmation link is invalid or has expired. Request a new one from the app.', code: 'INVALID_TOKEN' });
+    }
+    const user = await updateUser(userId, { emailVerified: true, emailVerifiedAt: new Date() });
+    if (!user) return res.status(400).json({ error: 'Account not found', code: 'INVALID_TOKEN' });
+    res.json({ success: true, user: toPublicUser(user) });
+  })
+);
+
+authRouter.post(
+  '/api/auth/resend-verification',
+  authenticateJWT,
+  loadUser,
+  emailLimiter,
+  h(async (req, res) => {
+    const user = req.dbUser!;
+    if (user.emailVerified) return res.json({ success: true, alreadyVerified: true });
+    if (isPlaceholderEmail(user.email)) return res.status(400).json({ error: 'This account has no email address.' });
+    const sent = await sendVerificationEmail(req, user);
+    if (!sent) return res.status(502).json({ error: 'We could not send the email right now. Please try again later.' });
+    res.json({ success: true });
+  })
+);
+
+// ---- Password reset ----
+
+// Always answers the same way, whether or not the email exists (no account enumeration).
+authRouter.post(
+  '/api/auth/forgot-password',
+  emailLimiter,
+  h(async (req, res) => {
+    const email = str(req.body?.email, 254);
+    const generic = { success: true, message: 'If an account exists for that email, we sent a link to reset the password.' };
+    if (!EMAIL_RE.test(email)) return res.json(generic);
+    const user = await findUserByEmail(email);
+    if (user && user.status === 'active' && !isPlaceholderEmail(user.email)) {
+      const token = await createAuthToken(user.id, 'reset_password');
+      const link = `${publicBaseUrl(req)}/reset-password?token=${encodeURIComponent(token)}`;
+      await sendEmail(passwordResetEmail(user.email, user.name, link));
+    }
+    res.json(generic);
+  })
+);
+
+authRouter.post(
+  '/api/auth/reset-password',
+  loginLimiter,
+  h(async (req, res) => {
+    const password = String(req.body?.newPassword || '');
+    if (password.length < MIN_PASSWORD_LENGTH || password.length > 200) {
+      return res.status(400).json({ error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` });
+    }
+    const userId = await consumeAuthToken(String(req.body?.token || ''), 'reset_password');
+    if (!userId) {
+      return res.status(400).json({ error: 'This reset link is invalid or has expired. Please request a new one.', code: 'INVALID_TOKEN' });
+    }
+    const user = await updateUser(userId, {
+      passwordHash: await hashPassword(password),
+      tokenVersion: { increment: 1 }, // sign out every device (an attacker may have been signed in)
+      emailVerified: true, // they just proved they read this inbox
+      emailVerifiedAt: new Date(),
+    });
+    if (!user) return res.status(400).json({ error: 'Account not found', code: 'INVALID_TOKEN' });
+    if (user.status !== 'active') return res.status(403).json({ error: 'This account has been suspended. Please contact support.' });
+    await audit(user.id, 'RESET_PASSWORD', user.id);
+    issueSession(res, user);
+    res.json({ success: true, user: toPublicUser(user) });
   })
 );
 

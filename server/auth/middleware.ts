@@ -72,3 +72,15 @@ export const requirePro: express.RequestHandler[] = [
 ];
 
 export const isStaff = (req: express.Request) => req.user?.role === 'admin' || req.user?.role === 'superadmin';
+
+/**
+ * For actions that must belong to the real owner of the email (artist applications, payments).
+ * Phone-only accounts have no email to verify and are allowed. Use after loadUser.
+ */
+export const requireVerifiedEmail: express.RequestHandler = (req, res, next) => {
+  const u = req.dbUser;
+  if (u && !u.emailVerified && !u.email.endsWith('@phone.zema.et')) {
+    return res.status(403).json({ error: 'Please confirm your email address first. Check your inbox for our link.', code: 'EMAIL_NOT_VERIFIED' });
+  }
+  next();
+};

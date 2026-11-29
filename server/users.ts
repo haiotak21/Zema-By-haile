@@ -28,8 +28,9 @@ export function hasProAccess(u: Pick<DbUser, 'role' | 'proExpiresAt'>): boolean 
 }
 
 /** The only shape of a user that is ever sent to a client (no hash, status or token version). */
-export function toPublicUser(u: DbUser): User & { proExpiresAt: string | null } {
+export function toPublicUser(u: DbUser): User & { proExpiresAt: string | null; emailVerified: boolean } {
   return {
+    emailVerified: u.emailVerified,
     id: u.id,
     name: u.name,
     email: u.email,
@@ -66,6 +67,7 @@ export async function createUser(data: {
   role?: DbUser['role'];
   avatarUrl?: string;
   onboardingCompleted?: boolean;
+  emailVerified?: boolean;
 }): Promise<DbUser> {
   const email = normalizeEmail(data.email);
   if (await findUserByEmail(email)) throw new EmailTakenError();
@@ -80,6 +82,8 @@ export async function createUser(data: {
         avatarUrl: data.avatarUrl || null,
         settings: DEFAULT_SETTINGS as unknown as Prisma.InputJsonValue,
         onboardingCompleted: data.onboardingCompleted ?? false,
+        emailVerified: data.emailVerified ?? false,
+        emailVerifiedAt: data.emailVerified ? new Date() : null,
       },
     });
   } catch (err: any) {
@@ -115,7 +119,9 @@ export async function ensureBootstrapSuperadmin(): Promise<void> {
 
   const existing = await findUserByEmail(email);
   if (existing) {
-    if (existing.role !== 'superadmin') await updateUser(existing.id, { role: 'superadmin' });
+    if (existing.role !== 'superadmin' || !existing.emailVerified) {
+      await updateUser(existing.id, { role: 'superadmin', emailVerified: true, emailVerifiedAt: existing.emailVerifiedAt ?? new Date() });
+    }
     console.log(`✅ [AUTH]: Superadmin account ensured for ${normalizeEmail(email)}`);
     return;
   }
@@ -132,6 +138,7 @@ export async function ensureBootstrapSuperadmin(): Promise<void> {
       passwordHash: await hashPassword(password),
       role: 'superadmin',
       onboardingCompleted: true,
+      emailVerified: true, // configured by the operator
     });
     console.log(`✅ [AUTH]: Created superadmin account for ${normalizeEmail(email)}`);
   } catch (err) {

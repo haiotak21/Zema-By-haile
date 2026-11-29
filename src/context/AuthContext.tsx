@@ -98,7 +98,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isFirebaseConnected, setIsFirebaseConnected] = useState<boolean>(false);
   const [sessionExpiredNotice, setSessionExpiredNotice] = useState<string | null>(null);
 
+  // Bumped whenever a fresh user arrives from a specific action (login, email confirmation, payment…).
+  // A background refresh that started earlier must not overwrite that newer data.
+  const userEpochRef = useRef(0);
+
   const applyServerUser = useCallback((serverUser: User) => {
+    userEpochRef.current += 1;
     serverRoleRef.current = serverUser.role;
     setUser(serverUser);
     localStorage.setItem('zema_user', JSON.stringify(serverUser));
@@ -125,9 +130,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     let cancelled = false;
     const refresh = async () => {
+      const epoch = userEpochRef.current;
       try {
         const data = await postJson('/api/auth/refresh');
-        if (!cancelled && data.user) {
+        if (!cancelled && data.user && epoch === userEpochRef.current) {
           // Keep a lower "preview" role if the user picked one and is still allowed it.
           setUser((prev) => {
             const keepPreview =

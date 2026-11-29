@@ -9,6 +9,7 @@ interface Application {
   userId: string;
   userName: string;
   userEmail: string;
+  userEmailVerified: boolean;
   userAvatarUrl: string | null;
   stageName: string;
   bio: string | null;
@@ -71,6 +72,7 @@ export const ApplicationsPanel: React.FC = () => {
                   <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="font-bold text-[#e5e2e1] text-lg">{a.stageName}</h3>
                     <Badge value={a.status} />
+                    {!a.userEmailVerified && <Badge value="Email not confirmed" />}
                   </div>
                   <p className="text-xs text-[#bac9cd]">
                     {a.userName} · {a.userEmail} · {a.submitted}
@@ -107,7 +109,13 @@ export const ApplicationsPanel: React.FC = () => {
                     onChange={(e) => setNotes({ ...notes, [a.id]: e.target.value })}
                   />
                   <div className="flex gap-2">
-                    <Button variant="primary" loading={act.busy === a.id} onClick={() => review(a, 'approved')}>
+                    <Button
+                      variant="primary"
+                      loading={act.busy === a.id}
+                      disabled={!a.userEmailVerified}
+                      title={a.userEmailVerified ? undefined : 'The applicant must confirm their email before approval'}
+                      onClick={() => review(a, 'approved')}
+                    >
                       Approve artist
                     </Button>
                     <Button variant="danger" disabled={act.busy === a.id} onClick={() => review(a, 'rejected')}>

@@ -20,6 +20,8 @@ export interface User {
   phone?: string;
   role: UserRole;
   isPro?: boolean;
+  /** False until the user confirms their email address (phone-only accounts can't). */
+  emailVerified?: boolean;
   avatarUrl?: string;
   settings: UserSettings;
   onboardingCompleted: boolean;

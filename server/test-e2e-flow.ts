@@ -10,6 +10,7 @@ import { createApp } from './app';
 import { prisma } from './db';
 import { ensureBootstrapSuperadmin } from './users';
 import { seed } from '../prisma/seed';
+import { testOutbox } from './email';
 
 const PORT = 3008;
 const CHAPA_PORT = 3018;
@@ -123,6 +124,24 @@ function startFakeChapa() {
       });
     })
     .listen(CHAPA_PORT);
+}
+
+/** The most recent link of a given kind emailed to this address (tests read the in-memory outbox). */
+function lastLink(to: string, kind: 'verify-email' | 'reset-password'): string | null {
+  const mail = [...testOutbox].reverse().find((m) => m.to === to && m.text.includes(`/${kind}?token=`));
+  const m = mail && new RegExp(`/${kind}\\?token=([A-Za-z0-9_-]+)`).exec(mail.text);
+  return m ? m[1] : null;
+}
+
+/** Confirms an account's email the way a user would: by using the emailed link. */
+async function confirmEmail(email: string) {
+  const token = lastLink(email, 'verify-email');
+  const r = await fetch(`${BASE_URL}/api/auth/verify-email`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
+  });
+  return r.status;
 }
 
 async function resetDatabase() {
@@ -250,6 +269,10 @@ async function run() {
 
     const apps = await adminBrowser.req('/api/admin/artist-applications?status=pending');
     check(apps.data.some((a: any) => a.id === apply.data.application.id && a.userEmail === listenerEmail), 'Admin sees pending applications with applicant details');
+    check(apps.data.find((a: any) => a.id === apply.data.application.id)?.userEmailVerified === false, 'Admin sees that the applicant has not confirmed their email');
+    const earlyApprove = await adminBrowser.req(`/api/admin/artist-applications/${apply.data.application.id}`, { method: 'PATCH', json: { status: 'approved' } });
+    check(earlyApprove.status === 409 && earlyApprove.data.code === 'EMAIL_NOT_VERIFIED', 'Cannot approve an applicant with an unconfirmed email', earlyApprove.data);
+    check((await confirmEmail(listenerEmail)) === 200, 'Applicant confirmed their email via the emailed link');
     const approve = await adminBrowser.req(`/api/admin/artist-applications/${apply.data.application.id}`, { method: 'PATCH', json: { status: 'approved' } });
     check(approve.status === 200 && approve.data.newArtist?.userId === reg.data.user.id, 'Application approved; artist profile linked to user', approve.data);
     check(approve.data.newArtist?.name === 'Teddy Test', 'Public artist name is the stage name, not the legal name');
@@ -392,6 +415,9 @@ async function run() {
     check((await buyer.req('/api/ai/generate-music', { method: 'POST', json: { prompt: 'x' } })).data.code === 'PRO_REQUIRED', 'Not Pro before paying');
     const plans = await anon.req('/api/payments/plans');
     check(plans.data.configured === true && plans.data.plans.length === 2, 'Plans listed', plans.data);
+    const unverifiedCheckout = await buyer.req('/api/payments/checkout', { method: 'POST', json: { plan: 'pro_monthly' } });
+    check(unverifiedCheckout.data.code === 'EMAIL_NOT_VERIFIED', 'Unverified email cannot start a payment');
+    await confirmEmail(`buyer_${RUN}@zema.test`);
     check((await buyer.req('/api/payments/checkout', { method: 'POST', json: { plan: 'free_lunch' } })).status === 400, 'Unknown plan rejected');
     const checkout = await buyer.req('/api/payments/checkout', { method: 'POST', json: { plan: 'pro_monthly' } });
     check(checkout.status === 201 && checkout.data.checkoutUrl?.includes(checkout.data.txRef), 'Checkout returns a Chapa URL', checkout.data);
@@ -422,6 +448,47 @@ async function run() {
     check(cheatRes.data.status === 'failed' && cheatRes.data.user?.proExpiresAt === expiry1, 'Underpayment rejected; Pro not extended', cheatRes.data);
     const revenue = await superadmin.req('/api/admin/revenue-payouts');
     check(revenue.data.totalPlatformRevenueEtb === 450 && revenue.data.successfulPayments === 1, 'Revenue report uses real payments', revenue.data);
+
+    console.log('\n📧 Email verification & password reset');
+    const v = new Browser();
+    const vEmail = `verify_${RUN}@zema.test`;
+    const vReg = await v.signUp('Verify Me', vEmail, 'verify-pass-123');
+    check(vReg.data.verificationEmailSent === true && vReg.data.user.emailVerified === false, 'Sign-up sends a confirmation email; account starts unverified');
+    const vTok = lastLink(vEmail, 'verify-email');
+    check(vTok && vTok.length >= 40, 'Confirmation email contains a long random link token');
+    check(!(await prisma.authToken.findFirst({ where: { tokenHash: vTok! } })), 'Raw token is not stored in the database (only its hash)');
+    check((await v.req('/api/auth/verify-email', { method: 'POST', json: { token: 'not-a-real-token' } })).status === 400, 'Invalid confirmation token rejected');
+    const resend = await v.req('/api/auth/resend-verification', { method: 'POST' });
+    const vTok2 = lastLink(vEmail, 'verify-email');
+    check(resend.status === 200 && vTok2 !== vTok, 'Resend issues a new link');
+    check((await v.req('/api/auth/verify-email', { method: 'POST', json: { token: vTok } })).status === 400, 'Older confirmation link stops working after a resend');
+    const vOk = await v.req('/api/auth/verify-email', { method: 'POST', json: { token: vTok2 } });
+    check(vOk.status === 200 && vOk.data.user.emailVerified === true, 'New link confirms the email');
+    check((await v.req('/api/auth/verify-email', { method: 'POST', json: { token: vTok2 } })).status === 400, 'Confirmation link works only once');
+    check((await v.req('/api/auth/me')).data.user.emailVerified === true, 'Verified status is persisted');
+
+    const before = testOutbox.length;
+    const fpUnknown = await anon.req('/api/auth/forgot-password', { method: 'POST', json: { email: `ghost_${RUN}@zema.test` } });
+    const fpKnown = await anon.req('/api/auth/forgot-password', { method: 'POST', json: { email: vEmail.toUpperCase() } });
+    check(fpUnknown.status === 200 && fpKnown.status === 200 && fpUnknown.data.message === fpKnown.data.message, 'Forgot-password answers identically for unknown and known emails');
+    check(testOutbox.length === before + 1, 'Only the real account gets a reset email');
+    const rTok = lastLink(vEmail, 'reset-password');
+    const otherDevice2 = new Browser();
+    await otherDevice2.signIn(vEmail, 'verify-pass-123');
+    check((await anon.req('/api/auth/reset-password', { method: 'POST', json: { token: rTok, newPassword: 'short' } })).status === 400, 'Reset rejects a too-short password (token not burned)');
+    const reset = await anon.req('/api/auth/reset-password', { method: 'POST', json: { token: rTok, newPassword: 'brand-new-pass-456' } });
+    check(reset.status === 200 && reset.setCookie.some((c) => c.startsWith('zema_token=')), 'Password reset with the emailed link signs the user in');
+    check((await anon.req('/api/auth/reset-password', { method: 'POST', json: { token: rTok, newPassword: 'another-pass-789' } })).status === 400, 'Reset link works only once');
+    check((await otherDevice2.req('/api/auth/refresh', { method: 'POST' })).status === 401, 'Reset signs out every other device');
+    check((await new Browser().signIn(vEmail, 'verify-pass-123')).status === 401, 'Old password no longer works');
+    check((await new Browser().signIn(vEmail, 'brand-new-pass-456')).status === 200, 'New password works');
+    const verifyTok = await prisma.authToken.findFirst({ where: { type: 'verify_email', usedAt: null } });
+    if (verifyTok) await prisma.authToken.update({ where: { id: verifyTok.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    const expUser = new Browser();
+    const expEmail = `expired_${RUN}@zema.test`;
+    await expUser.signUp('Expired', expEmail, 'expired-pass-123');
+    await prisma.authToken.updateMany({ where: { user: { email: expEmail } }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    check((await confirmEmail(expEmail)) === 400, 'Expired confirmation link rejected');
 
     console.log('\n🚪 Logout');
     await listener.req('/api/auth/logout', { method: 'POST' });

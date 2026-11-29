@@ -132,12 +132,19 @@ adminRouter.get(
     const status = ['pending', 'approved', 'rejected'].includes(String(req.query.status)) ? String(req.query.status) : undefined;
     const rows = await prisma.artistApplication.findMany({
       where: status ? { status } : {},
-      include: { user: { select: { name: true, email: true, avatarUrl: true } } },
+      include: { user: { select: { name: true, email: true, avatarUrl: true, emailVerified: true } } },
       orderBy: { createdAt: 'desc' },
       take: 200,
     });
     res.json(
-      rows.map(({ user, ...a }) => ({ ...a, userName: user.name, userEmail: user.email, userAvatarUrl: user.avatarUrl, submitted: timeAgo(a.createdAt) }))
+      rows.map(({ user, ...a }) => ({
+        ...a,
+        userName: user.name,
+        userEmail: user.email,
+        userEmailVerified: user.emailVerified || user.email.endsWith('@phone.zema.et'),
+        userAvatarUrl: user.avatarUrl,
+        submitted: timeAgo(a.createdAt),
+      }))
     );
   })
 );
@@ -160,6 +167,11 @@ adminRouter.patch(
       const application = await prisma.artistApplication.update({ where: { id: app.id }, data: reviewed });
       await audit(req.user!.id, 'REJECT_ARTIST_APPLICATION', app.id, { userId: app.userId });
       return res.json({ success: true, application });
+    }
+
+    // Only someone who proved they own the email may become a public artist.
+    if (!app.user.emailVerified && !app.user.email.endsWith('@phone.zema.et')) {
+      return res.status(409).json({ error: "The applicant hasn't confirmed their email address yet.", code: 'EMAIL_NOT_VERIFIED' });
     }
 
     // Approve: one transaction so we never end up with a role change but no profile (or vice versa).

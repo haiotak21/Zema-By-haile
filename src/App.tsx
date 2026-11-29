@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { api } from './lib/api';
 import { useUrlTab } from './lib/useUrlTab';
+import { VerifyEmailPage, ForgotPasswordPage, ResetPasswordPage } from './views/auth/AccountPages';
 import type { User } from './types';
 import { LanguageProvider } from './context/LanguageContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -26,7 +27,17 @@ import { SettingsView } from './views/SettingsView';
 import { PlaylistsView } from './views/PlaylistsView';
 import { ArtistOnboardingView } from './views/ArtistOnboardingView';
 
-function NoticeBanner({ message, onClose, tone }: { message: string; onClose: () => void; tone: 'info' | 'warning' }) {
+function NoticeBanner({
+  message,
+  onClose,
+  tone,
+  action,
+}: {
+  message: string;
+  onClose: () => void;
+  tone: 'info' | 'warning';
+  action?: { label: string; onClick: () => void };
+}) {
   const colors =
     tone === 'warning'
       ? 'bg-amber-500/15 border-amber-500/40 text-amber-200'
@@ -37,6 +48,11 @@ function NoticeBanner({ message, onClose, tone }: { message: string; onClose: ()
       className={`fixed top-4 left-1/2 -translate-x-1/2 z-[200] max-w-xl w-[calc(100%-2rem)] border rounded-xl px-4 py-3 text-sm flex items-start gap-3 shadow-2xl backdrop-blur-xl ${colors}`}
     >
       <span className="flex-1">{message}</span>
+      {action && (
+        <button onClick={action.onClick} className="font-bold underline underline-offset-2 hover:opacity-80 cursor-pointer whitespace-nowrap">
+          {action.label}
+        </button>
+      )}
       <button onClick={onClose} aria-label="Dismiss" className="opacity-70 hover:opacity-100 cursor-pointer">
         ✕
       </button>
@@ -83,6 +99,21 @@ function MainApp() {
       })
       .catch(() => {});
   }, [user?.id]);
+
+  // Remind signed-in users to confirm their email (phone-only accounts have none to confirm).
+  const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
+  const [verifyDismissed, setVerifyDismissed] = useState(false);
+  const needsEmailConfirmation = Boolean(
+    !verifyDismissed && user && user.role !== 'guest' && user.emailVerified === false && !user.email.endsWith('@phone.zema.et')
+  );
+  const resendVerification = async () => {
+    try {
+      await api.post('/api/auth/resend-verification');
+      setVerifyNotice(`We sent a new confirmation link to ${user?.email}.`);
+    } catch (e) {
+      setVerifyNotice(e instanceof Error ? e.message : 'Could not send the email.');
+    }
+  };
 
   const dismissAnnouncement = () => {
     if (!announcement) return;
@@ -138,13 +169,32 @@ function MainApp() {
     }
   };
 
+  // Pages opened from email links work whether or not anyone is signed in.
+  if (currentTab === 'verify-email') {
+    return <VerifyEmailPage onDone={() => setCurrentTab(user ? 'home' : 'landing')} />;
+  }
+  if (currentTab === 'forgot-password') {
+    return <ForgotPasswordPage onBack={() => setCurrentTab('landing')} />;
+  }
+  if (currentTab === 'reset-password') {
+    return (
+      <ResetPasswordPage
+        onDone={(u) => {
+          setAppNotice('Your password was changed. You are signed in, and other devices were signed out.');
+          setCurrentTab(u.role === 'admin' || u.role === 'superadmin' ? 'admin-panel' : 'home');
+        }}
+        onForgot={() => setCurrentTab('forgot-password')}
+      />
+    );
+  }
+
   // If on artist-onboarding flow
   if (currentTab === 'artist-onboarding') {
     return (
       <ArtistOnboardingView
         onComplete={() => {
           setAppNotice(
-            "Your artist application was submitted. You'll get Artist Studio access as soon as an admin approves it."
+            "Your artist application was submitted. Confirm your email (check your inbox), then you'll get Artist Studio access as soon as an admin approves it."
           );
           setCurrentTab('home');
         }}
@@ -240,7 +290,15 @@ function MainApp() {
       />
 
       {appNotice && <NoticeBanner tone="info" message={appNotice} onClose={() => setAppNotice(null)} />}
-      {!appNotice && announcement && (
+      {!appNotice && needsEmailConfirmation && (
+        <NoticeBanner
+          tone="warning"
+          message={verifyNotice || `Please confirm your email address — we sent a link to ${user?.email}. You need it to become an artist or upgrade to Pro.`}
+          onClose={() => setVerifyDismissed(true)}
+          action={verifyNotice ? undefined : { label: 'Resend email', onClick: resendVerification }}
+        />
+      )}
+      {!appNotice && !needsEmailConfirmation && announcement && (
         <NoticeBanner tone="info" message={`📣 ${announcement.title} — ${announcement.body}`} onClose={dismissAnnouncement} />
       )}
 

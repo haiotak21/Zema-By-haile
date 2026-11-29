@@ -61,3 +61,10 @@ export function createRateLimiter(opts: {
 export const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 export const isStringList = (v: unknown, maxItems = 50, maxLen = 100): v is string[] =>
   Array.isArray(v) && v.length <= maxItems && v.every((x) => typeof x === 'string' && x.length <= maxLen);
+
+/** Public origin of the app for links in emails / payment redirects. Prefers APP_URL. */
+export function publicBaseUrl(req: express.Request): string {
+  const configured = process.env.APP_URL;
+  if (configured && /^https?:\/\//.test(configured)) return configured.replace(/\/$/, '');
+  return `${req.protocol}://${req.get('host')}`;
+}

@@ -1902,7 +1902,10 @@ export const LandingView: React.FC<LandingViewProps> = ({
                     {showAuthModal === 'login' && (
                       <button
                         type="button"
-                        onClick={() => alert('Password reset details sent if account exists.')}
+                        onClick={() => {
+                          setShowAuthModal(null);
+                          onNavigate?.('forgot-password');
+                        }}
                         className="font-label-sm text-label-sm text-[#00DDFA] hover:underline cursor-pointer"
                       >
                         Forgot password?
