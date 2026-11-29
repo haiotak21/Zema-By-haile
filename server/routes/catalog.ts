@@ -1,0 +1,257 @@
+import { Router, type Request } from 'express';
+import nodeCrypto from 'node:crypto';
+import type { Prisma, Song as DbSong } from '@prisma/client';
+import type { Readable } from 'stream';
+import { prisma } from '../db';
+import { h, str } from '../http';
+import { optionalAuth, isStaff } from '../auth/middleware';
+import { toSongDTO, toArtistDTO, toLyricsDTO } from '../dto';
+import { isR2Configured, getAudioObjectStream, getPresignedR2StreamUrl } from '../r2';
+
+export const catalogRouter = Router();
+
+const R2_PROXY_PREFIX = '/api/audio/r2-stream/';
+
+/** The artist profile owned by the signed-in user, if any. */
+export async function artistForUser(userId: string | undefined) {
+  if (!userId) return null;
+  return prisma.artist.findUnique({ where: { userId } });
+}
+
+/** Staff, or the artist who owns the song. */
+export async function canManageSong(req: Request, song: Pick<DbSong, 'artistId'>): Promise<boolean> {
+  if (isStaff(req)) return true;
+  if (req.user?.role !== 'artist') return false;
+  const mine = await artistForUser(req.user.id);
+  return Boolean(mine && mine.id === song.artistId);
+}
+
+catalogRouter.get(
+  '/api/songs',
+  optionalAuth,
+  h(async (req, res) => {
+    const { search, genre, artistId, featured, trending, approvedOnly } = req.query;
+    const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 200);
+    const offset = Math.max(Number(req.query.offset) || 0, 0);
+
+    const and: Prisma.SongWhereInput[] = [];
+    // Unapproved songs: staff see all; artists see their own; everyone else only approved.
+    if (approvedOnly === 'false' && isStaff(req)) {
+      // no filter
+    } else if (approvedOnly === 'false' && req.user?.role === 'artist') {
+      const mine = await artistForUser(req.user.id);
+      and.push(mine ? { OR: [{ approved: true }, { artistId: mine.id }] } : { approved: true });
+    } else {
+      and.push({ approved: true });
+    }
+
+    const q = str(search, 100);
+    if (q) {
+      and.push({
+        OR: [
+          { title: { contains: q, mode: 'insensitive' } },
+          { amharicTitle: { contains: q, mode: 'insensitive' } },
+          { artistName: { contains: q, mode: 'insensitive' } },
+          { genre: { contains: q, mode: 'insensitive' } },
+        ],
+      });
+    }
+    if (genre) and.push({ genre: { equals: String(genre), mode: 'insensitive' } });
+    if (artistId) and.push({ artistId: String(artistId) });
+    if (featured === 'true') and.push({ isFeatured: true });
+    if (trending === 'true') and.push({ isTrending: true });
+
+    const rows = await prisma.song.findMany({
+      where: { AND: and },
+      include: { lyric: { select: { id: true } } },
+      orderBy: [{ playCount: 'desc' }, { createdAt: 'desc' }],
+      take: limit,
+      skip: offset,
+    });
+    res.json(rows.map(toSongDTO));
+  })
+);
+
+catalogRouter.get(
+  '/api/songs/:id',
+  optionalAuth,
+  h(async (req, res) => {
+    const song = await prisma.song.findUnique({ where: { id: req.params.id }, include: { lyric: { select: { id: true } } } });
+    if (!song || (!song.approved && !(await canManageSong(req, song)))) {
+      return res.status(404).json({ error: 'Song not found' });
+    }
+    res.json(toSongDTO(song));
+  })
+);
+
+catalogRouter.get(
+  '/api/songs/:id/stream',
+  optionalAuth,
+  h(async (req, res) => {
+    const song = await prisma.song.findUnique({ where: { id: req.params.id } });
+    if (!song) return res.status(404).json({ error: 'Song not found' });
+    // Staff and the song's own artist may preview a track that is still pending moderation.
+    if (!song.approved && !(await canManageSong(req, song))) {
+      return res.status(403).json({ error: 'Track pending moderation approval. Streaming disabled.' });
+    }
+
+    const quality = String(req.query.quality || '64k');
+    const urls = (song.fileUrls as Record<string, string>) || {};
+    const rawUrl = urls[quality] || urls['64k'] || urls['128k'] || '/api/audio/synthesize/tizita';
+
+    // R2 objects: hand out a short-lived presigned URL so audio streams straight from R2.
+    let streamUrl = rawUrl;
+    if (isR2Configured && rawUrl.startsWith(R2_PROXY_PREFIX)) {
+      streamUrl = await getPresignedR2StreamUrl(decodeURIComponent(rawUrl.slice(R2_PROXY_PREFIX.length)), 3600);
+    }
+
+    res.json({
+      songId: song.id,
+      title: song.title,
+      amharicTitle: song.amharicTitle,
+      artistName: song.artistName,
+      selectedQuality: quality,
+      streamUrl,
+      hlsMasterUrl: song.hlsMasterUrl,
+      scaleType: song.scaleType || 'tizita',
+      duration: song.duration,
+    });
+  })
+);
+
+// Audio proxy for R2 objects. Only track audio, and only for approved songs (or staff / the owner).
+catalogRouter.get(
+  '/api/audio/r2-stream/:key(*)',
+  optionalAuth,
+  h(async (req, res) => {
+    const key = req.params.key;
+    if (!isR2Configured) return res.redirect('/api/audio/synthesize/tizita');
+
+    const match = /^tracks\/([A-Za-z0-9_-]+)\//.exec(key);
+    if (!match || key.includes('..')) return res.status(404).json({ error: 'Not found' });
+    const song = await prisma.song.findUnique({ where: { id: match[1] }, select: { approved: true, artistId: true } });
+    if (!song) return res.status(404).json({ error: 'Not found' });
+    if (!song.approved && !(await canManageSong(req, song))) {
+      return res.status(403).json({ error: 'Track pending moderation approval.' });
+    }
+
+    const obj = await getAudioObjectStream(key);
+    if (!obj || !obj.Body) return res.status(404).json({ error: 'Audio not found' });
+    res.setHeader('Content-Type', obj.ContentType || 'audio/mpeg');
+    if (obj.ContentLength) res.setHeader('Content-Length', obj.ContentLength);
+    res.setHeader('Accept-Ranges', 'bytes');
+    (obj.Body as Readable).pipe(res);
+  })
+);
+
+// Count at most one play per listener per song every 30s. Stored as PlayEvent rows: the source of
+// truth for analytics and future royalty payouts. De-dup lives in the DB, so it works across instances.
+const PLAY_DEDUPE_MS = 30_000;
+const listenerKeyFor = (req: Request) =>
+  nodeCrypto
+    .createHmac('sha256', process.env.JWT_SECRET || 'zema')
+    .update(req.user?.id ? `u:${req.user.id}` : `ip:${req.ip}`)
+    .digest('hex');
+
+catalogRouter.post(
+  '/api/songs/:id/play',
+  optionalAuth,
+  h(async (req, res) => {
+    const song = await prisma.song.findFirst({ where: { id: req.params.id, approved: true } });
+    if (!song) return res.json({ success: true, counted: false, playCount: 0 });
+
+    const listenerKey = listenerKeyFor(req);
+    const recent = await prisma.playEvent.findFirst({
+      where: { listenerKey, songId: song.id, createdAt: { gt: new Date(Date.now() - PLAY_DEDUPE_MS) } },
+      select: { id: true },
+    });
+    if (recent) return res.json({ success: true, counted: false, playCount: song.playCount });
+
+    const [, updated] = await prisma.$transaction([
+      prisma.playEvent.create({ data: { songId: song.id, userId: req.user?.id ?? null, listenerKey } }),
+      prisma.song.update({ where: { id: song.id }, data: { playCount: { increment: 1 } } }),
+      prisma.artist.update({ where: { id: song.artistId }, data: { totalPlays: { increment: 1 } } }),
+    ]);
+    res.json({ success: true, counted: true, playCount: updated.playCount });
+  })
+);
+
+catalogRouter.get(
+  '/api/artists',
+  h(async (_req, res) => {
+    const rows = await prisma.artist.findMany({
+      include: { _count: { select: { followers: true } } },
+      orderBy: { totalPlays: 'desc' },
+      take: 200,
+    });
+    res.json(rows.map(toArtistDTO));
+  })
+);
+
+catalogRouter.get(
+  '/api/artists/:id',
+  h(async (req, res) => {
+    const artist = await prisma.artist.findUnique({
+      where: { id: req.params.id },
+      include: { _count: { select: { followers: true } } },
+    });
+    if (!artist) return res.status(404).json({ error: 'Artist not found' });
+    res.json(toArtistDTO(artist));
+  })
+);
+
+catalogRouter.get(
+  '/api/lyrics/:songId',
+  optionalAuth,
+  h(async (req, res) => {
+    const lyric = await prisma.lyric.findUnique({ where: { songId: req.params.songId }, include: { song: true } });
+    if (!lyric) return res.status(404).json({ error: 'Lyrics not found' });
+    // Pending/rejected lyrics (and lyrics of unapproved songs) only for staff or the song's artist.
+    const isPublic = lyric.status === 'approved' && lyric.song.approved;
+    if (!isPublic && !(await canManageSong(req, lyric.song))) return res.status(404).json({ error: 'Lyrics not found' });
+    res.json(toLyricsDTO(lyric));
+  })
+);
+
+// Amharic & English search across approved songs and artist profiles.
+catalogRouter.get(
+  '/api/search',
+  h(async (req, res) => {
+    const query = str(req.query.q, 100);
+    if (!query) return res.json({ query, songs: [], artists: [], totalMatches: 0 });
+
+    const [songs, artists] = await Promise.all([
+      prisma.song.findMany({
+        where: {
+          approved: true,
+          OR: [
+            { title: { contains: query, mode: 'insensitive' } },
+            { amharicTitle: { contains: query, mode: 'insensitive' } },
+            { artistName: { contains: query, mode: 'insensitive' } },
+            { genre: { contains: query, mode: 'insensitive' } },
+          ],
+        },
+        include: { lyric: { select: { id: true } } },
+        orderBy: { playCount: 'desc' },
+        take: 20,
+      }),
+      prisma.artist.findMany({
+        where: {
+          OR: [
+            { stageName: { contains: query, mode: 'insensitive' } },
+            { name: { contains: query, mode: 'insensitive' } },
+          ],
+        },
+        include: { _count: { select: { followers: true } } },
+        take: 10,
+      }),
+    ]);
+
+    res.json({
+      query,
+      songs: songs.map(toSongDTO),
+      artists: artists.map(toArtistDTO),
+      totalMatches: songs.length + artists.length,
+    });
+  })
+);

@@ -107,8 +107,9 @@ export const LibraryView: React.FC = () => {
       ]);
       const plData = await plRes.json();
       const songsData = await songsRes.json();
-      setPlaylists(plData || []);
-      setSongs(songsData || []);
+      // Guests get a 401 object, not a list.
+      setPlaylists(Array.isArray(plData) ? plData : []);
+      setSongs(Array.isArray(songsData) ? songsData : []);
     } catch {
       // fallback
     }
@@ -123,6 +124,10 @@ export const LibraryView: React.FC = () => {
         body: JSON.stringify({ title: newTitle }),
       });
       const newPl = await res.json();
+      if (!res.ok) {
+        window.alert(res.status === 401 ? 'Please sign in to create playlists.' : newPl.error || 'Could not create playlist');
+        return;
+      }
       setPlaylists((prev) => [...prev, newPl]);
       setNewTitle('');
       setShowCreateModal(false);

@@ -1,0 +1,60 @@
+// Builds the Express app (no listening, no Vite) so tests can mount it directly.
+import express from 'express';
+import { prisma } from './db';
+import { errorHandler } from './http';
+import { authRouter } from './routes/auth';
+import { catalogRouter } from './routes/catalog';
+import { artistRouter } from './routes/artist';
+import { libraryRouter } from './routes/library';
+import { adminRouter } from './routes/admin';
+import { aiRouter } from './routes/ai';
+import { paymentsRouter } from './routes/payments';
+import { isR2Configured } from './r2';
+
+const WEBHOOK_PATHS = new Set(['/api/payments/chapa/webhook']);
+
+export function createApp() {
+  const app = express();
+  app.disable('x-powered-by');
+
+  // Behind Cloud Run / a load balancer, trust exactly one proxy hop so req.ip is the real client
+  // (used by rate limiting). Without a proxy, X-Forwarded-For must not be trusted.
+  const trust = process.env.TRUST_PROXY ?? (process.env.NODE_ENV === 'production' ? '1' : '0');
+  app.set('trust proxy', Number(trust) || false);
+
+  // Baseline security headers.
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('X-Media-Storage', isR2Configured ? 'Cloudflare-R2' : 'Synthesizer-Fallback');
+    next();
+  });
+
+  // JSON bodies everywhere except webhooks, which need the raw bytes for signature checks.
+  app.use(express.json({ limit: '2mb', type: (req) => !WEBHOOK_PATHS.has((req as any).path ?? (req.url || '').split('?')[0]) && /json/i.test(String(req.headers['content-type'] || '')) }));
+  app.use(express.urlencoded({ extended: false, limit: '100kb' }));
+
+  app.get('/api/health', (_req, res) => res.json({ status: 'ok', service: 'Zema Ethiopian Music Engine' }));
+  app.get('/api/ready', async (_req, res) => {
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      res.json({ status: 'ready' });
+    } catch {
+      res.status(503).json({ status: 'database unavailable' });
+    }
+  });
+
+  app.use(authRouter);
+  app.use(paymentsRouter);
+  app.use(catalogRouter);
+  app.use(artistRouter);
+  app.use(libraryRouter);
+  app.use(adminRouter);
+  app.use(aiRouter);
+
+  // Unknown API routes get JSON 404s (not the SPA's index.html).
+  app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
+  app.use(errorHandler);
+  return app;
+}

@@ -65,9 +65,11 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
 
   const fetchArtistSongs = async () => {
     try {
-      const res = await fetch('/api/songs?approvedOnly=false');
-      const data: Song[] = await res.json();
-      setArtistSongs(data || []);
+      // Only this artist's own songs (all moderation states).
+      const res = await fetch('/api/artist/songs');
+      const json = await res.json();
+      const data: Song[] = Array.isArray(json) ? json : [];
+      setArtistSongs(data);
       if (data.length > 0 && !selectedSongForLyrics) {
         setSelectedSongForLyrics(data[0]);
       }

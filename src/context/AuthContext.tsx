@@ -245,6 +245,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ...user,
       settings: { ...user.settings, ...newSettings },
     });
+    // Persist for signed-in users so settings follow them to other devices.
+    if (user.role !== 'guest') {
+      fetch('/api/user/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newSettings),
+      }).catch(() => {
+        // offline: kept locally
+      });
+    }
   };
 
   const logout = async () => {

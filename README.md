@@ -1,1 +1,65 @@
+# Zema — Ethiopian Music Platform
 
+Streaming, lyrics, artist uploads with moderation, Zema Pro (Chapa payments) and AI features (Gemini).
+
+- **Frontend:** React 19 + Vite + Tailwind (`src/`)
+- **Backend:** Express (`server/`), entry point `server.ts`
+- **Database:** PostgreSQL via Prisma (`prisma/schema.prisma`) — the only data store
+- **Media:** Cloudflare R2 (optional in development; falls back to synthesized preview audio)
+
+## Local setup
+
+```bash
+npm install                 # also runs `prisma generate`
+cp .env.example .env        # fill in DATABASE_URL, JWT_SECRET, BOOTSTRAP_SUPERADMIN_* …
+npm run db:migrate          # apply migrations
+npm run db:seed             # optional: demo catalog (development only)
+npm run dev                 # http://localhost:3000
+```
+
+Sign in with the `BOOTSTRAP_SUPERADMIN_EMAIL` / `BOOTSTRAP_SUPERADMIN_PASSWORD` you set. Create other
+admins from the admin panel (or `PATCH /api/admin/users/role`).
+
+## Tests
+
+Tests **wipe** the database they use, so they need a separate, disposable one whose name contains `test`:
+
+```bash
+createdb zema_test
+TEST_DATABASE_URL=postgresql://localhost:5432/zema_test npm test
+```
+
+They never call real R2, Gemini or Chapa (a fake Chapa server is started).
+
+## Database changes
+
+```bash
+# edit prisma/schema.prisma, then:
+npm run db:migrate:dev -- --name describe_the_change
+```
+
+Never use `prisma db push` against production.
+
+### One-time step for the existing Neon database
+
+The Neon database was created before migrations existed. `0_init` is exactly that original schema, so
+mark it as already applied, then apply the rest (migration 1 also repairs old rows so the new foreign
+keys can be added):
+
+```bash
+npx prisma migrate resolve --applied 0_init
+npx prisma migrate deploy
+```
+
+Take a Neon branch/backup first. If `migrate deploy` reports a mismatch, the live schema differs from the
+original `schema.prisma`; run `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`
+to see how.
+
+## Payments (Chapa)
+
+Set `CHAPA_SECRET_KEY` (test keys start with `CHASECK_TEST-`). Optionally `CHAPA_WEBHOOK_SECRET`, and
+point the Chapa dashboard webhook at `https://<your-domain>/api/payments/chapa/webhook`. Pro is only
+granted after the server verifies the transaction with Chapa's API and the amount matches the plan.
+Prices: `PRO_MONTHLY_ETB` (default 450) and `PRO_YEARLY_ETB` (default 4050).
+
+See `PRODUCTION_LAUNCH_CHECKLIST.md` for what must be done before launch.

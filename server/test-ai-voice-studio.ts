@@ -1,8 +1,8 @@
-// Calls the real Gemini API if GEMINI_API_KEY is set (spends quota). Uses the in-memory store:
-//   DATABASE_URL= npx tsx server/test-ai-voice-studio.ts
+// AI endpoint smoke test (uses the built-in fallbacks: test-env blanks GEMINI_API_KEY).
+//   TEST_DATABASE_URL=postgresql://localhost:5432/zema_test npx tsx server/test-ai-voice-studio.ts
 import './test-env'; // must be the first import (see test-env.ts)
-import { app } from '../server';
-import { initDatabaseConnection } from './db';
+import { createApp } from './app';
+import { prisma } from './db';
 import { ensureBootstrapSuperadmin } from './users';
 import http from 'http';
 
@@ -15,9 +15,8 @@ const BASE_URL = `http://localhost:${PORT}`;
 async function verifyAIFeatures() {
   console.log('🚀 [AI & VOICE DIAGNOSTIC]: Testing Zema Live Voice & Lyria 3 Studio endpoints...\n');
 
-  await initDatabaseConnection();
   await ensureBootstrapSuperadmin();
-  const server = http.createServer(app);
+  const server = http.createServer(createApp());
   await new Promise<void>((resolve) => server.listen(PORT, resolve));
 
   try {
@@ -82,6 +81,7 @@ async function verifyAIFeatures() {
     process.exitCode = 1;
   } finally {
     server.close();
+    await prisma.$disconnect();
     setTimeout(() => process.exit(process.exitCode ?? 0), 100);
   }
 }

@@ -1,0 +1,184 @@
+import { Router, type Request, type Response, type NextFunction } from 'express';
+import multer from 'multer';
+import type { Prisma } from '@prisma/client';
+import { prisma } from '../db';
+import { h, str, isStringList } from '../http';
+import { authenticateJWT, loadUser, requireRole } from '../auth/middleware';
+import { toSongDTO, toLyricsDTO, DEFAULT_COVER } from '../dto';
+import { transcodeAndUploadTrack } from '../transcoder';
+import { artistForUser, canManageSong } from './catalog';
+
+export const artistRouter = Router();
+
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024, files: 1 } });
+
+// Multer errors (file too large, wrong field) would otherwise become an HTML 500.
+const audioUpload = (req: Request, res: Response, next: NextFunction) => {
+  upload.single('audioFile')(req, res, (err: any) => {
+    if (!err) return next();
+    if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'Audio file is too large (max 25 MB)' });
+    return res.status(400).json({ error: `Upload failed: ${err.message}` });
+  });
+};
+
+const SCALES = ['tizita', 'bati', 'ambassel', 'anchihoye', 'modern'];
+
+// Auth + role are checked (against the DB) BEFORE the file is read into memory.
+artistRouter.post(
+  '/api/artist/upload-song',
+  requireRole('artist', 'admin', 'superadmin'),
+  audioUpload,
+  h(async (req, res) => {
+    const b = req.body || {};
+    if (!req.file) return res.status(400).json({ error: 'Please attach an audio file' });
+    if (!req.file.mimetype.startsWith('audio/')) return res.status(400).json({ error: 'Only audio files can be uploaded' });
+
+    // Artists always upload as themselves; staff may upload on behalf of a specific artist.
+    const artist =
+      req.user!.role === 'artist'
+        ? await artistForUser(req.user!.id)
+        : await prisma.artist.findUnique({ where: { id: String(b.artistId || '') } });
+    if (!artist) {
+      return res.status(req.user!.role === 'artist' ? 409 : 400).json({
+        error: req.user!.role === 'artist' ? 'Your artist profile was not found. Please contact support.' : 'Staff uploads must specify a valid artistId',
+      });
+    }
+
+    const songId = crypto.randomUUID();
+    let media;
+    try {
+      media = await transcodeAndUploadTrack(songId, req.file.buffer);
+    } catch (err) {
+      console.error('❌ Transcode/upload failed:', (err as Error).message);
+      return res.status(500).json({ error: 'Could not process the audio file. Please try another file.' });
+    }
+
+    const lyricsText = str(b.lyricsText, 20000);
+    const song = await prisma.song.create({
+      data: {
+        id: songId,
+        title: str(b.title, 200) || 'New Ethiopian Song',
+        amharicTitle: str(b.amharicTitle, 200) || null,
+        artistId: artist.id,
+        artistName: artist.stageName,
+        albumTitle: str(b.albumTitle, 200) || 'Single',
+        genre: str(b.genre, 60) || 'Ethio-Pop',
+        scaleType: SCALES.includes(b.scaleType) ? b.scaleType : 'tizita',
+        duration: 210, // TODO: read real duration from the file during transcoding
+        hlsMasterUrl: media.hlsMasterUrl,
+        fileUrls: media.fileUrls as Prisma.InputJsonValue,
+        coverArtUrl: DEFAULT_COVER,
+        approved: false, // requires admin approval
+        ...(lyricsText
+          ? { lyric: { create: { content: lyricsText, status: 'pending', uploadedBy: req.user!.id } } }
+          : {}),
+      },
+      include: { lyric: { select: { id: true } } },
+    });
+    res.status(201).json({ success: true, song: toSongDTO(song) });
+  })
+);
+
+// The signed-in artist's own songs (all moderation states).
+artistRouter.get(
+  '/api/artist/songs',
+  requireRole('artist', 'admin', 'superadmin'),
+  h(async (req, res) => {
+    const artist = await artistForUser(req.user!.id);
+    if (!artist) return res.json([]);
+    const rows = await prisma.song.findMany({
+      where: { artistId: artist.id },
+      include: { lyric: { select: { id: true } } },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json(rows.map(toSongDTO));
+  })
+);
+
+artistRouter.post(
+  '/api/lyrics/:songId',
+  requireRole('artist', 'admin', 'superadmin'),
+  h(async (req, res) => {
+    const { plainText, lrcLines } = req.body || {};
+    const song = await prisma.song.findUnique({ where: { id: req.params.songId } });
+    if (!song) return res.status(404).json({ error: 'Song not found' });
+    if (!(await canManageSong(req, song))) return res.status(403).json({ error: 'You can only edit lyrics for your own songs' });
+
+    if (plainText !== undefined && (typeof plainText !== 'string' || plainText.length > 20000)) {
+      return res.status(400).json({ error: 'plainText must be text up to 20,000 characters' });
+    }
+    const validLines =
+      lrcLines === undefined ||
+      (Array.isArray(lrcLines) &&
+        lrcLines.length <= 1000 &&
+        lrcLines.every((l: any) => l && typeof l.time === 'number' && typeof l.text === 'string' && l.text.length <= 500));
+    if (!validLines) return res.status(400).json({ error: 'lrcLines must be a list of { time, text }' });
+
+    const lines = lrcLines as Prisma.InputJsonValue | undefined;
+    const lyric = await prisma.lyric.upsert({
+      where: { songId: song.id },
+      create: {
+        songId: song.id,
+        content: plainText || '',
+        lrcLines: lines ?? [],
+        isSynced: Array.isArray(lrcLines) && lrcLines.length > 0,
+        status: 'pending',
+        uploadedBy: req.user!.id,
+      },
+      update: {
+        ...(plainText !== undefined ? { content: plainText } : {}),
+        ...(lines !== undefined ? { lrcLines: lines, isSynced: (lrcLines as unknown[]).length > 0 } : {}),
+        status: 'pending', // every edit goes back through moderation
+        rejectionReason: null,
+        uploadedBy: req.user!.id,
+      },
+    });
+    res.json({ success: true, lyrics: toLyricsDTO(lyric) });
+  })
+);
+
+// ---- Artist verification applications ----
+
+artistRouter.post(
+  '/api/artist/apply',
+  authenticateJWT,
+  loadUser,
+  h(async (req, res) => {
+    const b = req.body || {};
+    const stageName = str(b.stageName, 100);
+    if (!stageName) return res.status(400).json({ error: 'Stage name is required' });
+    if (req.user!.role !== 'listener') {
+      return res.status(400).json({ error: 'Only listener accounts can apply to become an artist' });
+    }
+    const pending = await prisma.artistApplication.findFirst({ where: { userId: req.user!.id, status: 'pending' } });
+    if (pending) return res.status(409).json({ error: 'You already have an application under review' });
+
+    const socials = b.socials && typeof b.socials === 'object' ? b.socials : undefined;
+    const application = await prisma.artistApplication.create({
+      data: {
+        userId: req.user!.id,
+        stageName,
+        bio: str(b.bio, 2000),
+        genres: isStringList(b.genres, 10, 40) ? b.genres : [],
+        socialLinks: socials
+          ? { instagram: str(socials.instagram, 200), tiktok: str(socials.tiktok, 200), facebook: str(socials.facebook, 200) }
+          : undefined,
+        portfolioLink: str(b.portfolioLink, 300) || null,
+        idDocUrl: null, // TODO: ID document upload to private storage
+      },
+    });
+    res.status(201).json({ success: true, application });
+  })
+);
+
+artistRouter.get(
+  '/api/artist/application',
+  authenticateJWT,
+  h(async (req, res) => {
+    const application = await prisma.artistApplication.findFirst({
+      where: { userId: req.user!.id },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json({ application });
+  })
+);

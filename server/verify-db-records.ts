@@ -1,23 +1,22 @@
 import 'dotenv/config';
-import { prisma, initDatabaseConnection } from './db';
+import { prisma, connectDatabase } from './db';
 
 async function verifyDatabasePersistence() {
   console.log('🔍 [NEON POSTGRESQL VERIFICATION]: Checking persisted database tables...');
-  await initDatabaseConnection();
-
-  if (!prisma) {
-    console.error('❌ Database not connected');
-    process.exit(1);
-  }
+  await connectDatabase();
 
   const usersCount = await prisma.user.count();
   const songsCount = await prisma.song.count();
   const applicationsCount = await prisma.artistApplication.count();
+  const artistsCount = await prisma.artist.count();
+  const playsCount = await prisma.playEvent.count();
 
   console.log(`\n📊 Live Neon PostgreSQL Records:`);
   console.log(`   • Users in DB: ${usersCount}`);
   console.log(`   • Songs in DB: ${songsCount}`);
   console.log(`   • Artist Applications in DB: ${applicationsCount}`);
+  console.log(`   • Artists in DB: ${artistsCount}`);
+  console.log(`   • Play events in DB: ${playsCount}`);
 
   const latestUser = await prisma.user.findFirst({ orderBy: { createdAt: 'desc' } });
   const latestSong = await prisma.song.findFirst({ orderBy: { createdAt: 'desc' } });
