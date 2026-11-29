@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { api } from './lib/api';
+import { useUrlTab } from './lib/useUrlTab';
 import type { User } from './types';
 import { LanguageProvider } from './context/LanguageContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -91,7 +92,13 @@ function MainApp() {
   };
   const { isLyricsOpen, setIsLyricsOpen, playSong } = usePlayer();
 
-  const [currentTab, setCurrentTab] = useState<string>('landing');
+  const [urlTab, setCurrentTab] = useUrlTab();
+  const isStaff = user?.role === 'admin' || user?.role === 'superadmin';
+  // /admin is only meaningful for staff (every admin API is also checked on the server).
+  const currentTab = urlTab === 'admin-panel' && user && !isStaff ? 'home' : urlTab;
+  React.useEffect(() => {
+    if (urlTab === 'admin-panel' && user && !isStaff) window.history.replaceState(null, '', '/home');
+  }, [urlTab, user, isStaff]);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [showQualityModal, setShowQualityModal] = useState<boolean>(false);
   const [showMusicModal, setShowMusicModal] = useState<boolean>(false);

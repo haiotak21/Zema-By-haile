@@ -46,3 +46,26 @@ The following items are mandatory technical prerequisites that must be completed
 - **Implementation**:
   - `prisma/schema.prisma` defines the `Role` enum with lowercase values (`listener`, `artist`, `admin`, `superadmin`, `guest`).
   - `requireRole` middleware checks `req.user.role` extracted directly from verified JWT payload.
+
+---
+
+## Status after the persistence & admin pass (Nov 2026)
+
+### ✅ Done
+- PostgreSQL is the only data store; migrations in `prisma/migrations` (see README for the one-time Neon baseline step).
+- Sessions can be revoked: sign out everywhere, password change, suspension (`tokenVersion`); admin routes check role/status in the DB on every request.
+- Admin panel shows real data for overview, users, artist applications, moderation (songs, lyrics, user reports), support tickets, announcements, staff, audit log, revenue and system health. Screens without a backend are labelled "Preview — sample data".
+- Zema Pro payments via Chapa with server-side verification; tested against a fake Chapa server.
+- URLs for every screen (`/home`, `/library`, `/admin`, …) with working back/forward.
+- 110-check end-to-end test suite: `TEST_DATABASE_URL=… npm test`.
+
+### 🔴 Still required before launch
+- **Revoke the Gemini API key** that was committed in `.env.example` history.
+- **Run the Neon migration** (README → "One-time step for the existing Neon database"), after taking a Neon backup/branch.
+- **Real Chapa keys** (`CHAPA_SECRET_KEY`, `CHAPA_WEBHOOK_SECRET`) and a live test payment; set the webhook URL in the Chapa dashboard.
+- **Email verification + password reset** (needs an email provider). Until then, someone could pre-register another person's email.
+- **Remove the demo seed** from any production database (real artist names with invented stats).
+- **Artist rights**: terms of service, takedown process, and ID-document upload for artist verification (currently not collected).
+
+### 🟡 Not connected yet (shown as previews)
+Artist studio analytics/earnings/promotion/messages, admin ads, CDN sync, notifications, live chat, IP lists, report generator.
