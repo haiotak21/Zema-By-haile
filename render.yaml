@@ -5,7 +5,9 @@ services:
     name: zema
     runtime: docker
     region: ohio
-    plan: starter # the free plan sleeps when idle, which breaks the first visit and payment webhooks
+    # free = for testing (sleeps after 15 min idle: first visit takes ~1 min, webhooks can be delayed).
+    # Change to "starter" (or Settings → Instance type in Render) before launch.
+    plan: free
     healthCheckPath: /api/ready
     envVars:
       - key: NODE_ENV
