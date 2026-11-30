@@ -25,6 +25,11 @@ interface PlayerContextType {
   downloadProgress: Record<string, number>; // songId -> percentage
   /** Last download error (shown to the user), keyed by song id. */
   downloadErrors: Record<string, string>;
+  /** The quality actually being streamed right now ('32k' | '64k' | '128k' | '192k'). */
+  effectiveQuality: StreamQuality;
+  /** Quality used for downloads (Data Saver forces 32k). Remembered on this device. */
+  downloadQuality: '32k' | '64k' | '128k';
+  setDownloadQuality: (q: '32k' | '64k' | '128k') => void;
 
   // Actions
   playSong: (song: Song, newQueue?: Song[]) => void;
@@ -51,6 +56,30 @@ interface PlayerContextType {
 
 const PlayerContext = createContext<PlayerContextType | undefined>(undefined);
 
+type StreamQuality = '32k' | '64k' | '128k' | '192k';
+const LADDER: StreamQuality[] = ['32k', '64k', '128k', '192k'];
+
+interface NetInfo {
+  effectiveType?: 'slow-2g' | '2g' | '3g' | '4g';
+  saveData?: boolean;
+  addEventListener?: (t: 'change', l: () => void) => void;
+  removeEventListener?: (t: 'change', l: () => void) => void;
+}
+const netInfo = (): NetInfo | undefined => (navigator as Navigator & { connection?: NetInfo }).connection;
+
+/** Quality for 'auto', from the real connection (Android/Chrome report it; elsewhere assume good). */
+function autoQuality(): StreamQuality {
+  const c = netInfo();
+  if (c?.saveData || c?.effectiveType === 'slow-2g' || c?.effectiveType === '2g') return '32k';
+  if (c?.effectiveType === '3g') return '64k';
+  return '128k';
+}
+const connectionState = (): NetworkCondition => {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'offline';
+  const c = netInfo();
+  return c?.saveData || c?.effectiveType === 'slow-2g' || c?.effectiveType === '2g' || c?.effectiveType === '3g' ? 'slow' : 'good';
+};
+
 export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentSong, setCurrentSong] = useState<Song | null>(null);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -76,6 +105,18 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [downloadProgress, setDownloadProgress] = useState<Record<string, number>>({});
   const [downloadErrors, setDownloadErrors] = useState<Record<string, string>>({});
   const objectUrlRef = useRef<string | null>(null);
+  // Automatic quality: steps down a level when playback keeps stopping to buffer.
+  const [stepDown, setStepDown] = useState(0);
+  const stallTimesRef = useRef<number[]>([]);
+  const [netTick, setNetTick] = useState(0); // re-render when the connection changes
+  const [downloadQuality, setDownloadQualityState] = useState<'32k' | '64k' | '128k'>(() => {
+    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('zema_download_quality') : null;
+    return saved === '32k' || saved === '128k' ? saved : '64k';
+  });
+  const setDownloadQuality = (q: '32k' | '64k' | '128k') => {
+    setDownloadQualityState(q);
+    localStorage.setItem('zema_download_quality', q);
+  };
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -110,16 +151,21 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     refreshOfflineTracks();
 
-    // Follow the real connection: with no internet only downloaded songs can play.
-    const goOffline = () => setNetworkState('offline');
-    const goOnline = () => setNetworkState((n) => (n === 'offline' ? 'good' : n));
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) goOffline();
-    window.addEventListener('offline', goOffline);
-    window.addEventListener('online', goOnline);
+    // Follow the real connection: offline → only downloads play; slow → lower quality in 'auto'.
+    const onNetChange = () => {
+      setNetworkState(connectionState());
+      setStepDown(0); // conditions changed: try the normal quality again
+      setNetTick((t) => t + 1);
+    };
+    onNetChange();
+    window.addEventListener('offline', onNetChange);
+    window.addEventListener('online', onNetChange);
+    netInfo()?.addEventListener?.('change', onNetChange);
 
     return () => {
-      window.removeEventListener('offline', goOffline);
-      window.removeEventListener('online', goOnline);
+      window.removeEventListener('offline', onNetChange);
+      window.removeEventListener('online', onNetChange);
+      netInfo()?.removeEventListener?.('change', onNetChange);
       audio.removeEventListener('timeupdate', onTimeUpdate);
       audio.removeEventListener('loadedmetadata', onLoadedMetadata);
       audio.removeEventListener('ended', onEnded);
@@ -157,6 +203,58 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setActiveLrcIndex(index);
   }, [currentTime, currentLyrics, lyricOffset]);
 
+  /** What to stream: the user's fixed choice, Data Saver, or automatic from the connection (minus step-downs). */
+  const pickQuality = (level = stepDown): StreamQuality => {
+    if (bitrate !== 'auto') return bitrate === '96k' ? '64k' : (bitrate as StreamQuality);
+    if (dataSaver) return '32k';
+    const base = LADDER.indexOf(autoQuality());
+    return LADDER[Math.max(0, base - level)];
+  };
+  void netTick;
+  const effectiveQuality = pickQuality();
+
+  /** Loads the stream URL for a quality (presigned R2 URL when available). */
+  const streamUrlFor = async (song: Song, quality: StreamQuality): Promise<string | undefined> => {
+    let url = song.fileUrls?.[quality] || song.fileUrls?.['128k'] || song.fileUrls?.['64k'] || song.fileUrls?.['32k'];
+    try {
+      const r = await fetch(`/api/songs/${song.id}/stream?quality=${quality}`);
+      if (r.ok) {
+        const d = await r.json();
+        if (d.streamUrl) url = d.streamUrl;
+      }
+    } catch {
+      // keep the file URL
+    }
+    return url;
+  };
+
+  // Buffering protection: if a streamed song stops to load twice within 30 s (in 'auto'), drop one
+  // quality level and continue from the same second.
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || !currentSong || currentSong.id.startsWith('ai-')) return;
+    const onWaiting = async () => {
+      if (bitrate !== 'auto' || dataSaver || audio.src.startsWith('blob:')) return;
+      const now = Date.now();
+      stallTimesRef.current = [...stallTimesRef.current.filter((t) => now - t < 30_000), now];
+      if (stallTimesRef.current.length < 2) return;
+      const current = pickQuality();
+      if (current === '32k') return;
+      stallTimesRef.current = [];
+      const next = stepDown + 1;
+      setStepDown(next);
+      const url = await streamUrlFor(currentSong, pickQuality(next));
+      if (!url || audio.src === url) return;
+      const at = audio.currentTime;
+      const wasPlaying = !audio.paused;
+      audio.src = url;
+      audio.addEventListener('loadedmetadata', () => (audio.currentTime = at), { once: true });
+      if (wasPlaying) audio.play().catch(() => {});
+    };
+    audio.addEventListener('waiting', onWaiting);
+    return () => audio.removeEventListener('waiting', onWaiting);
+  }, [currentSong?.id, bitrate, dataSaver, stepDown, netTick]);
+
   // Handle Play Song
   const playSong = async (song: Song, newQueue?: Song[]) => {
     // A downloaded copy always wins: it plays instantly and uses no data.
@@ -192,20 +290,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return;
     }
 
-    // Fetch real streaming manifest & pre-signed URL from Express backend
-    let audioUrl = song.fileUrls?.[bitrate !== 'auto' ? bitrate : '128k'] || song.fileUrls?.['128k'] || song.fileUrls?.['64k'] || song.fileUrls?.['32k'];
-
-    if (isCatalogSong) try {
-      const streamRes = await fetch(`/api/songs/${song.id}/stream?quality=${bitrate !== 'auto' ? bitrate : '128k'}`);
-      if (streamRes.ok) {
-        const streamData = await streamRes.json();
-        if (streamData.streamUrl) {
-          audioUrl = streamData.streamUrl;
-        }
-      }
-    } catch (err) {
-      console.warn('⚠️ Could not fetch stream manifest from backend, using default fileUrls:', err);
-    }
+    // Stream at the quality that suits the connection (see pickQuality).
+    stallTimesRef.current = [];
+    const quality = pickQuality();
+    let audioUrl = isCatalogSong
+      ? await streamUrlFor(song, quality)
+      : song.fileUrls?.['128k'] || song.fileUrls?.['64k'] || song.fileUrls?.['32k'];
 
     if (!audioUrl || audioUrl.includes('/api/audio/synthesize')) {
       audioUrl = generatePentatonicBuffer(song.scaleType || 'tizita', song.duration || 210);
@@ -331,12 +421,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   /**
-   * Downloads the real audio to the device. Uses a data-friendly quality (64 kbps, or 32 kbps with
-   * Data Saver), shows real progress, and stores lyrics so they work offline too.
+   * Downloads the real audio to the device at the chosen download quality (32 kbps with Data Saver),
+   * shows real progress, and stores lyrics so they work offline too.
    */
   const downloadSong = async (song: Song) => {
     if (downloadProgress[song.id] !== undefined) return;
-    const quality = dataSaver ? '32k' : '64k';
+    const quality = dataSaver ? '32k' : downloadQuality;
     const src = song.fileUrls?.[quality] || song.fileUrls?.['64k'] || song.fileUrls?.['32k'] || song.fileUrls?.['128k'];
     setDownloadErrors((e) => {
       const copy = { ...e };
@@ -425,6 +515,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         isLyricsOpen,
         offlineTracks,
         downloadErrors,
+        effectiveQuality,
+        downloadQuality,
+        setDownloadQuality,
         downloadProgress,
 
         playSong,

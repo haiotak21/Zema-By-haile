@@ -9,17 +9,17 @@ interface AudioQualityModalProps {
 }
 
 export const AudioQualityModal: React.FC<AudioQualityModalProps> = ({ isOpen, onClose }) => {
-  const { bitrate, setBitrate, dataSaver, setDataSaver, network, setNetwork } = usePlayer();
+  const { bitrate, setBitrate, dataSaver, setDataSaver, network, effectiveQuality } = usePlayer();
 
   if (!isOpen) return null;
 
+  // Data use ≈ kbps × 3600 / 8 / 1024 MB per hour.
   const bitrates: { id: Bitrate; label: string; desc: string }[] = [
-    { id: 'auto', label: 'Auto (Adaptive HLS)', desc: 'Automatically adjusts between 32k - 192k based on connection' },
-    { id: '32k', label: '32 kbps (Ultra Data Saver)', desc: 'For 2G / EDGE connections in rural Ethiopia' },
-    { id: '64k', label: '64 kbps (Standard Low)', desc: 'For slow 3G network conditions' },
-    { id: '96k', label: '96 kbps (Medium)', desc: 'Balanced quality and data savings' },
-    { id: '128k', label: '128 kbps (High Quality)', desc: 'Standard Wi-Fi / 4G streaming' },
-    { id: '192k', label: '192 kbps (Ultra HD)', desc: 'Uncompressed audio experience' },
+    { id: 'auto', label: 'Auto (recommended)', desc: '32 kbps on 2G or Data Saver, 64 kbps on 3G, 128 kbps on 4G / Wi-Fi. Drops a level if music keeps stopping to load.' },
+    { id: '32k', label: '32 kbps · about 14 MB per hour', desc: 'Lowest data use; fine for slow 2G connections' },
+    { id: '64k', label: '64 kbps · about 28 MB per hour', desc: 'Good for 3G' },
+    { id: '128k', label: '128 kbps · about 56 MB per hour', desc: 'Clear sound on 4G / Wi-Fi' },
+    { id: '192k', label: '192 kbps · about 84 MB per hour', desc: 'Highest quality' },
   ];
 
   return (
@@ -44,7 +44,7 @@ export const AudioQualityModal: React.FC<AudioQualityModalProps> = ({ isOpen, on
               <span>Data Saver Mode</span>
             </div>
             <p className="text-[11px] text-white/50 mt-1">
-              Forces ≤32-64kbps stream, disables prefetching, and compresses artwork to save data on 2G/3G networks.
+              Always streams and downloads at 32 kbps (about 14 MB per hour), whatever your connection.
             </p>
           </div>
           <button
@@ -61,43 +61,17 @@ export const AudioQualityModal: React.FC<AudioQualityModalProps> = ({ isOpen, on
           </button>
         </div>
 
-        {/* Network Conditions Simulator */}
-        <div className="space-y-2">
-          <label className="text-xs font-semibold text-white/40 uppercase tracking-wider block">
-            Simulate Connection Speed
-          </label>
-          <div className="grid grid-cols-3 gap-2">
-            <button
-              onClick={() => setNetwork('good')}
-              className={`p-2.5 rounded-xl border text-center text-xs font-semibold cursor-pointer ${
-                network === 'good'
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-                  : 'bg-[#121212] border-white/10 text-white/50 hover:bg-white/5 hover:text-white'
-              }`}
-            >
-              4G / Wi-Fi
-            </button>
-            <button
-              onClick={() => setNetwork('slow')}
-              className={`p-2.5 rounded-xl border text-center text-xs font-semibold cursor-pointer ${
-                network === 'slow'
-                  ? 'bg-yellow-500/10 border-yellow-500/30 text-yellow-500'
-                  : 'bg-[#121212] border-white/10 text-white/50 hover:bg-white/5 hover:text-white'
-              }`}
-            >
-              Slow 2G/3G
-            </button>
-            <button
-              onClick={() => setNetwork('offline')}
-              className={`p-2.5 rounded-xl border text-center text-xs font-semibold cursor-pointer ${
-                network === 'offline'
-                  ? 'bg-red-500/10 border-red-500/30 text-red-400'
-                  : 'bg-[#121212] border-white/10 text-white/50 hover:bg-white/5 hover:text-white'
-              }`}
-            >
-              Offline Mode
-            </button>
-          </div>
+        {/* The real connection, detected by the browser */}
+        <div className="p-3 rounded-xl border border-white/10 bg-[#121212] text-xs flex items-center justify-between gap-3" role="status">
+          <span className="text-white/60">
+            Your connection:{' '}
+            <strong className={network === 'good' ? 'text-emerald-400' : network === 'slow' ? 'text-yellow-500' : 'text-red-400'}>
+              {network === 'good' ? 'good' : network === 'slow' ? 'slow' : 'offline'}
+            </strong>
+          </span>
+          <span className="text-white/60">
+            Streaming now: <strong className="text-white">{network === 'offline' ? 'downloads only' : effectiveQuality.replace('k', ' kbps')}</strong>
+          </span>
         </div>
 
         {/* Bitrate Manual Selector */}

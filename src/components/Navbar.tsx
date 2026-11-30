@@ -24,7 +24,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const { language, setLanguage, t } = useLanguage();
   const { user, loginWithGoogle, logout, role, setRole, canPreviewRole, isFirebaseConnected } = useAuth();
-  const { network, setNetwork, dataSaver, bitrate } = usePlayer();
+  const { network, dataSaver, bitrate, effectiveQuality } = usePlayer();
 
   const [showRoleDropdown, setShowRoleDropdown] = useState(false);
   const [showLangDropdown, setShowLangDropdown] = useState(false);
@@ -81,20 +81,22 @@ export const Navbar: React.FC<NavbarProps> = ({
         </button>
 
         {/* Network Status Badge */}
-        <button
-          onClick={() => {
-            if (network === 'good') setNetwork('slow');
-            else if (network === 'slow') setNetwork('offline');
-            else setNetwork('good');
-          }}
-          className={`hidden xl:flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-bold border transition-all cursor-pointer ${
+        <span
+          role="status"
+          className={`hidden xl:flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-bold border transition-all ${
             network === 'good'
               ? 'bg-green-500/10 text-green-500 border-green-500/20'
               : network === 'slow'
               ? 'bg-yellow-500/10 text-yellow-500 border-yellow-500/20'
               : 'bg-red-500/10 text-red-400 border-red-500/20'
           }`}
-          title="Click to toggle network conditions"
+          title={
+            network === 'offline'
+              ? 'No internet: only downloaded songs play'
+              : network === 'slow'
+                ? 'Slow connection: streaming at a lower quality to keep music playing'
+                : 'Good connection'
+          }
         >
           <div
             className={`w-1.5 h-1.5 rounded-full ${
@@ -112,7 +114,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               ? t('networkSlow')
               : t('networkOffline')}
           </span>
-        </button>
+        </span>
 
         {/* Data Saver Mode Active */}
         <button
@@ -121,7 +123,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           title="Data Saver Stream Settings"
         >
           <div className="w-1.5 h-1.5 rounded-full bg-orange-500 animate-pulse" />
-          <span>{dataSaver ? t('dataSaverActive') : `${t('stream')}: ${bitrate}`}</span>
+          <span>{dataSaver ? t('dataSaverActive') : `${t('stream')}: ${bitrate === 'auto' ? `auto · ${effectiveQuality}` : effectiveQuality}`}</span>
         </button>
 
         <div className="h-6 w-px bg-white/10 mx-1 hidden sm:block" />

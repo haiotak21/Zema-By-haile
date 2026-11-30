@@ -5,7 +5,7 @@ import { usePlayer } from '../context/PlayerContext';
 import { InstallAppButton } from '../components/InstallAppButton';
 
 const mb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-const qualityLabel = (q: string) => (q === '32k' ? 'Data saver (32 kbps)' : q === '64k' ? 'Standard (64 kbps)' : q);
+const qualityLabel = (q: string) => (q === '32k' ? 'Data saver (32 kbps)' : q === '64k' ? 'Standard (64 kbps)' : q === '128k' ? 'High (128 kbps)' : q);
 
 export const OfflineView: React.FC = () => {
   const { offlineTracks, removeDownload, playSong, currentSong, isPlaying, togglePlay, network, refreshOfflineTracks } = usePlayer();
