@@ -17,8 +17,12 @@ import {
   Check,
   Loader2,
   X,
+  Share2,
 } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
+import { useAuth } from '../context/AuthContext';
+import { shareLink } from '../lib/share';
+import { songPath } from '../lib/useUrlTab';
 import { formatTime } from '../utils/lrcParser';
 
 interface FloatingPlayerProps {
@@ -49,8 +53,61 @@ export const FloatingPlayer: React.FC<FloatingPlayerProps> = ({ openLyrics }) =>
     downloadProgress,
   } = usePlayer();
 
-  const [isLiked, setIsLiked] = useState(true);
+  const { user } = useAuth();
+  const signedIn = Boolean(user && user.role !== 'guest');
+  const [isLiked, setIsLiked] = useState(false);
+  const [likeBusy, setLikeBusy] = useState(false);
+  const [shareMsg, setShareMsg] = useState<string | null>(null);
   const [isDismissed, setIsDismissed] = useState<boolean>(false);
+  // AI previews and private AI tracks aren't catalog songs: they can't be liked or shared.
+  const isCatalogSong = Boolean(currentSong && !currentSong.id.startsWith('ai-'));
+
+  // The heart shows the real, saved like state.
+  useEffect(() => {
+    setIsLiked(false);
+    if (!currentSong || !signedIn || !isCatalogSong) return;
+    let cancelled = false;
+    fetch(`/api/songs/${encodeURIComponent(currentSong.id)}/liked`)
+      .then((r) => (r.ok ? r.json() : { liked: false }))
+      .then((d) => !cancelled && setIsLiked(Boolean(d.liked)))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [currentSong?.id, signedIn, isCatalogSong]);
+
+  const toggleLike = async () => {
+    if (!currentSong || likeBusy) return;
+    if (!signedIn) {
+      setShareMsg('Sign in to like songs');
+      setTimeout(() => setShareMsg(null), 2500);
+      return;
+    }
+    setLikeBusy(true);
+    setIsLiked((v) => !v); // feels instant; corrected by the server's answer
+    try {
+      const r = await fetch(`/api/songs/${encodeURIComponent(currentSong.id)}/like`, { method: 'POST' });
+      if (r.ok) setIsLiked(Boolean((await r.json()).liked));
+      else setIsLiked((v) => !v);
+    } catch {
+      setIsLiked((v) => !v);
+    } finally {
+      setLikeBusy(false);
+    }
+  };
+
+  const share = async () => {
+    if (!currentSong) return;
+    const r = await shareLink({
+      title: `${currentSong.title} — ${currentSong.artistName}`,
+      text: `Listen to "${currentSong.title}" by ${currentSong.artistName} on Zema`,
+      url: songPath(currentSong.id),
+    });
+    if (r === 'copied' || r === 'failed') {
+      setShareMsg(r === 'copied' ? 'Link copied' : "Couldn't copy the link");
+      setTimeout(() => setShareMsg(null), 2500);
+    }
+  };
 
   useEffect(() => {
     if (currentSong) {
@@ -91,15 +148,28 @@ export const FloatingPlayer: React.FC<FloatingPlayerProps> = ({ openLyrics }) =>
           </h5>
           <p className="text-[#bac9cd] text-xs truncate mt-0.5">{currentSong.artistName}</p>
         </div>
-        <button
-          onClick={() => setIsLiked(!isLiked)}
-          className={`transition-colors cursor-pointer shrink-0 ${
-            isLiked ? 'text-red-500 fill-red-500' : 'text-[#bac9cd] hover:text-[#00ddfa]'
-          }`}
-          title="Favorite"
-        >
-          <Heart className="w-5 h-5" />
-        </button>
+        {isCatalogSong && (
+          <>
+            <button
+              onClick={toggleLike}
+              disabled={likeBusy}
+              aria-pressed={isLiked}
+              className={`transition-colors cursor-pointer shrink-0 ${isLiked ? 'text-red-500' : 'text-[#bac9cd] hover:text-[#00ddfa]'}`}
+              title={isLiked ? 'Remove from liked songs' : 'Like'}
+              aria-label={isLiked ? 'Remove from liked songs' : 'Like'}
+            >
+              <Heart className="w-5 h-5" fill={isLiked ? 'currentColor' : 'none'} />
+            </button>
+            <button onClick={share} className="text-[#bac9cd] hover:text-[#00ddfa] cursor-pointer shrink-0" title="Share" aria-label="Share this song">
+              <Share2 className="w-5 h-5" />
+            </button>
+          </>
+        )}
+        {shareMsg && (
+          <span role="status" className="text-[11px] text-[#00ddfa] whitespace-nowrap">
+            {shareMsg}
+          </span>
+        )}
       </div>
 
       {/* Main Player Controls & Progress Timeline Bar */}

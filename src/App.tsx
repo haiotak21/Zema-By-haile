@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { api } from './lib/api';
 import { useUrlTab } from './lib/useUrlTab';
 import { TermsPage, PrivacyPage, CopyrightPage } from './views/legal/LegalPages';
+import { SongPage, ArtistPage } from './views/SharePages';
 import { VerifyEmailPage, ForgotPasswordPage, ResetPasswordPage } from './views/auth/AccountPages';
 import type { User } from './types';
 import { LanguageProvider } from './context/LanguageContext';
@@ -190,6 +191,16 @@ function MainApp() {
     return <VerifyEmailPage onDone={() => setCurrentTab(user ? 'home' : 'landing')} />;
   }
   // Legal pages are public.
+  // Shared song / artist links open for everyone, signed in or not.
+  if (currentTab === 'song' || currentTab === 'artist') {
+    return (
+      <>
+        {currentTab === 'song' ? <SongPage onNavigate={setCurrentTab} /> : <ArtistPage onNavigate={setCurrentTab} />}
+        <FloatingPlayer openLyrics={() => setIsLyricsOpen(!isLyricsOpen)} />
+        {isLyricsOpen && <LyricsPane onClose={() => setIsLyricsOpen(false)} />}
+      </>
+    );
+  }
   if (currentTab === 'terms') return <TermsPage onNavigate={setCurrentTab} />;
   if (currentTab === 'privacy') return <PrivacyPage onNavigate={setCurrentTab} />;
   if (currentTab === 'copyright') return <CopyrightPage onNavigate={setCurrentTab} />;

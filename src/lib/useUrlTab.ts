@@ -23,10 +23,24 @@ const TAB_TO_PATH: Record<string, string> = {
 };
 const PATH_TO_TAB: Record<string, string> = Object.fromEntries(Object.entries(TAB_TO_PATH).map(([t, p]) => [p, t]));
 
+// Shareable pages with an id in the path: /song/<id> and /artist/<id>.
+const DYNAMIC = /^\/(song|artist)\/([A-Za-z0-9_-]{1,64})$/;
+
 function tabFromLocation(): string {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
+  const dyn = DYNAMIC.exec(path);
+  if (dyn) return dyn[1]; // 'song' | 'artist'; the id is read with routeParam()
   return PATH_TO_TAB[path] ?? 'landing';
 }
+
+/** The id in /song/<id> or /artist/<id>, if the current page is one of those. */
+export function routeParam(): string | null {
+  return DYNAMIC.exec(window.location.pathname.replace(/\/+$/, ''))?.[2] ?? null;
+}
+
+/** Path for a song or artist page — what people share. */
+export const songPath = (id: string) => `/song/${encodeURIComponent(id)}`;
+export const artistPath = (id: string) => `/artist/${encodeURIComponent(id)}`;
 
 export function useUrlTab(): [string, (tab: string) => void] {
   const [tab, setTab] = useState<string>(tabFromLocation);
@@ -37,10 +51,11 @@ export function useUrlTab(): [string, (tab: string) => void] {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
+  // Accepts a tab name ('home', 'library', …) or a path ('/song/abc').
   const navigate = useCallback((next: string) => {
-    setTab(next);
-    const path = TAB_TO_PATH[next] ?? '/';
+    const path = next.startsWith('/') ? next : TAB_TO_PATH[next] ?? '/';
     if (window.location.pathname !== path) window.history.pushState(null, '', path);
+    setTab(next.startsWith('/') ? tabFromLocation() : next);
   }, []);
 
   return [tab, navigate];

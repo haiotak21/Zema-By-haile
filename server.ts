@@ -9,6 +9,9 @@ import { setupWebSocket } from './server/live';
 import { ensureBootstrapSuperadmin } from './server/users';
 import { checkProductionConfig } from './server/config';
 import { prisma } from './server/db';
+import fs from 'fs';
+import { metaForPath, injectMeta, isSharePath } from './server/shareMeta';
+import { publicBaseUrl } from './server/http';
 
 const PORT = Number(process.env.PORT || 3000);
 
@@ -30,6 +33,17 @@ async function startServer() {
     // Loaded only in development, so production doesn't need Vite installed.
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({ server: { middlewareMode: true }, appType: 'spa' });
+    // Song/artist pages get link-preview tags (so sharing can be tested locally too).
+    app.get(['/song/:id', '/artist/:id'], async (req, res, next) => {
+      try {
+        const raw = fs.readFileSync(path.join(process.cwd(), 'index.html'), 'utf8');
+        const html = await vite.transformIndexHtml(req.originalUrl, raw);
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.end(injectMeta(html, await metaForPath(req.path, publicBaseUrl(req))));
+      } catch (err) {
+        next(err);
+      }
+    });
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist');
@@ -38,9 +52,13 @@ async function startServer() {
     app.use('/assets', express.static(path.join(distPath, 'assets'), { immutable: true, maxAge: '365d' }));
     app.use('/assets', (_req, res) => res.status(404).end()); // a missing build file is a 404, not the app page
     app.use(express.static(distPath, { index: false, maxAge: '1h' }));
-    app.get('*', (_req, res) => {
+    const indexHtml = fs.readFileSync(path.join(distPath, 'index.html'), 'utf8');
+    app.get('*', async (req, res) => {
       res.setHeader('Cache-Control', 'no-cache');
-      res.sendFile(path.join(distPath, 'index.html'));
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      // Every page gets link-preview tags; song and artist pages get their own title, text and image.
+      const meta = await metaForPath(isSharePath(req.path) ? req.path : '/', publicBaseUrl(req));
+      res.end(injectMeta(indexHtml, { ...meta, url: isSharePath(req.path) ? meta.url : `${publicBaseUrl(req)}${req.path}` }));
     });
   }
 

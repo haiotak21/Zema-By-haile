@@ -42,6 +42,8 @@ export interface Artist {
   socialLinks?: {
     youtube?: string;
     instagram?: string;
+    tiktok?: string;
+    facebook?: string;
     telegram?: string;
   };
   totalPlays: number;

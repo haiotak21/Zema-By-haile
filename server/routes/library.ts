@@ -162,6 +162,16 @@ libraryRouter.post(
   })
 );
 
+// Has the signed-in user liked this song? (Used by the player's heart button.)
+libraryRouter.get(
+  '/api/songs/:id/liked',
+  authenticateJWT,
+  h(async (req, res) => {
+    const like = await prisma.like.findUnique({ where: { userId_songId: { userId: req.user!.id, songId: req.params.id } }, select: { id: true } });
+    res.json({ liked: Boolean(like) });
+  })
+);
+
 libraryRouter.get(
   '/api/user/likes',
   authenticateJWT,

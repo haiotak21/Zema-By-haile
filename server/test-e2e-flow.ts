@@ -18,6 +18,7 @@ import { testOutbox } from './email';
 import { parseFfmpegDuration } from './transcoder';
 import { splitLargestRemainder, monthBounds, periodOf } from './royalties';
 import { normaliseEthiopianPhone } from './payoutMethods';
+import { metaForPath, injectMeta, isSharePath } from './shareMeta';
 
 const PORT = 3008;
 const CHAPA_PORT = 3018;
@@ -800,6 +801,22 @@ async function run() {
     nodeFs.rmSync(pngPath, { force: true });
     const publicArtist = await new Browser().req(`/api/artists/${(await prisma.artist.findFirst({ where: { stageName: 'Teddy Renamed' } }))!.id}`);
     check(publicArtist.data.imageUrl === ph2.data.profile.imageUrl && publicArtist.data.stageName === 'Teddy Renamed', 'Public artist page shows the new name and photo');
+
+    console.log('\n🔗 Share links');
+    const liveSong = await prisma.song.findFirst({ where: { approved: true } });
+    const songMeta = await metaForPath(`/song/${liveSong!.id}`, 'https://zema.example');
+    check(songMeta.title.includes(liveSong!.title) && songMeta.type === 'music.song' && songMeta.url === `https://zema.example/song/${liveSong!.id}` && /^https?:\/\//.test(songMeta.image), 'Song link preview has title, absolute image and URL', songMeta);
+    const hiddenSong = await prisma.song.findFirst({ where: { approved: false } });
+    check(!hiddenSong || (await metaForPath(`/song/${hiddenSong.id}`, 'https://zema.example')).type === 'website', 'Unpublished songs get no preview');
+    const artistMeta = await metaForPath('/artist/artist-1', 'https://zema.example');
+    check(artistMeta.type === 'profile' && artistMeta.title.endsWith('on Zema'), 'Artist link preview');
+    const injected = injectMeta('<html><head><title>x</title></head></html>', { ...songMeta, title: '"><script>alert(1)</script>' });
+    check(!injected.includes('<script>alert') && injected.includes('&quot;&gt;&lt;script&gt;') && injected.includes('og:image'), 'Preview text is escaped (no script injection)');
+    check(isSharePath('/song/abc') && isSharePath('/artist/x-1') && !isSharePath('/song/../etc') && !isSharePath('/admin'), 'Only song/artist paths are share pages');
+    const likedBefore = await listenerOnly.req(`/api/songs/${liveSong!.id}/liked`);
+    await listenerOnly.req(`/api/songs/${liveSong!.id}/like`, { method: 'POST' });
+    const likedAfter = await listenerOnly.req(`/api/songs/${liveSong!.id}/liked`);
+    check(likedBefore.data.liked === false && likedAfter.data.liked === true, 'Player heart reads the real saved like');
 
     console.log('\n🔔 Notifications');
     const ln = await listener.req('/api/notifications');
