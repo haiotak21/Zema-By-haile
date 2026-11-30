@@ -272,7 +272,10 @@ authRouter.post(
           where: { artistId: artist.id },
           data: { approved: false, moderationStatus: 'rejected', rejectionReason: 'The artist deleted their account' },
         });
+        await tx.artist.update({ where: { id: artist.id }, data: { imageUrl: null } });
       }
+      // Photos they uploaded are personal data: delete them.
+      await tx.profileImage.deleteMany({ where: { ownerId: user.id } });
       // Support tickets have no foreign key: remove the name, keep the conversation for the record.
       await tx.supportTicket.updateMany({ where: { userId: user.id }, data: { userName: 'Deleted user' } });
       await tx.user.delete({ where: { id: user.id } });

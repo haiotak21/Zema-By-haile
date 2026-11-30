@@ -6,6 +6,9 @@
 // Sessions are HttpOnly cookies, so each simulated browser has its own small cookie jar.
 import './test-env'; // must be the first import (see test-env.ts)
 import http from 'http';
+import nodeFs from 'node:fs';
+import { execFileSync as nodeExecFileSync } from 'node:child_process';
+import ffmpegStatic from 'ffmpeg-static';
 import { createApp } from './app';
 import { prisma } from './db';
 import { ensureBootstrapSuperadmin, createUser } from './users';
@@ -719,6 +722,46 @@ async function run() {
     check(a3row?.payoutMethod?.phone === '+251911234567' && a3row.payoutMethod.changedRecently === true, 'Superadmin sees where to pay, with a recent-change warning');
     check(stmtWithPay.artists.find((x: any) => x.artistId === 'artist-1')?.payoutMethod === null, 'Artists without details are flagged');
 
+    console.log('\n🎨 Artist profile');
+    const prof = await listener.req('/api/artist/profile');
+    check(prof.status === 200 && prof.data.profile?.stageName === 'Teddy Test' && prof.data.profile.socialLinks.instagram === '@teddy', 'Artist loads their real profile (from the application)', prof.data);
+    check((await listenerOnly.req('/api/artist/profile')).status === 403, 'Listeners have no artist profile');
+    const prof2 = await listener.req('/api/artist/profile', { method: 'PATCH', json: { bio: 'ጥቁር ሰው singer', genre: 'Tizita', socialLinks: { instagram: '@teddy', youtube: 'https://youtube.com/@teddy' } } });
+    check(prof2.status === 200 && prof2.data.profile.bio === 'ጥቁር ሰው singer' && prof2.data.profile.socialLinks.youtube === 'https://youtube.com/@teddy', 'Bio, genre and links saved');
+    check((await listener.req('/api/artist/profile', { method: 'PATCH', json: { socialLinks: { facebook: 'javascript:alert(1)' } } })).status === 400, 'Script links rejected');
+    const otherArtist = await prisma.artist.findFirst({ where: { userId: null } });
+    check((await listener.req('/api/artist/profile', { method: 'PATCH', json: { stageName: otherArtist!.stageName.toUpperCase() } })).status === 409, "Can't take another artist's stage name");
+    const renamed = await listener.req('/api/artist/profile', { method: 'PATCH', json: { stageName: 'Teddy  Renamed' } });
+    const renamedSongs = await prisma.song.findMany({ where: { artist: { stageName: 'Teddy Renamed' } } });
+    check(renamed.status === 200 && renamed.data.profile.stageName === 'Teddy Renamed' && renamedSongs.length > 0 && renamedSongs.every((x) => x.artistName === 'Teddy Renamed'), 'Stage name changed everywhere (songs too)');
+    check(Boolean(await prisma.auditLog.findFirst({ where: { action: 'CHANGE_STAGE_NAME' } })), 'Stage name change audited');
+    const renameAgain = await listener.req('/api/artist/profile', { method: 'PATCH', json: { stageName: 'Teddy Again' } });
+    check(renameAgain.status === 429 && renameAgain.data.code === 'STAGE_NAME_COOLDOWN' && renamed.data.profile.stageNameChangeAvailableAt, 'Stage name can only change once every 30 days');
+    const pngPath = `${process.cwd()}/scratch/test-photo-${RUN}.png`;
+    nodeFs.mkdirSync(`${process.cwd()}/scratch`, { recursive: true });
+    nodeExecFileSync(ffmpegStatic as unknown as string, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=800x600', '-frames:v', '1', pngPath]);
+    const photoForm = new FormData();
+    photoForm.append('photo', new Blob([nodeFs.readFileSync(pngPath)], { type: 'image/png' }), 'me.png');
+    const ph1 = await listener.req('/api/artist/profile/photo', { method: 'POST', body: photoForm });
+    const img1 = ph1.data.profile?.imageUrl as string;
+    const imgRes = await fetch(`${BASE_URL}${img1}`);
+    const imgBytes = Buffer.from(await imgRes.arrayBuffer());
+    check(
+      ph1.status === 200 && img1?.startsWith('/api/media/images/') && imgRes.status === 200 && imgRes.headers.get('content-type') === 'image/jpeg' && /immutable/.test(imgRes.headers.get('cache-control') || '') && imgBytes[0] === 0xff && imgBytes[1] === 0xd8,
+      'Photo uploaded, converted to JPEG and served publicly with caching',
+      ph1.data
+    );
+    const photoForm2 = new FormData();
+    photoForm2.append('photo', new Blob([nodeFs.readFileSync(pngPath)], { type: 'image/png' }), 'me2.png');
+    const ph2 = await listener.req('/api/artist/profile/photo', { method: 'POST', body: photoForm2 });
+    check(ph2.status === 200 && (await fetch(`${BASE_URL}${img1}`)).status === 404, 'Replacing the photo deletes the old one');
+    const badPhoto = new FormData();
+    badPhoto.append('photo', new Blob([Buffer.from('<svg onload=alert(1)>')], { type: 'image/png' }), 'x.png');
+    check((await listener.req('/api/artist/profile/photo', { method: 'POST', body: badPhoto })).status === 400, 'Non-images rejected');
+    nodeFs.rmSync(pngPath, { force: true });
+    const publicArtist = await new Browser().req(`/api/artists/${(await prisma.artist.findFirst({ where: { stageName: 'Teddy Renamed' } }))!.id}`);
+    check(publicArtist.data.imageUrl === ph2.data.profile.imageUrl && publicArtist.data.stageName === 'Teddy Renamed', 'Public artist page shows the new name and photo');
+
     console.log('\n🔔 Notifications');
     const ln = await listener.req('/api/notifications');
     const types = (ln.data.items || []).map((n: any) => n.type);
@@ -752,7 +795,7 @@ async function run() {
 
     const artistAgain = new Browser();
     await artistAgain.signIn(listenerEmail, listenerPassword);
-    const artistRow = await prisma.artist.findFirst({ where: { stageName: 'Teddy Test' } });
+    const artistRow = await prisma.artist.findFirst({ where: { stageName: 'Teddy Renamed' } });
     check((await artistAgain.req('/api/auth/delete-account', { method: 'POST', json: { password: listenerPassword, confirm: 'DELETE' } })).status === 200, 'Artist deleted their account');
     const orphan = await prisma.artist.findUnique({ where: { id: artistRow!.id }, include: { songs: true } });
     check(orphan?.userId === null && orphan.songs.length > 0 && orphan.songs.every((x) => !x.approved), "Artist's songs are taken off Zema; records kept");

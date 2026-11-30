@@ -85,6 +85,8 @@ model Artist {
   verified    Boolean  @default(true)
   genre       String   @default("Ethio-Pop")
   socialLinks Json?
+  /// Last time the artist changed their stage name themselves (limited to once per 30 days).
+  stageNameChangedAt DateTime?
   totalPlays  Int      @default(0)
   regionStats Json?
   createdAt   DateTime @default(now())
@@ -457,4 +459,18 @@ model Notification {
   @@index([userId, createdAt])
   @@index([userId, readAt])
   @@index([userId, type, refId])
+}
+
+/// Small public images (artist photos), already resized to 512×512 JPEG with metadata removed.
+/// Served from /api/media/images/:id with long-lived caching (ids are never reused).
+model ProfileImage {
+  id        String   @id @default(uuid())
+  /// Who uploaded it (user id).
+  ownerId   String
+  mimeType  String   @default("image/jpeg")
+  size      Int
+  data      Bytes
+  createdAt DateTime @default(now())
+
+  @@index([ownerId])
 }

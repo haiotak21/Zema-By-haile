@@ -53,13 +53,6 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
     `[00:12.40] በእርጋታ የወረደው የዜማ ማዕበል\n[00:18.10] የእናት አገር ትዝታ በልብ ይንሸራሸራል\n[00:24.50] የኪራሩ ድምፅ የነፍስ ጸሎት ይሆናል\n[00:30.20] በአዲስ አበባ ምሽት ብርሃን ያበራል`
   );
 
-  // Profile Settings State
-  const [stageName, setStageName] = useState<string>(user?.name || 'Zephyr');
-  const [artistEmail, setArtistEmail] = useState<string>(user?.email || 'zephyr.artist@zema.com');
-  const [artistBio, setArtistBio] = useState<string>(
-    'Electronic music producer based in Addis Ababa, pushing the boundaries of technical production and atmospheric soundscapes.'
-  );
-  const [settingsSaved, setSettingsSaved] = useState<boolean>(false);
 
   useEffect(() => {
     fetchArtistSongs();
@@ -992,16 +985,7 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
           SETTINGS VIEW OVERLAY
          ========================================================================= */}
       {showSettingsOverlay && (
-        <ArtistSettingsView
-          onClose={() => setShowSettingsOverlay(false)}
-          user={user}
-          stageName={stageName}
-          setStageName={setStageName}
-          artistEmail={artistEmail}
-          setArtistEmail={setArtistEmail}
-          artistBio={artistBio}
-          setArtistBio={setArtistBio}
-        />
+        <ArtistSettingsView onClose={() => setShowSettingsOverlay(false)} />
       )}
 
       {/* =========================================================================
