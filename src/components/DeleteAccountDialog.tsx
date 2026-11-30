@@ -31,7 +31,7 @@ export const DeleteAccountDialog: React.FC<{ open: boolean; onClose: () => void 
 
   return (
     <div className="fixed inset-0 z-[200] bg-black/70 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="delete-title">
-      <form onSubmit={submit} className="w-full max-w-md bg-[#1c1b1d] border border-red-500/30 rounded-2xl p-6 space-y-4 text-[#e5e1e4]">
+      <form onSubmit={submit} className="w-full max-w-md bg-[#1c1b1d] border border-red-500/30 rounded-2xl p-5 sm:p-6 space-y-4 text-[#e5e1e4] max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <h2 id="delete-title" className="text-xl font-bold text-red-300">
           Delete your account permanently?
         </h2>

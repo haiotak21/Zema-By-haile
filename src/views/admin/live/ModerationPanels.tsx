@@ -40,6 +40,17 @@ export const ApplicationsPanel: React.FC = () => {
     if (ok) list.reload();
   };
 
+  const confirmEmail = async (a: Application) => {
+    if (
+      !window.confirm(
+        `Mark ${a.userEmail} as confirmed without the email link?\n\nOnly do this if you're sure this person owns the address (for example after checking their ID document). This is recorded in the audit log.`
+      )
+    )
+      return;
+    const ok = await act.run(`email-${a.id}`, () => api.post(`/api/admin/users/${a.userId}/confirm-email`), `${a.userEmail} marked as confirmed.`);
+    if (ok) list.reload();
+  };
+
   return (
     <Panel
       title="Artist Applications"
@@ -75,6 +86,16 @@ export const ApplicationsPanel: React.FC = () => {
                     <h3 className="font-bold text-[#e5e2e1] text-lg">{a.stageName}</h3>
                     <Badge value={a.status} />
                     {!a.userEmailVerified && <Badge value="Email not confirmed" />}
+                    {!a.userEmailVerified && a.status === 'pending' && (
+                      <button
+                        type="button"
+                        onClick={() => confirmEmail(a)}
+                        disabled={act.busy === `email-${a.id}`}
+                        className="text-[11px] font-semibold text-[#00daf6] hover:underline cursor-pointer disabled:opacity-50"
+                      >
+                        {act.busy === `email-${a.id}` ? 'Confirming…' : 'Mark email as confirmed'}
+                      </button>
+                    )}
                   </div>
                   <p className="text-xs text-[#bac9cd]">
                     {a.userName} · {a.userEmail} · {a.submitted}

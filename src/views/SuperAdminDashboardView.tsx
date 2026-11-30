@@ -721,7 +721,7 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
       {/* User Detail Modal */}
       {selectedUserDetail && (
         <div className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-[#201f1f] border border-[#2a2a2a] rounded-3xl p-6 max-w-lg w-full space-y-5 animate-scaleUp">
+          <div className="bg-[#201f1f] border border-[#2a2a2a] rounded-3xl p-5 sm:p-6 max-w-lg w-full space-y-5 animate-scaleUp max-h-[calc(100dvh-2rem)] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#2a2a2a] pb-4">
               <h3 className="text-xl font-bold text-[#e5e2e1]">User Profile Inspection</h3>
               <button

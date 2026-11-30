@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { api } from './lib/api';
 import { useUrlTab } from './lib/useUrlTab';
 import { TermsPage, PrivacyPage, CopyrightPage } from './views/legal/LegalPages';
@@ -101,12 +101,23 @@ function MainApp() {
       .catch(() => {});
   }, [user?.id]);
 
-  // Remind signed-in users to confirm their email (phone-only accounts have none to confirm).
+  // Remind people to confirm their email only when it's blocking them: an artist application can't be
+  // approved without it. Ordinary listeners don't need it to listen, so they aren't nagged.
+  // (Buying Pro also needs it; the checkout window explains that itself.)
   const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
   const [verifyDismissed, setVerifyDismissed] = useState(false);
-  const needsEmailConfirmation = Boolean(
-    !verifyDismissed && user && user.role !== 'guest' && user.emailVerified === false && !user.email.endsWith('@phone.zema.et')
+  const [hasPendingApplication, setHasPendingApplication] = useState(false);
+  const emailUnconfirmed = Boolean(
+    user && user.role !== 'guest' && user.emailVerified === false && !user.email.endsWith('@phone.zema.et')
   );
+  useEffect(() => {
+    if (!emailUnconfirmed) return setHasPendingApplication(false);
+    api
+      .get<{ application: { status: string } | null }>('/api/artist/application')
+      .then((r) => setHasPendingApplication(r.application?.status === 'pending'))
+      .catch(() => setHasPendingApplication(false));
+  }, [user?.id, emailUnconfirmed]);
+  const needsEmailConfirmation = !verifyDismissed && emailUnconfirmed && hasPendingApplication;
   const resendVerification = async () => {
     try {
       await api.post('/api/auth/resend-verification');
@@ -302,7 +313,7 @@ function MainApp() {
       {!appNotice && needsEmailConfirmation && (
         <NoticeBanner
           tone="warning"
-          message={verifyNotice || `Please confirm your email address — we sent a link to ${user?.email}. You need it to become an artist or upgrade to Pro.`}
+          message={verifyNotice || `Confirm your email so we can approve your artist application. We sent a link to ${user?.email}.`}
           onClose={() => setVerifyDismissed(true)}
           action={verifyNotice ? undefined : { label: 'Resend email', onClick: resendVerification }}
         />

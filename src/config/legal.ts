@@ -2,9 +2,9 @@
 // The pages are drafts written for Zema's actual features; have an Ethiopian lawyer review them.
 export const LEGAL = {
   /** The registered company that operates Zema. */
-  companyName: 'Zema Music PLC (replace with your registered company name)',
+  companyName: 'Zema Music',
   /** Registered address. */
-  address: 'Addis Ababa, Ethiopia (replace with your registered address)',
+  address: 'Addis Ababa, Ethiopia',
   /** Inbox that handles privacy requests (access, correction, deletion). */
   privacyEmail: 'privacy@zema.et',
   /** Inbox that receives copyright notices outside the form. */

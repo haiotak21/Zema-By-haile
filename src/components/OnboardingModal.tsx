@@ -60,7 +60,7 @@ export const OnboardingModal: React.FC<{ isOpen: boolean; onClose: () => void }>
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-      <div className="w-full max-w-lg bg-[#0a0a0a] border border-white/10 rounded-3xl p-6 shadow-2xl space-y-6">
+      <div className="w-full max-w-lg bg-[#0a0a0a] border border-white/10 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-5 max-h-[calc(100dvh-2rem)] overflow-y-auto">
         {/* Progress Dots */}
         <div className="flex items-center justify-between pb-3 border-b border-white/5">
           <div className="flex items-center gap-3">

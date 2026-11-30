@@ -48,6 +48,11 @@ export async function sendEmail(msg: OutgoingEmail): Promise<boolean> {
     });
     if (!res.ok) {
       console.error(`❌ [EMAIL]: Resend rejected "${msg.subject}" (${res.status}): ${(await res.text()).slice(0, 300)}`);
+      // Before a domain is verified, Resend only delivers to the account owner. In development, print the
+      // email so links (confirm / reset) can still be used for testing.
+      if (process.env.NODE_ENV !== 'production') {
+        console.log(`\n📧 [EMAIL — not delivered, shown here for testing] To: ${msg.to}\n   Subject: ${msg.subject}\n${msg.text.replace(/^/gm, '   ')}\n`);
+      }
       return false;
     }
     return true;
