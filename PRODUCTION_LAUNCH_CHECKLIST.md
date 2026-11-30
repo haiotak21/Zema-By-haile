@@ -57,15 +57,20 @@ The following items are mandatory technical prerequisites that must be completed
 - Admin panel shows real data for overview, users, artist applications, moderation (songs, lyrics, user reports), support tickets, announcements, staff, audit log, revenue and system health. Screens without a backend are labelled "Preview — sample data".
 - Zema Pro payments via Chapa with server-side verification; tested against a fake Chapa server.
 - URLs for every screen (`/home`, `/library`, `/admin`, …) with working back/forward.
-- 110-check end-to-end test suite: `TEST_DATABASE_URL=… npm test`.
+- Email confirmation and password reset (Resend).
+- Artist Studio dashboard and analytics on real play data; real song durations.
+- Terms of Service, Privacy Policy and Copyright pages; copyright takedown form with admin review, takedown and emails.
+- Users can permanently delete their account (payment records are kept, detached, for accounting).
+- 173-check end-to-end test suite: `TEST_DATABASE_URL=… npm test`.
 
 ### 🔴 Still required before launch
 - **Revoke the Gemini API key** that was committed in `.env.example` history.
 - **Run the Neon migration** (README → "One-time step for the existing Neon database"), after taking a Neon backup/branch.
 - **Real Chapa keys** (`CHAPA_SECRET_KEY`, `CHAPA_WEBHOOK_SECRET`) and a live test payment; set the webhook URL in the Chapa dashboard.
-- **Email verification + password reset** (needs an email provider). Until then, someone could pre-register another person's email.
+- **Verify your domain in Resend** and set `EMAIL_FROM`; until then emails only reach the Resend account owner.
 - **Remove the demo seed** from any production database (real artist names with invented stats).
-- **Artist rights**: terms of service, takedown process, and ID-document upload for artist verification (currently not collected).
+- **Legal review**: fill in `src/config/legal.ts` (company name, address, contact emails) and have an Ethiopian lawyer review the Terms, Privacy and Copyright pages. Set up the `privacy@` / `copyright@` / `support@` inboxes they mention.
+- **Artist ID verification**: ID-document upload (needs R2).
 
 ### 🟡 Not connected yet (shown as previews)
-Artist studio analytics/earnings/promotion/messages, admin ads, CDN sync, notifications, live chat, IP lists, report generator.
+Artist studio earnings/promotion/messages, admin ads, CDN sync, notifications, live chat, IP lists, report generator.

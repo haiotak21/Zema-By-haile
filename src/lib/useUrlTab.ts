@@ -17,6 +17,9 @@ const TAB_TO_PATH: Record<string, string> = {
   'verify-email': '/verify-email',
   'forgot-password': '/forgot-password',
   'reset-password': '/reset-password',
+  terms: '/terms',
+  privacy: '/privacy',
+  copyright: '/copyright',
 };
 const PATH_TO_TAB: Record<string, string> = Object.fromEntries(Object.entries(TAB_TO_PATH).map(([t, p]) => [p, t]));
 

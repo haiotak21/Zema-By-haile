@@ -148,6 +148,7 @@ model Song {
   lyric      Lyric?
   likes      Like[]
   playEvents PlayEvent[]
+  copyrightClaims CopyrightClaim[]
 
   @@index([approved, createdAt])
   @@index([moderationStatus, createdAt])
@@ -318,7 +319,8 @@ model RevenuePayout {
 // -----------------------------------------------------------------------------
 model Payment {
   id          String    @id @default(uuid())
-  userId      String
+  /// Null after the account is deleted: payment records are kept for accounting and tax.
+  userId      String?
   provider    String    @default("chapa")
   /// Our unique transaction reference sent to the provider.
   txRef       String    @unique
@@ -332,7 +334,37 @@ model Payment {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([userId, createdAt])
+}
+
+/// A copyright takedown request from a rights holder (or their agent), submitted through /copyright.
+model CopyrightClaim {
+  id             String    @id @default(uuid())
+  claimantName   String
+  claimantEmail  String
+  claimantPhone  String?
+  organization   String?
+  /// "owner" | "agent"
+  relationship   String
+  /// The Zema song the claim is about, if known. Staff can link it while reviewing.
+  songId         String?
+  contentUrl     String
+  originalWork   String
+  details        String
+  signature      String
+  /// Signed-in account that filed it, if any.
+  userId         String?
+  /// "pending" | "upheld" | "rejected"
+  status         String    @default("pending")
+  resolution     String?
+  resolvedBy     String?
+  resolvedAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  song Song? @relation(fields: [songId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([songId])
 }

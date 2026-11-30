@@ -188,8 +188,8 @@ interface QueueItem {
   time: string;
 }
 
-export const ModerationPanel: React.FC<{ initialTab?: 'songs' | 'lyrics' | 'reports' }> = ({ initialTab = 'songs' }) => {
-  const [tab, setTab] = useState<'songs' | 'lyrics' | 'reports'>(initialTab);
+export const ModerationPanel: React.FC<{ initialTab?: 'songs' | 'lyrics' | 'reports' | 'copyright' }> = ({ initialTab = 'songs' }) => {
+  const [tab, setTab] = useState<'songs' | 'lyrics' | 'reports' | 'copyright'>(initialTab);
   const pending = useApi(() => api.get<{ pendingSongs: Song[]; pendingLyrics: PendingLyrics[] }>('/api/admin/pending-approvals'));
   const [queueStatus, setQueueStatus] = useState('open');
   const queue = useApi(() => api.get<QueueItem[]>(`/api/admin/moderation-queue?status=${queueStatus}`), [queueStatus]);
@@ -264,7 +264,9 @@ export const ModerationPanel: React.FC<{ initialTab?: 'songs' | 'lyrics' | 'repo
         <TabBtn id="songs" label="Songs" n={counts.songs} />
         <TabBtn id="lyrics" label="Lyrics" n={counts.lyrics} />
         <TabBtn id="reports" label="User reports" n={counts.reports} />
+        <TabBtn id="copyright" label="Copyright claims" />
       </div>
+      {tab === 'copyright' && <CopyrightClaimsPanel onTakedown={() => pending.reload()} />}
       {act.error && <Alert>{act.error}</Alert>}
       {act.notice && <Alert tone="success">{act.notice}</Alert>}
       {(pending.error || queue.error) && <Alert>{pending.error || queue.error}</Alert>}
@@ -428,6 +430,144 @@ export const ReportForm: React.FC<{ type: 'song' | 'lyrics' | 'profile'; targetI
         >
           Send report
         </Button>
+      )}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------- Copyright claims
+
+interface CopyrightClaim {
+  id: string;
+  reference: string;
+  claimantName: string;
+  claimantEmail: string;
+  claimantPhone: string | null;
+  organization: string | null;
+  relationship: 'owner' | 'agent';
+  songId: string | null;
+  song: { id: string; title: string; artistName: string; moderationStatus: string } | null;
+  contentUrl: string;
+  originalWork: string;
+  details: string;
+  signature: string;
+  status: 'pending' | 'upheld' | 'rejected';
+  resolution: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+}
+
+const CopyrightClaimsPanel: React.FC<{ onTakedown: () => void }> = ({ onTakedown }) => {
+  const [status, setStatus] = useState('pending');
+  const claims = useApi(() => api.get<CopyrightClaim[]>(`/api/admin/copyright-claims?status=${status}`), [status]);
+  const act = useAction();
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [songIds, setSongIds] = useState<Record<string, string>>({});
+
+  const decide = async (c: CopyrightClaim, decision: 'upheld' | 'rejected') => {
+    const songId = songIds[c.id]?.trim() || undefined;
+    if (decision === 'upheld') {
+      const title = c.song?.title || songId || 'this song';
+      if (!window.confirm(`Uphold claim ${c.reference} and take down "${title}"? The claimant and the artist will be emailed.`)) return;
+    }
+    const ok = await act.run(
+      c.id,
+      () => api.post(`/api/admin/copyright-claims/${c.id}/decision`, { decision, note: notes[c.id] || '', songId }),
+      decision === 'upheld' ? `${c.reference}: song taken down, claimant and artist emailed.` : `${c.reference}: rejected, claimant emailed.`
+    );
+    if (ok) {
+      claims.reload();
+      if (decision === 'upheld') onTakedown();
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-3">
+        <Select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Claim status">
+          <option value="pending">Waiting for review</option>
+          <option value="upheld">Upheld (taken down)</option>
+          <option value="rejected">Rejected</option>
+          <option value="all">All</option>
+        </Select>
+        <Button onClick={() => claims.reload()}>Refresh</Button>
+      </div>
+      {act.error && <Alert>{act.error}</Alert>}
+      {act.notice && <Alert tone="success">{act.notice}</Alert>}
+      {claims.error && <Alert>{claims.error}</Alert>}
+      {claims.loading && !claims.data ? (
+        <Loading />
+      ) : !claims.data?.length ? (
+        <Empty>No copyright claims here.</Empty>
+      ) : (
+        claims.data.map((c) => (
+          <Card key={c.id}>
+            <div className="flex flex-wrap items-center gap-2 mb-3">
+              <span className="font-mono text-xs text-[#00daf6]">{c.reference}</span>
+              <Badge value={c.status === 'upheld' ? 'approved' : c.status} />
+              <span className="text-xs text-[#859397]">filed {date(c.createdAt)}</span>
+            </div>
+            <div className="grid md:grid-cols-2 gap-4 text-sm">
+              <div className="space-y-1">
+                <p className="text-[11px] uppercase tracking-wider text-[#859397] font-semibold">Claimant</p>
+                <p className="text-[#e5e2e1] font-semibold">
+                  {c.claimantName} <span className="text-[#bac9cd] font-normal">({c.relationship === 'owner' ? 'owner' : 'agent for owner'})</span>
+                </p>
+                <p className="text-[#bac9cd]">
+                  <a className="text-[#00daf6] hover:underline" href={`mailto:${c.claimantEmail}`}>{c.claimantEmail}</a>
+                  {c.claimantPhone && ` · ${c.claimantPhone}`}
+                  {c.organization && ` · ${c.organization}`}
+                </p>
+                <p className="text-xs text-[#859397]">Signed: “{c.signature}” · both statements confirmed</p>
+              </div>
+              <div className="space-y-1">
+                <p className="text-[11px] uppercase tracking-wider text-[#859397] font-semibold">Content on Zema</p>
+                {c.song ? (
+                  <p className="text-[#e5e2e1]">
+                    <strong>{c.song.title}</strong> by {c.song.artistName} <Badge value={c.song.moderationStatus} />
+                  </p>
+                ) : (
+                  <p className="text-amber-300 text-xs">Not linked to a song yet — paste the song id below to uphold.</p>
+                )}
+                <p className="text-[#bac9cd] break-words">{c.contentUrl}</p>
+              </div>
+              <div className="md:col-span-2 space-y-1">
+                <p className="text-[11px] uppercase tracking-wider text-[#859397] font-semibold">Original work</p>
+                <p className="text-[#e5e2e1] whitespace-pre-wrap break-words">{c.originalWork}</p>
+                <p className="text-[11px] uppercase tracking-wider text-[#859397] font-semibold pt-2">Why it infringes</p>
+                <p className="text-[#e5e2e1] whitespace-pre-wrap break-words">{c.details}</p>
+              </div>
+            </div>
+            {c.status === 'pending' ? (
+              <div className="mt-4 pt-4 border-t border-[#3b494c]/40 flex flex-col md:flex-row gap-2 md:items-center">
+                {!c.song && (
+                  <Input
+                    placeholder="Song id to link"
+                    value={songIds[c.id] || ''}
+                    onChange={(e) => setSongIds({ ...songIds, [c.id]: e.target.value })}
+                    className="md:w-48"
+                  />
+                )}
+                <Input
+                  placeholder="Note to claimant (required to reject)"
+                  value={notes[c.id] || ''}
+                  onChange={(e) => setNotes({ ...notes, [c.id]: e.target.value })}
+                  className="flex-1"
+                />
+                <Button variant="danger" loading={act.busy === c.id} onClick={() => decide(c, 'upheld')}>
+                  Uphold &amp; take down
+                </Button>
+                <Button disabled={act.busy === c.id} onClick={() => decide(c, 'rejected')}>
+                  Reject claim
+                </Button>
+              </div>
+            ) : (
+              <p className="mt-4 pt-4 border-t border-[#3b494c]/40 text-xs text-[#bac9cd]">
+                Decided {date(c.resolvedAt)}{c.resolution ? ` — “${c.resolution}”` : ''}
+              </p>
+            )}
+          </Card>
+        ))
       )}
     </div>
   );

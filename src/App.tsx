@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { api } from './lib/api';
 import { useUrlTab } from './lib/useUrlTab';
+import { TermsPage, PrivacyPage, CopyrightPage } from './views/legal/LegalPages';
 import { VerifyEmailPage, ForgotPasswordPage, ResetPasswordPage } from './views/auth/AccountPages';
 import type { User } from './types';
 import { LanguageProvider } from './context/LanguageContext';
@@ -177,6 +178,10 @@ function MainApp() {
   if (currentTab === 'verify-email') {
     return <VerifyEmailPage onDone={() => setCurrentTab(user ? 'home' : 'landing')} />;
   }
+  // Legal pages are public.
+  if (currentTab === 'terms') return <TermsPage onNavigate={setCurrentTab} />;
+  if (currentTab === 'privacy') return <PrivacyPage onNavigate={setCurrentTab} />;
+  if (currentTab === 'copyright') return <CopyrightPage onNavigate={setCurrentTab} />;
   if (currentTab === 'forgot-password') {
     return <ForgotPasswordPage onBack={() => setCurrentTab('landing')} />;
   }

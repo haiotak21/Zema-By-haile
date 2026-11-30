@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { DeleteAccountDialog } from '../components/DeleteAccountDialog';
 import {
   User,
   Sliders,
@@ -40,6 +41,7 @@ import { Language } from '../types';
 
 export const SettingsView: React.FC = () => {
   const { user, role, setRole, canPreviewRole, updateSettings, logout } = useAuth();
+  const [showDelete, setShowDelete] = useState(false);
   const { dataSaver, setDataSaver, offlineTracks, removeDownload } = usePlayer();
   const { language, setLanguage } = useLanguage();
 
@@ -477,15 +479,11 @@ export const SettingsView: React.FC = () => {
                     <div>
                       <h4 className="font-bold text-lg text-red-400">Danger Zone</h4>
                       <p className="text-xs text-red-300/80 mt-1">
-                        Permanently delete your account and all associated music data.
+                        Permanently delete your account, playlists, likes and follows.
                       </p>
                     </div>
                     <button
-                      onClick={() => {
-                        if (confirm('Are you sure you want to permanently delete your account?')) {
-                          logout();
-                        }
-                      }}
+                      onClick={() => setShowDelete(true)}
                       className="px-6 py-2.5 border border-red-500 text-red-400 hover:bg-red-500 hover:text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all cursor-pointer whitespace-nowrap"
                     >
                       Delete Account
@@ -1347,6 +1345,12 @@ export const SettingsView: React.FC = () => {
           )}
         </div>
       </div>
+      <p className="mt-12 text-xs text-[#859397] flex gap-4">
+        <a href="/terms" className="hover:text-[#00ddfa]">Terms of Service</a>
+        <a href="/privacy" className="hover:text-[#00ddfa]">Privacy Policy</a>
+        <a href="/copyright" className="hover:text-[#00ddfa]">Copyright</a>
+      </p>
+      <DeleteAccountDialog open={showDelete} onClose={() => setShowDelete(false)} />
     </div>
   );
 };

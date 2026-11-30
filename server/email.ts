@@ -103,3 +103,49 @@ export function passwordResetEmail(to: string, name: string, link: string): Outg
     }),
   };
 }
+
+// ---- Copyright claims ----
+
+export function copyrightReceivedEmail(to: string, name: string, ref: string, link: string): OutgoingEmail {
+  return {
+    to,
+    subject: `We received your copyright claim (ref ${ref})`,
+    ...layout({
+      name,
+      intro: `Thank you. Your copyright claim was received and its reference is ${ref}. Our team reviews claims within 5 working days and will email you the outcome. Please keep this reference.`,
+      buttonLabel: 'Read our copyright policy',
+      link,
+      outro: "If you didn't submit this claim, reply to this email and let us know.",
+    }),
+  };
+}
+
+export function copyrightDecisionEmail(to: string, name: string, ref: string, upheld: boolean, note: string, link: string): OutgoingEmail {
+  return {
+    to,
+    subject: `Decision on your copyright claim (ref ${ref})`,
+    ...layout({
+      name,
+      intro: upheld
+        ? `We reviewed your claim ${ref} and removed the content from Zema.${note ? ` Note from our team: ${note}` : ''}`
+        : `We reviewed your claim ${ref} and did not remove the content.${note ? ` Reason: ${note}` : ''} You can send a new claim with more evidence at any time.`,
+      buttonLabel: 'Read our copyright policy',
+      link,
+      outro: 'This is an automatic message about a claim you submitted to Zema.',
+    }),
+  };
+}
+
+export function songTakenDownEmail(to: string, name: string, songTitle: string, ref: string, note: string, link: string): OutgoingEmail {
+  return {
+    to,
+    subject: `"${songTitle}" was removed after a copyright claim`,
+    ...layout({
+      name,
+      intro: `Your song "${songTitle}" was removed from Zema after a copyright claim (ref ${ref}) was upheld.${note ? ` Note from our team: ${note}` : ''} If you believe this is a mistake and you own the rights, contact support from Artist Studio and quote the reference.`,
+      buttonLabel: 'Open Artist Studio',
+      link,
+      outro: 'Repeated copyright violations can lead to your artist account being suspended.',
+    }),
+  };
+}

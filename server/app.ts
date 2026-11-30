@@ -10,6 +10,7 @@ import { libraryRouter } from './routes/library';
 import { adminRouter } from './routes/admin';
 import { aiRouter } from './routes/ai';
 import { paymentsRouter } from './routes/payments';
+import { legalRouter } from './routes/legal';
 import { isR2Configured } from './r2';
 
 const WEBHOOK_PATHS = new Set(['/api/payments/chapa/webhook']);
@@ -54,6 +55,7 @@ export function createApp() {
   app.use(libraryRouter);
   app.use(adminRouter);
   app.use(aiRouter);
+  app.use(legalRouter);
 
   // Unknown API routes get JSON 404s (not the SPA's index.html).
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));

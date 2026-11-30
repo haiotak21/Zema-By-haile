@@ -20,6 +20,7 @@ import {
 } from '../users';
 import { verifyFirebaseIdToken } from '../firebaseAuth';
 import { audit } from '../audit';
+import { prisma } from '../db';
 
 export const authRouter = Router();
 
@@ -230,6 +231,54 @@ authRouter.post(
     });
     issueSession(res, updated!); // keep this device signed in
     await audit(user.id, 'CHANGE_PASSWORD', user.id);
+    res.json({ success: true });
+  })
+);
+
+const deleteLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  key: (req) => `delete|${req.user?.id || req.ip}`,
+  message: 'Too many attempts. Please wait 15 minutes and try again.',
+});
+
+/**
+ * Permanently deletes the signed-in account (privacy policy: right to deletion).
+ * Removed: profile, playlists, likes, follows, applications, sign-in links.
+ * Kept without the link to the person: plays (for artists' stats), payments (accounting/tax).
+ * An artist's songs are taken off Zema; the songs themselves stay for royalty records.
+ */
+authRouter.post(
+  '/api/auth/delete-account',
+  authenticateJWT,
+  loadUser,
+  deleteLimiter,
+  h(async (req, res) => {
+    const user = req.dbUser!;
+    if (user.role === 'admin' || user.role === 'superadmin') {
+      return res.status(400).json({ error: 'Staff accounts cannot be deleted here. Ask a superadmin to change your role to listener first.' });
+    }
+    if (req.body?.confirm !== 'DELETE') {
+      return res.status(400).json({ error: 'Type DELETE to confirm.' });
+    }
+    if (user.passwordHash && !(await verifyPassword(String(req.body?.password || ''), user.passwordHash))) {
+      return res.status(401).json({ error: 'Password is incorrect' });
+    }
+
+    const artist = await prisma.artist.findUnique({ where: { userId: user.id }, select: { id: true } });
+    await prisma.$transaction(async (tx) => {
+      if (artist) {
+        await tx.song.updateMany({
+          where: { artistId: artist.id },
+          data: { approved: false, moderationStatus: 'rejected', rejectionReason: 'The artist deleted their account' },
+        });
+      }
+      // Support tickets have no foreign key: remove the name, keep the conversation for the record.
+      await tx.supportTicket.updateMany({ where: { userId: user.id }, data: { userName: 'Deleted user' } });
+      await tx.user.delete({ where: { id: user.id } });
+    });
+    await audit(user.id, 'DELETE_ACCOUNT', user.id, { role: user.role, hadArtistProfile: Boolean(artist) });
+    clearAuthCookies(res);
     res.json({ success: true });
   })
 );

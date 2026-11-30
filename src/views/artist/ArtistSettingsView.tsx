@@ -3,6 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { Song, LRCLine } from '../../types';
 import { parseLRC } from '../../utils/lrcParser';
 import { ArtistUploadView } from '../ArtistUploadView';
+import { DeleteAccountDialog } from '../../components/DeleteAccountDialog';
 
 interface ArtistSettingsViewProps {
   onClose: () => void;
@@ -26,6 +27,7 @@ export const ArtistSettingsView: React.FC<ArtistSettingsViewProps> = ({
   setArtistBio
 }) => {
   const [activeTab, setActiveTab] = React.useState<string>('profile');
+  const [showDelete, setShowDelete] = React.useState(false);
   const [savedNotification, setSavedNotification] = React.useState<boolean>(false);
   const [genres, setGenres] = React.useState<string[]>(['Ethio-Jazz', 'Synth-Pop']);
   const [newGenreInput, setNewGenreInput] = React.useState<string>('');
@@ -633,40 +635,15 @@ export const ArtistSettingsView: React.FC<ArtistSettingsViewProps> = ({
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
                 <div>
-                  <h3 className="font-semibold text-base text-[#e5e1e4]">Deactivate Artist Account</h3>
-                  <p className="text-sm text-[#bac9cd] mt-1">
-                    Temporarily hide your profile and music from the public store. You can reactivate at any time.
-                  </p>
-                </div>
-                <div className="md:text-right">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (window.confirm('Are you sure you want to deactivate your artist account?')) {
-                        alert('Account deactivated.');
-                      }
-                    }}
-                    className="px-6 py-2.5 border border-[#ffb4ab]/50 text-[#ffb4ab] hover:bg-[#ffb4ab]/10 transition-colors rounded-lg font-bold cursor-pointer"
-                  >
-                    Deactivate Account
-                  </button>
-                </div>
-              </div>
-              <div className="pt-6 border-t border-[#ffb4ab]/10 grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
-                <div>
                   <h3 className="font-semibold text-base text-[#ffb4ab]">Delete Account Permanently</h3>
                   <p className="text-sm text-[#bac9cd] mt-1">
-                    This action is irreversible. All your music, analytics data, and credits will be purged from our servers.
+                    This can't be undone. Your songs are taken off Zema and your account and personal data are deleted.
                   </p>
                 </div>
                 <div className="md:text-right">
                   <button
                     type="button"
-                    onClick={() => {
-                      if (window.confirm('WARNING: Are you sure you want to PERMANENTLY delete your account? This action cannot be undone.')) {
-                        alert('Account deletion request initiated.');
-                      }
-                    }}
+                    onClick={() => setShowDelete(true)}
                     className="px-6 py-2.5 bg-[#ffb4ab] text-[#690005] hover:bg-[#ffb4ab]/90 transition-colors rounded-lg font-bold cursor-pointer"
                   >
                     Delete Account
@@ -676,6 +653,7 @@ export const ArtistSettingsView: React.FC<ArtistSettingsViewProps> = ({
             </section>
           </div>
         </div>
+      <DeleteAccountDialog open={showDelete} onClose={() => setShowDelete(false)} />
       </main>
 
       {/* Floating Action Button for Save (Mobile View Only) */}

@@ -521,9 +521,67 @@ async function run() {
     await prisma.authToken.updateMany({ where: { user: { email: expEmail } }, data: { expiresAt: new Date(Date.now() - 1000) } });
     check((await confirmEmail(expEmail)) === 400, 'Expired confirmation link rejected');
 
+    console.log('\n©️  Copyright claims');
+    const claimBase = {
+      claimantName: 'Mahmoud Ahmed',
+      claimantEmail: `rights_${RUN}@label.test`,
+      relationship: 'owner',
+      contentUrl: 'Upload on Zema',
+      originalWork: 'Original 1975 recording, released on Kaifa Records',
+      details: 'The full master recording was uploaded without permission.',
+      signature: 'mahmoud  ahmed',
+      goodFaith: true,
+      accurate: true,
+    };
+    check((await anon.req('/api/copyright-claims', { method: 'POST', json: { claimantName: 'x' } })).status === 400, 'Incomplete claim rejected');
+    check((await anon.req('/api/copyright-claims', { method: 'POST', json: { ...claimBase, signature: 'Someone Else' } })).status === 400, 'Signature must match the claimant name');
+    check((await anon.req('/api/copyright-claims', { method: 'POST', json: { ...claimBase, accurate: false } })).status === 400, 'Both sworn statements required');
+    const claim1 = await anon.req('/api/copyright-claims', { method: 'POST', json: { ...claimBase, songId } });
+    check(claim1.status === 201 && /^CR-[0-9A-F]{8}$/.test(claim1.data.reference || ''), 'Claim filed with a reference', claim1.data);
+    check(testOutbox.some((m) => m.to === claimBase.claimantEmail && m.subject.includes(claim1.data.reference)), 'Claimant gets a receipt email');
+    const claim2 = await anon.req('/api/copyright-claims', { method: 'POST', json: { ...claimBase, contentUrl: 'A song called "Ere Mela Mela" by someone' } });
+    check(claim2.status === 201, 'Claim without a linked song accepted');
+    check((await anon.req('/api/copyright-claims', { method: 'POST', json: claimBase })).status === 429, 'Claim form is rate-limited');
+    const ccAnon = await new Browser().req('/api/admin/copyright-claims');
+    const ccArtist = await listener.req('/api/admin/copyright-claims');
+    check(ccAnon.status === 401 && ccArtist.status === 403, 'Only staff can read claims', [ccAnon.status, ccArtist.status, ccArtist.data]);
+    const queueC = await adminBrowser.req('/api/admin/copyright-claims');
+    const c1 = queueC.data.find((c: any) => c.reference === claim1.data.reference);
+    const c2 = queueC.data.find((c: any) => c.reference === claim2.data.reference);
+    check(c1?.song?.id === songId && c2 && c2.songId === null, 'Staff see claims; the linked song is resolved', queueC.data?.length);
+    check((await adminBrowser.req(`/api/admin/copyright-claims/${c2.id}/decision`, { method: 'POST', json: { decision: 'rejected' } })).status === 400, 'Rejecting needs a reason');
+    check((await adminBrowser.req(`/api/admin/copyright-claims/${c2.id}/decision`, { method: 'POST', json: { decision: 'upheld' } })).status === 400, "Can't uphold before the song is linked");
+    const upheld = await adminBrowser.req(`/api/admin/copyright-claims/${c1.id}/decision`, { method: 'POST', json: { decision: 'upheld', note: 'Confirmed with the label' } });
+    const takenDown = await prisma.song.findUnique({ where: { id: songId } });
+    check(upheld.status === 200 && takenDown?.approved === false && takenDown?.moderationStatus === 'rejected', 'Upheld claim takes the song down', upheld.data);
+    check((await anon.req(`/api/songs/${songId}/stream`)).status === 403, 'Taken-down song no longer streams');
+    check(testOutbox.some((m) => m.to === claimBase.claimantEmail && m.subject.startsWith('Decision')) && testOutbox.some((m) => m.to === listenerEmail && m.subject.includes('was removed')), 'Claimant and artist are emailed');
+    check(Boolean(await prisma.auditLog.findFirst({ where: { action: 'COPYRIGHT_TAKEDOWN', targetId: songId } })), 'Takedown is in the audit log');
+    check((await adminBrowser.req(`/api/admin/copyright-claims/${c1.id}/decision`, { method: 'POST', json: { decision: 'rejected', note: 'x' } })).status === 409, 'A claim can only be decided once');
+    check((await adminBrowser.req(`/api/admin/copyright-claims/${c2.id}/decision`, { method: 'POST', json: { decision: 'rejected', note: 'No such song on Zema' } })).status === 200, 'Claim rejected with a reason');
+
+    console.log('\n🗑️  Account deletion');
+    const buyerId = (await buyer.req('/api/auth/me')).data.user.id;
+    check((await buyer.req('/api/auth/delete-account', { method: 'POST', json: { password: 'buyer-pass-123' } })).status === 400, 'Deletion needs typed confirmation');
+    check((await buyer.req('/api/auth/delete-account', { method: 'POST', json: { password: 'wrong-pass', confirm: 'DELETE' } })).status === 401, 'Deletion needs the right password');
+    check((await superadmin.req('/api/auth/delete-account', { method: 'POST', json: { password: process.env.BOOTSTRAP_SUPERADMIN_PASSWORD, confirm: 'DELETE' } })).status === 400, 'Staff cannot self-delete');
+    const del = await buyer.req('/api/auth/delete-account', { method: 'POST', json: { password: 'buyer-pass-123', confirm: 'DELETE' } });
+    check(del.status === 200 && (await buyer.req('/api/auth/me')).status === 401, 'Account deleted and signed out');
+    check((await prisma.user.count({ where: { id: buyerId } })) === 0, 'User row removed');
+    const keptPayments = await prisma.payment.findMany({ where: { userId: null, status: 'success' } });
+    check(keptPayments.length >= 1, 'Payment records kept without the user (accounting)', keptPayments.length);
+    check((await new Browser().signIn(`buyer_${RUN}@zema.test`, 'buyer-pass-123')).status === 401, 'Deleted account cannot sign in');
+
     console.log('\n🚪 Logout');
     await listener.req('/api/auth/logout', { method: 'POST' });
     check((await listener.req('/api/auth/me')).status === 401, 'Session cleared after logout');
+
+    const artistAgain = new Browser();
+    await artistAgain.signIn(listenerEmail, listenerPassword);
+    const artistRow = await prisma.artist.findFirst({ where: { stageName: 'Teddy Test' } });
+    check((await artistAgain.req('/api/auth/delete-account', { method: 'POST', json: { password: listenerPassword, confirm: 'DELETE' } })).status === 200, 'Artist deleted their account');
+    const orphan = await prisma.artist.findUnique({ where: { id: artistRow!.id }, include: { songs: true } });
+    check(orphan?.userId === null && orphan.songs.length > 0 && orphan.songs.every((x) => !x.approved), "Artist's songs are taken off Zema; records kept");
 
     console.log(failures === 0 ? `\n🎉 [SUCCESS] All ${passes} E2E checks passed.\n` : `\n❌ [FAILED] ${failures} of ${passes + failures} check(s) failed.\n`);
     if (failures) process.exitCode = 1;

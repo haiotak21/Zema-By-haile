@@ -633,7 +633,7 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
           <footer className="w-full mt-12 py-6 border-t border-[#3b494c]/30 flex justify-between items-center opacity-60 text-xs font-mono">
             <p>© 2024 Zema Artist Portal. All Rights Reserved.</p>
             <div className="flex gap-4">
-              <a className="hover:text-[#00ddfa]" href="#">Help Center</a>
+              <a className="hover:text-[#00ddfa]" href="/copyright" target="_blank" rel="noopener">Copyright</a>
               <a className="hover:text-[#00ddfa]" href="#">Terms</a>
             </div>
           </footer>
@@ -839,12 +839,12 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
           </div>
           <div className="flex flex-col gap-2">
             <h4 className="font-mono text-xs text-[#aef0ff] uppercase tracking-widest mb-1">Support</h4>
-            <a className="font-mono text-xs text-[#bac9cd] hover:text-[#00ddfa] transition-colors" href="#">Help Center</a>
-            <a className="font-mono text-xs text-[#bac9cd] hover:text-[#00ddfa] transition-colors" href="#">Privacy Policy</a>
+            <a className="font-mono text-xs text-[#bac9cd] hover:text-[#00ddfa] transition-colors" href="/copyright" target="_blank" rel="noopener">Copyright</a>
+            <a className="font-mono text-xs text-[#bac9cd] hover:text-[#00ddfa] transition-colors" href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>
           </div>
           <div className="flex flex-col gap-2">
             <h4 className="font-mono text-xs text-[#aef0ff] uppercase tracking-widest mb-1">Legal</h4>
-            <a className="font-mono text-xs text-[#bac9cd] hover:text-[#00ddfa] transition-colors" href="#">Terms of Service</a>
+            <a className="font-mono text-xs text-[#bac9cd] hover:text-[#00ddfa] transition-colors" href="/terms" target="_blank" rel="noopener">Terms of Service</a>
           </div>
         </div>
       </footer>

@@ -1752,22 +1752,22 @@ export const LandingView: React.FC<LandingViewProps> = ({
           <div className="flex flex-col gap-2">
             <h4 className="font-bold text-white text-sm mb-2">Legal</h4>
             <button
-              onClick={() => navToApp('settings')}
+              onClick={() => navToApp('privacy')}
               className="text-left text-[#bac9cd] hover:text-[#00daf6] text-xs transition-colors cursor-pointer"
             >
               Privacy Policy
             </button>
             <button
-              onClick={() => navToApp('settings')}
+              onClick={() => navToApp('terms')}
               className="text-left text-[#bac9cd] hover:text-[#00daf6] text-xs transition-colors cursor-pointer"
             >
               Terms of Service
             </button>
             <button
-              onClick={() => navToApp('settings')}
+              onClick={() => navToApp('copyright')}
               className="text-left text-[#bac9cd] hover:text-[#00daf6] text-xs transition-colors cursor-pointer"
             >
-              Help Center
+              Copyright
             </button>
           </div>
         </div>
@@ -1953,11 +1953,11 @@ export const LandingView: React.FC<LandingViewProps> = ({
               {showAuthModal === 'signup' && (
                 <p className="font-label-sm text-label-sm text-[#bac9cd] text-center mt-6 leading-relaxed">
                   By signing up, you agree to our{' '}
-                  <a href="#" onClick={(e) => e.preventDefault()} className="text-[#00DDFA] hover:underline transition-all">
+                  <a href="/terms" target="_blank" rel="noopener" className="text-[#00DDFA] hover:underline transition-all">
                     Terms
                   </a>{' '}
                   and{' '}
-                  <a href="#" onClick={(e) => e.preventDefault()} className="text-[#00DDFA] hover:underline transition-all">
+                  <a href="/privacy" target="_blank" rel="noopener" className="text-[#00DDFA] hover:underline transition-all">
                     Privacy Policy
                   </a>
                   .
