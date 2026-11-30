@@ -1,3 +1,4 @@
+import { ProCheckoutModal } from '../components/ProCheckout';
 import React, { useState, useRef } from 'react';
 import {
   PlayCircle,
@@ -63,7 +64,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
   onStartArtistOnboarding,
 }) => {
   const { playSong, currentSong, isPlaying, togglePlayPause } = usePlayer();
-  const { user, login, register, loginWithGoogle } = useAuth();
+  const { user, login, register, loginWithGoogle, continueAsGuest } = useAuth();
   const carouselRef = useRef<HTMLDivElement>(null);
 
   // Auth Modal State for Sign In / Sign Up
@@ -108,10 +109,13 @@ export const LandingView: React.FC<LandingViewProps> = ({
           setAuthError('Please enter your email or phone number');
           return;
         }
-        await login(authEmail.trim(), authPassword);
-        const cleanEmail = authEmail.trim().toLowerCase();
-        const isAdminUser = cleanEmail === 'haileatzema@gmail.com' || cleanEmail === 'haileadmin@gmail.com';
-        if (isAdminUser) {
+        if (!authPassword) {
+          setAuthError('Please enter your password');
+          return;
+        }
+        const signedIn = await login(authEmail.trim(), authPassword);
+        // Route staff by the role the server returned — never by email address.
+        if (signedIn.role === 'admin' || signedIn.role === 'superadmin') {
           setShowAuthModal(null);
           if (onNavigate) {
             onNavigate('admin-panel');
@@ -123,29 +127,27 @@ export const LandingView: React.FC<LandingViewProps> = ({
           setAuthError('Please enter your name and email or phone');
           return;
         }
-        await register(authName.trim(), authEmail.trim(), authPhone.trim());
+        if (authPassword.length < 8) {
+          setAuthError('Password must be at least 8 characters');
+          return;
+        }
+        await register(authName.trim(), authEmail.trim(), authPhone.trim(), authPassword);
       }
       setShowAuthModal(null);
       handleEnterApp();
     } catch (err: any) {
+      // Stay on the form and show the reason (wrong password, email taken, ...).
       setAuthError(err?.message || 'Authentication error');
-      handleEnterApp();
     } finally {
       setIsSubmittingAuth(false);
     }
   };
 
-  const handleGuestSignIn = async () => {
-    try {
-      setIsSubmittingAuth(true);
-      await login('guest@zema.et');
-      setShowAuthModal(null);
-      handleEnterApp();
-    } catch {
-      handleEnterApp();
-    } finally {
-      setIsSubmittingAuth(false);
-    }
+  // Guests browse and listen without an account; anything that saves data asks them to sign up.
+  const handleGuestSignIn = () => {
+    continueAsGuest();
+    setShowAuthModal(null);
+    handleEnterApp();
   };
 
   // Landing tab state: 'discover' | 'trending' | 'library' | 'premium'
@@ -1750,22 +1752,22 @@ export const LandingView: React.FC<LandingViewProps> = ({
           <div className="flex flex-col gap-2">
             <h4 className="font-bold text-white text-sm mb-2">Legal</h4>
             <button
-              onClick={() => navToApp('settings')}
+              onClick={() => navToApp('privacy')}
               className="text-left text-[#bac9cd] hover:text-[#00daf6] text-xs transition-colors cursor-pointer"
             >
               Privacy Policy
             </button>
             <button
-              onClick={() => navToApp('settings')}
+              onClick={() => navToApp('terms')}
               className="text-left text-[#bac9cd] hover:text-[#00daf6] text-xs transition-colors cursor-pointer"
             >
               Terms of Service
             </button>
             <button
-              onClick={() => navToApp('settings')}
+              onClick={() => navToApp('copyright')}
               className="text-left text-[#bac9cd] hover:text-[#00daf6] text-xs transition-colors cursor-pointer"
             >
-              Help Center
+              Copyright
             </button>
           </div>
         </div>
@@ -1805,62 +1807,12 @@ export const LandingView: React.FC<LandingViewProps> = ({
         </div>
       )}
 
-      {/* Modal: Payment Upgrade */}
-      {showPaymentModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className="w-full max-w-md bg-[#1c1b1d] border border-[#00ddfa]/30 rounded-3xl p-6 space-y-6 shadow-2xl">
-            <div className="flex justify-between items-center">
-              <div className="flex items-center gap-2">
-                <Crown className="w-5 h-5 text-[#00ddfa]" />
-                <h3 className="text-base font-extrabold text-white">Upgrade to Zema Pro Master</h3>
-              </div>
-              <button
-                onClick={() => setShowPaymentModal(false)}
-                className="text-[#bac9cd] hover:text-white text-xs font-bold"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="space-y-3 bg-[#131315] p-4 rounded-2xl border border-white/10 text-xs">
-              <div className="flex justify-between text-white font-bold">
-                <span>Zema Pro Master ({billingCycle})</span>
-                <span className="text-[#00ddfa]">{billingCycle === 'yearly' ? '$45.00 / yr' : '$4.99 / mo'}</span>
-              </div>
-              <p className="text-[#bac9cd] text-[11px]">Instant access to 24-bit/192kHz audio, unlimited offline sync, and zero ads.</p>
-            </div>
-
-            <div className="space-y-3">
-              <label className="text-xs font-bold text-white block">Select Payment Method</label>
-              <div className="grid grid-cols-2 gap-3">
-                <button className="p-3 rounded-xl bg-[#201f22] border border-[#00ddfa] text-xs font-bold text-white flex items-center gap-2 cursor-pointer">
-                  <div className="w-2 h-2 rounded-full bg-[#00ddfa]" />
-                  <span>Telebirr</span>
-                </button>
-                <button className="p-3 rounded-xl bg-[#201f22] border border-white/10 text-xs font-bold text-[#bac9cd] hover:text-white flex items-center gap-2 cursor-pointer">
-                  <span>CBE Birr</span>
-                </button>
-                <button className="p-3 rounded-xl bg-[#201f22] border border-white/10 text-xs font-bold text-[#bac9cd] hover:text-white flex items-center gap-2 cursor-pointer">
-                  <span>Chapa</span>
-                </button>
-                <button className="p-3 rounded-xl bg-[#201f22] border border-white/10 text-xs font-bold text-[#bac9cd] hover:text-white flex items-center gap-2 cursor-pointer">
-                  <span>Credit Card / PayPal</span>
-                </button>
-              </div>
-            </div>
-
-            <button
-              onClick={() => {
-                alert('Pro Master Subscription successfully activated!');
-                setShowPaymentModal(false);
-              }}
-              className="w-full py-3.5 bg-[#00ddfa] text-[#001f25] font-extrabold text-xs rounded-xl shadow-xl hover:scale-[1.02] transition-transform cursor-pointer"
-            >
-              Confirm &amp; Activate Pro
-            </button>
-          </div>
-        </div>
-      )}
+      {/* Modal: Payment Upgrade (real Chapa checkout) */}
+      <ProCheckoutModal
+        isOpen={showPaymentModal}
+        onClose={() => setShowPaymentModal(false)}
+        initialPlan={billingCycle === 'yearly' ? 'pro_yearly' : 'pro_monthly'}
+      />
 
       {/* Modal: Login / Sign Up */}
       {showAuthModal && (
@@ -1950,7 +1902,10 @@ export const LandingView: React.FC<LandingViewProps> = ({
                     {showAuthModal === 'login' && (
                       <button
                         type="button"
-                        onClick={() => alert('Password reset details sent if account exists.')}
+                        onClick={() => {
+                          setShowAuthModal(null);
+                          onNavigate?.('forgot-password');
+                        }}
                         className="font-label-sm text-label-sm text-[#00DDFA] hover:underline cursor-pointer"
                       >
                         Forgot password?
@@ -1998,11 +1953,11 @@ export const LandingView: React.FC<LandingViewProps> = ({
               {showAuthModal === 'signup' && (
                 <p className="font-label-sm text-label-sm text-[#bac9cd] text-center mt-6 leading-relaxed">
                   By signing up, you agree to our{' '}
-                  <a href="#" onClick={(e) => e.preventDefault()} className="text-[#00DDFA] hover:underline transition-all">
+                  <a href="/terms" target="_blank" rel="noopener" className="text-[#00DDFA] hover:underline transition-all">
                     Terms
                   </a>{' '}
                   and{' '}
-                  <a href="#" onClick={(e) => e.preventDefault()} className="text-[#00DDFA] hover:underline transition-all">
+                  <a href="/privacy" target="_blank" rel="noopener" className="text-[#00DDFA] hover:underline transition-all">
                     Privacy Policy
                   </a>
                   .
@@ -2053,10 +2008,8 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   disabled={isSubmittingAuth}
                   className="flex items-center justify-center gap-2 py-3 px-4 bg-[#201f22] rounded-xl border border-[#3b494c]/60 hover:bg-[#353437] transition-colors group cursor-pointer"
                 >
-                  <svg className="w-5 h-5 fill-[#e5e1e4] group-hover:scale-110 transition-transform" viewBox="0 0 24 24">
-                    <path d="M17.05 20.28c-.96 0-2.04-.6-3.23-.6-1.23 0-2.34.61-3.23.61-1.4 0-4.08-1.99-4.08-5.74 0-3.66 2.37-5.59 4.62-5.59.91 0 1.94.57 2.68.57.69 0 1.83-.62 2.9-.62 1.12 0 2.21.43 2.98 1.18-.1.08-1.85 1.54-1.85 3.75 0 2.68 2.26 3.61 2.31 3.63-.02.05-.36 1.25-1.25 2.53-.78 1.12-1.58 2.26-2.85 2.28zm-2.45-14.73c.75-.92 1.25-2.2 1.25-3.48 0-.17-.02-.34-.05-.5-1.2.05-2.66.81-3.52 1.82-.74.85-1.39 2.16-1.39 3.42 0 .19.03.37.07.49 1.34.1 2.7-.49 3.64-1.75z"></path>
-                  </svg>
-                  <span className="font-body-md text-[#e5e1e4] text-sm font-medium">Apple</span>
+                  <span className="material-symbols-outlined text-[#e5e1e4] group-hover:scale-110 transition-transform text-xl">person</span>
+                  <span className="font-body-md text-[#e5e1e4] text-sm font-medium">Guest</span>
                 </button>
               </div>
 

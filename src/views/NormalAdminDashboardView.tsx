@@ -1,21 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { Song, Lyrics, SystemMetrics } from '../types';
-import { OverviewDashboardView } from './admin/OverviewDashboardView';
-import { NormalAdminOverviewDashboardView } from './admin/NormalAdminOverviewDashboardView';
+import { OverviewPanel, HealthPanel, RevenuePanel, AuditPanel } from './admin/live/InsightsPanels';
+import { ApplicationsPanel, ModerationPanel } from './admin/live/ModerationPanels';
+import { TicketsPanel, AnnouncementsPanel, StaffPanel, AccountSecurityPanel } from './admin/live/PeoplePanels';
+import { PreviewBanner } from './admin/live/ui';
+import { loadRoster, setUserStatus, type RosterUser } from './admin/live/roster';
 import { AnalyticsDashboardView } from './admin/AnalyticsDashboardView';
 import { NormalAdminAnalyticsDashboardView } from './admin/NormalAdminAnalyticsDashboardView';
-import { ArtistsDashboardView } from './admin/ArtistsDashboardView';
 import { ReportsDashboardView } from './admin/ReportsDashboardView';
-import { NormalAdminReportsDashboardView } from './admin/NormalAdminReportsDashboardView';
-import { ContentDashboardView } from './admin/ContentDashboardView';
-import { NormalAdminContentDashboardView } from './admin/NormalAdminContentDashboardView';
-import { AnnouncementsDashboardView } from './admin/AnnouncementsDashboardView';
-import { NormalAdminSupportDashboardView } from './admin/NormalAdminSupportDashboardView';
 import { NormalAdminLiveChatDashboardView } from './admin/NormalAdminLiveChatDashboardView';
 import { SettingsDashboardView } from './admin/SettingsDashboardView';
 import { NormalAdminSettingsView } from './admin/NormalAdminSettingsView';
-import { SystemStatusDashboardView } from './admin/SystemStatusDashboardView';
 import { NotificationsDashboardView } from './admin/NotificationsDashboardView';
 import { CdnSyncDashboardView } from './admin/CdnSyncDashboardView';
 
@@ -53,71 +49,26 @@ export const NormalAdminDashboardView: React.FC<NormalAdminDashboardViewProps> =
   const [pendingLyrics, setPendingLyrics] = useState<Lyrics[]>([]);
 
   // User List State for Normal Admin Dashboard
-  const [usersList, setUsersList] = useState([
-    {
-      id: 'u-1',
-      name: 'Selamawit Tekle',
-      email: 'selam.tekle@domain.com',
-      role: 'ARTIST',
-      signupDate: 'OCT 12, 2023',
-      status: 'ACTIVE',
-      avatar: 'https://lh3.googleusercontent.com/aida-public/AB6AXuC-uKcJndHNxqOHPw7PwtrIRD305LzbQTtVUuoritvP0mV-2XDTc3YglYbz_JHrwMI9Lc_nuN7A3Q5K9eJuYDVe8NNhXw8_l7Kkei79XqLMSbNmCQ5aGNI05FiBJTxbBnB1wv2FWcbpGaY70CZMXdCToKcRDLBWOHWp5z_W1vap3pm7ASu5ZaKXnKrX0qgtefqz9hCjs0feuIzy40owo5qJVL9OhKqK8ggVTkq5AJAipoe1A2t40vAXkcZJuIlxIEmcbPapmiGuToI'
-    },
-    {
-      id: 'u-2',
-      name: 'Elias Melaku',
-      email: 'elias.melaku92@webmail.et',
-      role: 'LISTENER',
-      signupDate: 'JAN 05, 2024',
-      status: 'SUSPENDED',
-      avatar: 'https://lh3.googleusercontent.com/aida-public/AB6AXuDkAa05E5M4hXiAaY1M8k-RWgMkNhTQXXvLbLMg8YyiAgU8RrZzMm-ysH--vQ9BvrDTOO-Y_satZ14dukfdSR0C--zndv8gKDqRkDYSE3bc9IKg7qliwwC4oXYnHuCwRxG0kvEi6N2qQbaLgXH_NnI4FECuTblaa5oc5JhycjoKDaeJx9fw3kfO1MQOfNMvaRPD6ha-3KOtq0XO5b-0qcAcofEHBNo2p4O-7yc_7msLy0VHGt6y617bQEBpcOJQ3CA9IfQVBj0Mt8A'
-    },
-    {
-      id: 'u-3',
-      name: 'Abebe Bikila',
-      email: 'bikila.runner@marathon.com',
-      role: 'LISTENER',
-      signupDate: 'FEB 28, 2024',
-      status: 'ACTIVE',
-      avatar: ''
-    },
-    {
-      id: 'u-4',
-      name: 'Tigist G.',
-      email: 'tigist.vocal@zema.studio',
-      role: 'ARTIST',
-      signupDate: 'MAR 01, 2024',
-      status: 'ACTIVE',
-      avatar: ''
-    },
-    {
-      id: 'u-5',
-      name: 'Dawit G. Mariam',
-      email: 'dawit.gm@example.com',
-      role: 'ARTIST',
-      signupDate: 'OCT 12, 2023',
-      status: 'ACTIVE',
-      avatar: 'https://lh3.googleusercontent.com/aida-public/AB6AXuDRnGLw0N2Z-KtEPsL9yQzsiu6zFh8nNvQ_3GSw9Sv1QPcJted9FoyL1R4JJUkPA91hzsbzfkDvriflRxtmOAIAOMmLynkNyelhd9HtMCN7d0PlbQEskNvRlhxIDIdeMHvzPLXWiLM5cRRFGvH00HFbpzJnV0tmoFSbjfzy0voismNHjuHJ8h5gKKjh2dRI6V_Y9zYHvYC8I4S1YS6QoDUuYpEOT0u1ayISs2lNPtl4V1NtCTgnKZI4tNBH_F8jY8MtdfyMLlQUVQ0'
-    },
-    {
-      id: 'u-6',
-      name: 'Brook Mengistu',
-      email: 'brook@tech.et',
-      role: 'LISTENER',
-      signupDate: 'JAN 14, 2024',
-      status: 'ACTIVE',
-      avatar: 'https://lh3.googleusercontent.com/aida-public/AB6AXuB8kDCotLeXz2-YuvF6kHKOWwbQTDLY0bQiukOqitKLxE-woRz0-8WseO1y_meGsG5TR_xSvJvI1Q-MZqjq2lNcYZbbGVEJ3efOxExT_MuCEyLIEYjGgTZfc0I6Gn9K0XeSSAC-fPcIzu66_oIkXcET6AKLhZAwwRs3idzICpSqNF7Ladv0QxScaTPbcRaVZYSWyAhRlmaDKjzoWhOW3h1CSmoBCfbWi2SXK_XPsytsmenp8Oqa5eFrYPa4kJThQl0y3DbvS6nzvg0'
+  // Real accounts from the database (was a hard-coded sample list).
+  const [usersList, setUsersList] = useState<RosterUser[]>([]);
+  const reloadUsers = async () => {
+    try {
+      setUsersList(await loadRoster());
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Could not load users');
     }
-  ]);
+  };
+  useEffect(() => {
+    reloadUsers();
+  }, []);
 
-  const handleToggleSuspend = (id: string, newStatus: 'ACTIVE' | 'SUSPENDED') => {
-    setUsersList((prev) =>
-      prev.map((u) => (u.id === id ? { ...u, status: newStatus } : u))
-    );
-    if (newStatus === 'SUSPENDED') {
-      showToast('User suspension initiated. Confirming database sync...');
-    } else {
-      showToast('User access restored successfully.');
+  const handleToggleSuspend = async (id: string, newStatus: 'ACTIVE' | 'SUSPENDED') => {
+    try {
+      await setUserStatus(id, newStatus);
+      await reloadUsers();
+      showToast(newStatus === 'SUSPENDED' ? 'Account suspended and signed out everywhere.' : 'User access restored.');
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Could not update the account');
     }
   };
 
@@ -127,8 +78,8 @@ export const NormalAdminDashboardView: React.FC<NormalAdminDashboardViewProps> =
 
   const fetchAdminData = async () => {
     try {
-      const token = localStorage.getItem('zema_token') || '';
-      const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+      // Session cookie is sent automatically.
+      const headers: Record<string, string> = {};
 
       const [mRes, pRes] = await Promise.all([
         fetch('/api/admin/metrics', { headers }),
@@ -141,14 +92,8 @@ export const NormalAdminDashboardView: React.FC<NormalAdminDashboardViewProps> =
       setPendingSongs(pData.pendingSongs || []);
       setPendingLyrics(pData.pendingLyrics || []);
     } catch {
-      setMetrics({
-        totalUsers: 1248302,
-        activeArtists: 42109,
-        totalStreams: 14209100,
-        averageBufferingMs: 42,
-        cdnBandwidthMbps: 840,
-        downloadSuccessRate: 99.4,
-      });
+      // Never show invented numbers; panels show their own errors.
+      setMetrics(null);
     }
   };
 
@@ -444,21 +389,18 @@ export const NormalAdminDashboardView: React.FC<NormalAdminDashboardViewProps> =
         {/* Content Canvas */}
         <div className="pt-20 p-6">
           {activeTab === 'overview' && (
-            <NormalAdminOverviewDashboardView
-              onBack={() => setActiveTab('users')}
-              onNavigateTab={(tab) => setActiveTab(tab as any)}
-            />
+            <OverviewPanel onNavigate={(tab) => setActiveTab((tab === 'support' ? 'announcements' : tab) as any)} />
           )}
-          {activeTab === 'analytics' && <NormalAdminAnalyticsDashboardView onBack={() => setActiveTab('users')} />}
-          {activeTab === 'artists' && <ArtistsDashboardView />}
-          {activeTab === 'reports' && <NormalAdminReportsDashboardView onBack={() => setActiveTab('users')} />}
-          {activeTab === 'content' && <NormalAdminContentDashboardView onBack={() => setActiveTab('users')} />}
-          {activeTab === 'announcements' && <NormalAdminSupportDashboardView onBack={() => setActiveTab('users')} />}
-          {activeTab === 'live-chat' && <NormalAdminLiveChatDashboardView onBack={() => setActiveTab('users')} />}
-          {activeTab === 'settings' && <NormalAdminSettingsView onBack={() => setActiveTab('users')} />}
-          {activeTab === 'status' && <SystemStatusDashboardView />}
-          {activeTab === 'notifications' && <NotificationsDashboardView />}
-          {activeTab === 'cdn' && <CdnSyncDashboardView />}
+          {activeTab === 'analytics' && (<><PreviewBanner feature="Detailed analytics" /><NormalAdminAnalyticsDashboardView onBack={() => setActiveTab('users')} /></>)}
+          {activeTab === 'artists' && <ApplicationsPanel />}
+          {activeTab === 'reports' && <ModerationPanel initialTab="reports" />}
+          {activeTab === 'content' && <ModerationPanel />}
+          {activeTab === 'announcements' && <TicketsPanel />}
+          {activeTab === 'live-chat' && (<><PreviewBanner feature="Live chat" /><NormalAdminLiveChatDashboardView onBack={() => setActiveTab('users')} /></>)}
+          {activeTab === 'settings' && (<div className="space-y-10"><AccountSecurityPanel /><div><PreviewBanner feature="The remaining settings" /><NormalAdminSettingsView onBack={() => setActiveTab('users')} /></div></div>)}
+          {activeTab === 'status' && <HealthPanel />}
+          {activeTab === 'notifications' && (<><PreviewBanner feature="Notifications" /><NotificationsDashboardView /></>)}
+          {activeTab === 'cdn' && (<><PreviewBanner feature="CDN sync" /><CdnSyncDashboardView /></>)}
 
           {(activeTab === 'users' ||
             (activeTab !== 'overview' &&
@@ -486,7 +428,7 @@ export const NormalAdminDashboardView: React.FC<NormalAdminDashboardViewProps> =
                       </div>
                       <div>
                         <p className="text-[10px] uppercase font-bold text-[#bac9cd] tracking-widest font-mono">Total Users</p>
-                        <p className="font-bold text-xl leading-none text-[#e5e2e1]">128,402</p>
+                        <p className="font-bold text-xl leading-none text-[#e5e2e1]">{usersList.length.toLocaleString()}</p>
                       </div>
                     </div>
                     <div className="glass-panel px-6 py-3 rounded-xl flex items-center gap-4 bg-[#201f1f]/60 backdrop-blur-xl border border-[#3b494c]/30">
@@ -495,7 +437,7 @@ export const NormalAdminDashboardView: React.FC<NormalAdminDashboardViewProps> =
                       </div>
                       <div>
                         <p className="text-[10px] uppercase font-bold text-[#bac9cd] tracking-widest font-mono">Artists</p>
-                        <p className="font-bold text-xl leading-none text-[#e5e2e1]">4,190</p>
+                        <p className="font-bold text-xl leading-none text-[#e5e2e1]">{usersList.filter((u) => u.role === 'ARTIST').length.toLocaleString()}</p>
                       </div>
                     </div>
                   </div>
@@ -537,7 +479,7 @@ export const NormalAdminDashboardView: React.FC<NormalAdminDashboardViewProps> =
                     </div>
                   </div>
                   <div className="text-[#bac9cd] font-mono text-xs">
-                    Showing <span className="text-[#00daf6] font-bold">1 - {filteredUsers.length}</span> of 128,402 users
+                    Showing <span className="text-[#00daf6] font-bold">{filteredUsers.length}</span> of {usersList.length} users
                   </div>
                 </div>
 
@@ -579,7 +521,7 @@ export const NormalAdminDashboardView: React.FC<NormalAdminDashboardViewProps> =
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center px-3 py-1 rounded-full border border-[#859397] text-[#bac9cd] bg-[#353534] font-mono text-[10px] font-bold">
-                                  LISTENER
+                                  {u.role}
                                 </span>
                               )}
                             </td>
@@ -646,23 +588,9 @@ export const NormalAdminDashboardView: React.FC<NormalAdminDashboardViewProps> =
                   {/* Pagination Footer */}
                   <div className="bg-[#1c1b1b] px-6 py-4 border-t border-[#3b494c]/30 flex items-center justify-between font-mono text-xs">
                     <div className="text-[#bac9cd]">
-                      Showing 1 to {filteredUsers.length} of 128,402 entries
+                      Showing {filteredUsers.length} of {usersList.length} entries
                     </div>
-                    <div className="flex items-center gap-2">
-                      <button type="button" className="p-2 rounded-lg border border-[#3b494c]/30 text-[#bac9cd] hover:bg-[#2a2a2a] transition-colors disabled:opacity-50" disabled>
-                        <span className="material-symbols-outlined text-sm">chevron_left</span>
-                      </button>
-                      <div className="flex gap-1">
-                        <button type="button" className="w-8 h-8 rounded-lg bg-[#00daf6] text-[#00363e] font-bold text-xs">1</button>
-                        <button type="button" className="w-8 h-8 rounded-lg border border-[#3b494c]/30 text-[#e5e2e1] hover:bg-[#2a2a2a] transition-colors text-xs">2</button>
-                        <button type="button" className="w-8 h-8 rounded-lg border border-[#3b494c]/30 text-[#e5e2e1] hover:bg-[#2a2a2a] transition-colors text-xs">3</button>
-                        <span className="px-2 text-[#bac9cd]">...</span>
-                        <button type="button" className="w-8 h-8 rounded-lg border border-[#3b494c]/30 text-[#e5e2e1] hover:bg-[#2a2a2a] transition-colors text-xs">256</button>
-                      </div>
-                      <button type="button" className="p-2 rounded-lg border border-[#3b494c]/30 text-[#bac9cd] hover:bg-[#2a2a2a] transition-colors">
-                        <span className="material-symbols-outlined text-sm">chevron_right</span>
-                      </button>
-                    </div>
+                    <span className="text-[#859397]">Newest first · up to 500 accounts — use search to find others</span>
                   </div>
                 </div>
               </>

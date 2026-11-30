@@ -1,4 +1,9 @@
 import React, { useState } from 'react';
+import { api } from './lib/api';
+import { useUrlTab } from './lib/useUrlTab';
+import { TermsPage, PrivacyPage, CopyrightPage } from './views/legal/LegalPages';
+import { VerifyEmailPage, ForgotPasswordPage, ResetPasswordPage } from './views/auth/AccountPages';
+import type { User } from './types';
 import { LanguageProvider } from './context/LanguageContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { PlayerProvider, usePlayer } from './context/PlayerContext';
@@ -23,11 +28,113 @@ import { SettingsView } from './views/SettingsView';
 import { PlaylistsView } from './views/PlaylistsView';
 import { ArtistOnboardingView } from './views/ArtistOnboardingView';
 
+function NoticeBanner({
+  message,
+  onClose,
+  tone,
+  action,
+}: {
+  message: string;
+  onClose: () => void;
+  tone: 'info' | 'warning';
+  action?: { label: string; onClick: () => void };
+}) {
+  const colors =
+    tone === 'warning'
+      ? 'bg-amber-500/15 border-amber-500/40 text-amber-200'
+      : 'bg-[#00ddfa]/10 border-[#00ddfa]/40 text-[#c8f6ff]';
+  return (
+    <div
+      role="status"
+      className={`fixed top-4 left-1/2 -translate-x-1/2 z-[200] max-w-xl w-[calc(100%-2rem)] border rounded-xl px-4 py-3 text-sm flex items-start gap-3 shadow-2xl backdrop-blur-xl ${colors}`}
+    >
+      <span className="flex-1">{message}</span>
+      {action && (
+        <button onClick={action.onClick} className="font-bold underline underline-offset-2 hover:opacity-80 cursor-pointer whitespace-nowrap">
+          {action.label}
+        </button>
+      )}
+      <button onClick={onClose} aria-label="Dismiss" className="opacity-70 hover:opacity-100 cursor-pointer">
+        ✕
+      </button>
+    </div>
+  );
+}
+
 function MainApp() {
-  const { user } = useAuth();
+  const { user, sessionExpiredNotice, clearSessionExpiredNotice, setSessionUser, canPreviewRole } = useAuth();
+  const [appNotice, setAppNotice] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState<{ id: string; title: string; body: string } | null>(null);
+
+  // Back from Chapa checkout (?payment=<txRef>): ask the server to verify, then refresh Pro status.
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const txRef = params.get('payment');
+    if (!txRef) return;
+    params.delete('payment');
+    const qs = params.toString();
+    window.history.replaceState(null, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
+    api
+      .post<{ status: string; user?: User }>(`/api/payments/verify/${encodeURIComponent(txRef)}`)
+      .then((r) => {
+        if (r.user) setSessionUser(r.user);
+        setAppNotice(
+          r.status === 'success'
+            ? 'Payment confirmed — welcome to Zema Pro! 🎉'
+            : r.status === 'failed'
+              ? 'Your payment could not be confirmed. If money left your account, please contact support with your payment reference.'
+              : "We haven't received confirmation from Chapa yet. If you completed the payment, Pro will activate within a few minutes."
+        );
+      })
+      .catch((e) => setAppNotice(e instanceof Error ? e.message : 'Could not verify your payment.'));
+  }, []);
+
+  // Latest staff announcement the user hasn't dismissed.
+  React.useEffect(() => {
+    if (!user || user.role === 'guest') return;
+    api
+      .get<{ id: string; title: string; body: string }[]>('/api/announcements')
+      .then((list) => {
+        const dismissed = JSON.parse(localStorage.getItem('zema_dismissed_announcements') || '[]') as string[];
+        setAnnouncement(list.find((a) => !dismissed.includes(a.id)) || null);
+      })
+      .catch(() => {});
+  }, [user?.id]);
+
+  // Remind signed-in users to confirm their email (phone-only accounts have none to confirm).
+  const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
+  const [verifyDismissed, setVerifyDismissed] = useState(false);
+  const needsEmailConfirmation = Boolean(
+    !verifyDismissed && user && user.role !== 'guest' && user.emailVerified === false && !user.email.endsWith('@phone.zema.et')
+  );
+  const resendVerification = async () => {
+    try {
+      await api.post('/api/auth/resend-verification');
+      setVerifyNotice(`We sent a new confirmation link to ${user?.email}.`);
+    } catch (e) {
+      setVerifyNotice(e instanceof Error ? e.message : 'Could not send the email.');
+    }
+  };
+
+  const dismissAnnouncement = () => {
+    if (!announcement) return;
+    const dismissed = JSON.parse(localStorage.getItem('zema_dismissed_announcements') || '[]') as string[];
+    localStorage.setItem('zema_dismissed_announcements', JSON.stringify([...dismissed, announcement.id].slice(-100)));
+    setAnnouncement(null);
+  };
   const { isLyricsOpen, setIsLyricsOpen, playSong } = usePlayer();
 
-  const [currentTab, setCurrentTab] = useState<string>('landing');
+  const [urlTab, setCurrentTab] = useUrlTab();
+  const isStaff = user?.role === 'admin' || user?.role === 'superadmin';
+  // /admin is only for staff and /studio only for artists (and staff). Every API behind them is also
+  // checked on the server; this just keeps other people from seeing an empty shell.
+  const signedIn = Boolean(user && user.role !== 'guest');
+  const blocked =
+    (urlTab === 'admin-panel' && !(signedIn && isStaff)) || (urlTab === 'artist-studio' && !(signedIn && canPreviewRole('artist')));
+  const currentTab = blocked ? (user ? 'home' : 'landing') : urlTab;
+  React.useEffect(() => {
+    if (blocked && user) window.history.replaceState(null, '', '/home');
+  }, [blocked, user]);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [showQualityModal, setShowQualityModal] = useState<boolean>(false);
   const [showMusicModal, setShowMusicModal] = useState<boolean>(false);
@@ -67,11 +174,39 @@ function MainApp() {
     }
   };
 
+  // Pages opened from email links work whether or not anyone is signed in.
+  if (currentTab === 'verify-email') {
+    return <VerifyEmailPage onDone={() => setCurrentTab(user ? 'home' : 'landing')} />;
+  }
+  // Legal pages are public.
+  if (currentTab === 'terms') return <TermsPage onNavigate={setCurrentTab} />;
+  if (currentTab === 'privacy') return <PrivacyPage onNavigate={setCurrentTab} />;
+  if (currentTab === 'copyright') return <CopyrightPage onNavigate={setCurrentTab} />;
+  if (currentTab === 'forgot-password') {
+    return <ForgotPasswordPage onBack={() => setCurrentTab('landing')} />;
+  }
+  if (currentTab === 'reset-password') {
+    return (
+      <ResetPasswordPage
+        onDone={(u) => {
+          setAppNotice('Your password was changed. You are signed in, and other devices were signed out.');
+          setCurrentTab(u.role === 'admin' || u.role === 'superadmin' ? 'admin-panel' : 'home');
+        }}
+        onForgot={() => setCurrentTab('forgot-password')}
+      />
+    );
+  }
+
   // If on artist-onboarding flow
   if (currentTab === 'artist-onboarding') {
     return (
       <ArtistOnboardingView
-        onComplete={() => setCurrentTab('artist-studio')}
+        onComplete={() => {
+          setAppNotice(
+            "Your artist application was submitted. Confirm your email (check your inbox), then you'll get Artist Studio access as soon as an admin approves it."
+          );
+          setCurrentTab('home');
+        }}
         onCancel={() => setCurrentTab('landing')}
         onSwitchToLogin={() => setCurrentTab('landing')}
       />
@@ -127,6 +262,10 @@ function MainApp() {
           }}
           onStartArtistOnboarding={() => setCurrentTab('artist-onboarding')}
         />
+        {sessionExpiredNotice && (
+          <NoticeBanner tone="warning" message={sessionExpiredNotice} onClose={clearSessionExpiredNotice} />
+        )}
+        {appNotice && <NoticeBanner tone="info" message={appNotice} onClose={() => setAppNotice(null)} />}
         {/* Floating Bottom Music Player Bar if track is playing */}
         <FloatingPlayer openLyrics={() => setIsLyricsOpen(!isLyricsOpen)} />
         {isLyricsOpen && <LyricsPane onClose={() => setIsLyricsOpen(false)} />}
@@ -158,6 +297,19 @@ function MainApp() {
         openMusicModal={() => setShowMusicModal(true)}
         openVoiceModal={() => setShowVoiceModal(true)}
       />
+
+      {appNotice && <NoticeBanner tone="info" message={appNotice} onClose={() => setAppNotice(null)} />}
+      {!appNotice && needsEmailConfirmation && (
+        <NoticeBanner
+          tone="warning"
+          message={verifyNotice || `Please confirm your email address — we sent a link to ${user?.email}. You need it to become an artist or upgrade to Pro.`}
+          onClose={() => setVerifyDismissed(true)}
+          action={verifyNotice ? undefined : { label: 'Resend email', onClick: resendVerification }}
+        />
+      )}
+      {!appNotice && !needsEmailConfirmation && announcement && (
+        <NoticeBanner tone="info" message={`📣 ${announcement.title} — ${announcement.body}`} onClose={dismissAnnouncement} />
+      )}
 
       {/* Main Content Area */}
       <main className="pt-24 pb-32 px-8 md:ml-72 min-h-screen bg-[#131315]">

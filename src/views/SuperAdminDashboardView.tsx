@@ -1,22 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { Song, Lyrics, SystemMetrics } from '../types';
-import { OverviewDashboardView } from './admin/OverviewDashboardView';
+import { OverviewPanel, HealthPanel, RevenuePanel, AuditPanel } from './admin/live/InsightsPanels';
+import { ApplicationsPanel, ModerationPanel } from './admin/live/ModerationPanels';
+import { TicketsPanel, AnnouncementsPanel, StaffPanel, AccountSecurityPanel } from './admin/live/PeoplePanels';
+import { PreviewBanner } from './admin/live/ui';
+import { loadRoster, setUserStatus, type RosterUser } from './admin/live/roster';
 import { AnalyticsDashboardView } from './admin/AnalyticsDashboardView';
-import { ArtistsDashboardView } from './admin/ArtistsDashboardView';
-import { AdminsDashboardView } from './admin/AdminsDashboardView';
-import { RevenueDashboardView } from './admin/RevenueDashboardView';
 import { AdDashboardView } from './admin/AdDashboardView';
 import { ReportsDashboardView } from './admin/ReportsDashboardView';
-import { ContentDashboardView } from './admin/ContentDashboardView';
-import { AnnouncementsDashboardView } from './admin/AnnouncementsDashboardView';
 import { SecurityDashboardView } from './admin/SecurityDashboardView';
 import { SettingsDashboardView } from './admin/SettingsDashboardView';
 import { CdnSyncDashboardView } from './admin/CdnSyncDashboardView';
 import { NotificationsDashboardView } from './admin/NotificationsDashboardView';
-import { SystemStatusDashboardView } from './admin/SystemStatusDashboardView';
-import { LyricsDashboardView } from './admin/LyricsDashboardView';
-import { AuditLogDashboardView } from './admin/AuditLogDashboardView';
 
 interface SuperAdminDashboardViewProps {
   onSwitchToListener?: () => void;
@@ -27,7 +23,7 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
 
   // Navigation State for Super Admin
   const [activeTab, setActiveTab] = useState<
-    'users' | 'overview' | 'artists' | 'content' | 'reports' | 'analytics' | 'admins' | 'revenue' | 'ad' | 'announcements' | 'settings' | 'security' | 'cdn-sync' | 'notifications' | 'system-status' | 'lyrics' | 'audit-log'
+    'users' | 'overview' | 'artists' | 'content' | 'support' | 'reports' | 'analytics' | 'admins' | 'revenue' | 'ad' | 'announcements' | 'settings' | 'security' | 'cdn-sync' | 'notifications' | 'system-status' | 'lyrics' | 'audit-log'
   >('users');
 
   // Search & Filter State
@@ -43,53 +39,18 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
   const [pendingLyrics, setPendingLyrics] = useState<Lyrics[]>([]);
 
   // Super Admin User List State
-  const [usersList, setUsersList] = useState([
-    {
-      id: 'u-1',
-      name: 'Dawit G. Mariam',
-      email: 'dawit.gm@example.com',
-      role: 'ARTIST',
-      signupDate: 'Oct 12, 2023',
-      status: 'ACTIVE',
-      avatar: 'https://lh3.googleusercontent.com/aida-public/AB6AXuDRnGLw0N2Z-KtEPsL9yQzsiu6zFh8nNvQ_3GSw9Sv1QPcJted9FoyL1R4JJUkPA91hzsbzfkDvriflRxtmOAIAOMmLynkNyelhd9HtMCN7d0PlbQEskNvRlhxIDIdeMHvzPLXWiLM5cRRFGvH00HFbpzJnV0tmoFSbjfzy0voismNHjuHJ8h5gKKjh2dRI6V_Y9zYHvYC8I4S1YS6QoDUuYpEOT0u1ayISs2lNPtl4V1NtCTgnKZI4tNBH_F8jY8MtdfyMLlQUVQ0'
-    },
-    {
-      id: 'u-2',
-      name: 'Selamawit T.',
-      email: 'selam.music@zema.et',
-      role: 'LISTENER',
-      signupDate: 'Nov 02, 2023',
-      status: 'ACTIVE',
-      avatar: 'https://lh3.googleusercontent.com/aida-public/AB6AXuAvD7pVub60XFabft60lmpf3SZeY86kRGAwaDVP6xdrY73idxB4L7yyMY-5zU0V_rq83wlfnzhvsAd28Sg0BiHz7CBRaNoShQNPRzdHFqEcMTyyba2qWmMZbH93d1KJvgFvtY1SdH33y4yd6NTiMWTTkjbLmjL0uq2X-pSHebbo5K_eApQU6UFv9oMq3qDYwZrRnNB2QQ_lx2P4G6OlN-rIFcPWL4BqPxvEvXy7h6kIxUlzxLaxV3j9j8Vrr5DmgebhR7bti1oqg9c'
-    },
-    {
-      id: 'u-3',
-      name: 'Yared Solomon',
-      email: 'y.solo@inbox.com',
-      role: 'LISTENER',
-      signupDate: 'Aug 28, 2023',
-      status: 'SUSPENDED',
-      avatar: 'https://lh3.googleusercontent.com/aida-public/AB6AXuArbp05Frytw3lelu3mRWG2schCMS0f7SVwSzkghikvG-JoXsUIXlNsL2UmEJL2G3CqcbX_KNQRUbk9MvjPe83aN_UKpH-lXshyoKi-4LnZWtj8zsmWJdzb7uYs8NE2eenLrHIAvdheHC0JQKOscSBEuaJpYWec0xHepGQKApcTfgEwKnYlw6lmtRx62WJzdse8VZrcDSbQtiCZtQO2jnoqCt1yRTt_PuiLK_67ynpUG2IdieSKXy9vBHV8HQWGZIpJbTKh8ngglfk'
-    },
-    {
-      id: 'u-4',
-      name: 'EthioJazz Collective',
-      email: 'admin@ethiojazz.com',
-      role: 'ARTIST',
-      signupDate: 'Dec 01, 2023',
-      status: 'ACTIVE',
-      avatar: 'https://lh3.googleusercontent.com/aida-public/AB6AXuCU04D9o0nzDN1nd5AJfHNiMuVihio2frsKqnn45hu6xzlxfLTKZTVNzk9nGHcAGk_8Qx9R2jGR9WuqAL8v1HLhJnCEBTslAU9NHCHkJZNd8F9eh0uYKTuxm6YKiafaL1yTrTZxum7SeZO7-yA8EMTDV0NR_GPeLtbVSVS7kJokO9lIuAG01Fy0aXiEafTREWYQgaEuZpn1fOZsNkVg2IqksOsJZcQiCTTNMH_n57nWJ4FE_6fb_IsVsmdVAMRNH2qYkq_04BdYxeU'
-    },
-    {
-      id: 'u-5',
-      name: 'Brook Mengistu',
-      email: 'brook@tech.et',
-      role: 'LISTENER',
-      signupDate: 'Jan 14, 2024',
-      status: 'ACTIVE',
-      avatar: 'https://lh3.googleusercontent.com/aida-public/AB6AXuB8kDCotLeXz2-YuvF6kHKOWwbQTDLY0bQiukOqitKLxE-woRz0-8WseO1y_meGsG5TR_xSvJvI1Q-MZqjq2lNcYZbbGVEJ3efOxExT_MuCEyLIEYjGgTZfc0I6Gn9K0XeSSAC-fPcIzu66_oIkXcET6AKLhZAwwRs3idzICpSqNF7Ladv0QxScaTPbcRaVZYSWyAhRlmaDKjzoWhOW3h1CSmoBCfbWi2SXK_XPsytsmenp8Oqa5eFrYPa4kJThQl0y3DbvS6nzvg0'
+  // Real accounts from the database (was a hard-coded sample list).
+  const [usersList, setUsersList] = useState<RosterUser[]>([]);
+  const reloadUsers = async () => {
+    try {
+      setUsersList(await loadRoster());
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Could not load users');
     }
-  ]);
+  };
+  useEffect(() => {
+    reloadUsers();
+  }, []);
 
   useEffect(() => {
     fetchAdminData();
@@ -97,8 +58,8 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
 
   const fetchAdminData = async () => {
     try {
-      const token = localStorage.getItem('zema_token') || '';
-      const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+      // Session cookie is sent automatically.
+      const headers: Record<string, string> = {};
 
       const [mRes, pRes] = await Promise.all([
         fetch('/api/admin/metrics', { headers }),
@@ -111,14 +72,8 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
       setPendingSongs(pData.pendingSongs || []);
       setPendingLyrics(pData.pendingLyrics || []);
     } catch {
-      setMetrics({
-        totalUsers: 1248302,
-        activeArtists: 42109,
-        totalStreams: 14209100,
-        averageBufferingMs: 42,
-        cdnBandwidthMbps: 840,
-        downloadSuccessRate: 99.4,
-      });
+      // Never show invented numbers; panels show their own errors.
+      setMetrics(null);
     }
   };
 
@@ -176,12 +131,13 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
     showToast('Exporting user roster CSV...');
   };
 
-  const handleBulkSuspend = () => {
-    setUsersList((prev) =>
-      prev.map((u) => (selectedUserIds.includes(u.id) ? { ...u, status: 'SUSPENDED' } : u))
-    );
+  const handleBulkSuspend = async () => {
+    if (!selectedUserIds.length || !window.confirm(`Suspend ${selectedUserIds.length} account(s)? They will be signed out everywhere.`)) return;
+    const results = await Promise.allSettled(selectedUserIds.map((id) => setUserStatus(id, 'SUSPENDED')));
+    const failed = results.filter((r) => r.status === 'rejected').length;
     setSelectedUserIds([]);
-    showToast('Selected user accounts suspended.');
+    await reloadUsers();
+    showToast(failed ? `${results.length - failed} suspended, ${failed} could not be suspended.` : 'Selected user accounts suspended.');
   };
 
   return (
@@ -257,6 +213,18 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
           >
             <span className="material-symbols-outlined">library_music</span>
             <span>Content</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('support')}
+            className={`w-full flex items-center gap-3 px-3 py-3 rounded-lg font-medium transition-colors cursor-pointer text-left ${activeTab === 'support'
+                ? 'text-[#00daf6] font-bold border-r-2 border-[#00daf6] bg-[#2a2a2a]'
+                : 'text-[#bac9cd] hover:bg-[#2a2a2a]'
+              }`}
+          >
+            <span className="material-symbols-outlined">support_agent</span>
+            <span>Support</span>
           </button>
 
           <button
@@ -397,7 +365,7 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
             />
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-bold truncate text-[#e5e2e1]">{user?.name || 'Haile T.'}</p>
+            <p className="text-sm font-bold truncate text-[#e5e2e1]">{user?.name || 'Super Admin'}</p>
             <p className="text-xs text-[#8e8e8e]">Super Admin</p>
           </div>
           <button
@@ -485,22 +453,23 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
 
         {/* Content Canvas */}
         <div className="pt-20 p-6">
-          {activeTab === 'overview' && <OverviewDashboardView onBack={() => setActiveTab('users')} />}
-          {activeTab === 'analytics' && <AnalyticsDashboardView onBack={() => setActiveTab('users')} />}
-          {activeTab === 'artists' && <ArtistsDashboardView onBack={() => setActiveTab('users')} />}
-          {activeTab === 'admins' && <AdminsDashboardView onBack={() => setActiveTab('users')} />}
-          {activeTab === 'revenue' && <RevenueDashboardView />}
-          {activeTab === 'ad' && <AdDashboardView />}
-          {activeTab === 'lyrics' && <LyricsDashboardView onBack={() => setActiveTab('users')} />}
-          {activeTab === 'audit-log' && <AuditLogDashboardView onBack={() => setActiveTab('users')} />}
-          {activeTab === 'reports' && <ReportsDashboardView onBack={() => setActiveTab('users')} />}
-          {activeTab === 'content' && <ContentDashboardView onBack={() => setActiveTab('users')} />}
-          {activeTab === 'announcements' && <AnnouncementsDashboardView onBack={() => setActiveTab('users')} />}
-          {activeTab === 'security' && <SecurityDashboardView onBack={() => setActiveTab('users')} />}
-          {activeTab === 'settings' && <SettingsDashboardView />}
-          {activeTab === 'cdn-sync' && <CdnSyncDashboardView />}
-          {activeTab === 'notifications' && <NotificationsDashboardView onBack={() => setActiveTab('users')} />}
-          {activeTab === 'system-status' && <SystemStatusDashboardView />}
+          {activeTab === 'overview' && <OverviewPanel showRevenue onNavigate={(tab) => setActiveTab(tab as any)} />}
+          {activeTab === 'analytics' && (<><PreviewBanner feature="Detailed analytics" /><AnalyticsDashboardView onBack={() => setActiveTab('users')} /></>)}
+          {activeTab === 'artists' && <ApplicationsPanel />}
+          {activeTab === 'admins' && <StaffPanel />}
+          {activeTab === 'revenue' && <RevenuePanel />}
+          {activeTab === 'ad' && (<><PreviewBanner feature="Advertising" /><AdDashboardView /></>)}
+          {activeTab === 'lyrics' && <ModerationPanel initialTab="lyrics" />}
+          {activeTab === 'audit-log' && <AuditPanel />}
+          {activeTab === 'reports' && (<><PreviewBanner feature="Report generation" /><ReportsDashboardView onBack={() => setActiveTab('users')} /></>)}
+          {activeTab === 'content' && <ModerationPanel />}
+          {activeTab === 'support' && <TicketsPanel />}
+          {activeTab === 'announcements' && <AnnouncementsPanel />}
+          {activeTab === 'security' && (<div className="space-y-10"><AccountSecurityPanel /><div><PreviewBanner feature="IP allow/deny lists and threat monitoring" /><SecurityDashboardView onBack={() => setActiveTab('users')} /></div></div>)}
+          {activeTab === 'settings' && (<><PreviewBanner feature="Platform settings" /><SettingsDashboardView /></>)}
+          {activeTab === 'cdn-sync' && (<><PreviewBanner feature="CDN sync" /><CdnSyncDashboardView /></>)}
+          {activeTab === 'notifications' && (<><PreviewBanner feature="Notifications" /><NotificationsDashboardView onBack={() => setActiveTab('users')} /></>)}
+          {activeTab === 'system-status' && <HealthPanel />}
 
           {/* Super Admin Main Users View */}
           {activeTab === 'users' && (
@@ -553,7 +522,7 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
                     <p className="text-xs font-mono text-[#bac9cd] uppercase tracking-wider mb-1">
                       Total Listeners
                     </p>
-                    <h3 className="text-2xl font-bold text-[#00daf6]">1,248,302</h3>
+                    <h3 className="text-2xl font-bold text-[#00daf6]">{usersList.filter((u) => u.role === 'LISTENER').length.toLocaleString()}</h3>
                   </div>
                   <div className="w-12 h-12 bg-[#00daf6]/10 rounded-xl flex items-center justify-center">
                     <span className="material-symbols-outlined text-[#00daf6]">headset</span>
@@ -565,7 +534,7 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
                     <p className="text-xs font-mono text-[#bac9cd] uppercase tracking-wider mb-1">
                       Verified Artists
                     </p>
-                    <h3 className="text-2xl font-bold text-[#FFD700]">42,109</h3>
+                    <h3 className="text-2xl font-bold text-[#FFD700]">{usersList.filter((u) => u.role === 'ARTIST').length.toLocaleString()}</h3>
                   </div>
                   <div className="w-12 h-12 bg-[#FFD700]/10 rounded-xl flex items-center justify-center">
                     <span className="material-symbols-outlined text-[#FFD700]" style={{ fontVariationSettings: "'FILL' 1" }}>
@@ -579,7 +548,7 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
                     <p className="text-xs font-mono text-[#bac9cd] uppercase tracking-wider mb-1">
                       New Today
                     </p>
-                    <h3 className="text-2xl font-bold text-[#e5e2e1]">+1,402</h3>
+                    <h3 className="text-2xl font-bold text-[#e5e2e1]">+{usersList.filter((u) => Date.now() - new Date(u.createdAt).getTime() < 86400000).length.toLocaleString()}</h3>
                   </div>
                   <div className="w-12 h-12 bg-[#a2efff]/10 rounded-xl flex items-center justify-center">
                     <span className="material-symbols-outlined text-[#a2efff]">person_add</span>
@@ -591,7 +560,7 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
                     <p className="text-xs font-mono text-[#bac9cd] uppercase tracking-wider mb-1">
                       Suspended
                     </p>
-                    <h3 className="text-2xl font-bold text-[#ffb4ab]">128</h3>
+                    <h3 className="text-2xl font-bold text-[#ffb4ab]">{usersList.filter((u) => u.status === 'SUSPENDED').length.toLocaleString()}</h3>
                   </div>
                   <div className="w-12 h-12 bg-[#ffb4ab]/10 rounded-xl flex items-center justify-center">
                     <span className="material-symbols-outlined text-[#ffb4ab]">gavel</span>
@@ -704,8 +673,8 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-[#00daf6]/30 bg-[#00daf6]/10 text-[#00daf6] font-mono text-[10px]">
-                                <span className="material-symbols-outlined text-[12px]">headphones</span>
-                                LISTENER
+                                <span className="material-symbols-outlined text-[12px]">{u.role === 'LISTENER' ? 'headphones' : 'shield_person'}</span>
+                                {u.role}
                               </span>
                             )}
                           </td>
@@ -740,25 +709,8 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
 
                 {/* Table Footer/Pagination */}
                 <div className="p-6 border-t border-[#2a2a2a] flex items-center justify-between">
-                  <p className="text-xs font-mono text-[#bac9cd]">Showing 1-10 of 1,248,302 users</p>
-                  <div className="flex items-center gap-2">
-                    <button type="button" className="w-8 h-8 rounded-lg bg-[#2a2a2a] border border-[#3b494c]/30 flex items-center justify-center text-[#bac9cd] hover:text-[#00daf6] transition-colors cursor-pointer">
-                      <span className="material-symbols-outlined text-[18px]">chevron_left</span>
-                    </button>
-                    <button type="button" className="w-8 h-8 rounded-lg bg-[#00daf6] text-[#131313] font-bold text-xs">
-                      1
-                    </button>
-                    <button type="button" className="w-8 h-8 rounded-lg bg-[#2a2a2a] border border-[#3b494c]/30 text-xs font-medium text-[#bac9cd] hover:text-[#e5e2e1] transition-colors cursor-pointer">
-                      2
-                    </button>
-                    <button type="button" className="w-8 h-8 rounded-lg bg-[#2a2a2a] border border-[#3b494c]/30 text-xs font-medium text-[#bac9cd] hover:text-[#e5e2e1] transition-colors cursor-pointer">
-                      3
-                    </button>
-                    <span className="text-[#bac9cd]">...</span>
-                    <button type="button" className="w-8 h-8 rounded-lg bg-[#2a2a2a] border border-[#3b494c]/30 flex items-center justify-center text-[#bac9cd] hover:text-[#00daf6] transition-colors cursor-pointer">
-                      <span className="material-symbols-outlined text-[18px]">chevron_right</span>
-                    </button>
-                  </div>
+                  <p className="text-xs font-mono text-[#bac9cd]">Showing {filteredUsers.length} of {usersList.length} users</p>
+                  <span className="text-[#859397]">Newest first · up to 500 accounts — use search to find others</span>
                 </div>
               </div>
             </div>
@@ -809,13 +761,16 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
             <div className="flex justify-end gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   const newStatus = selectedUserDetail.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
-                  setUsersList((prev) =>
-                    prev.map((u) => (u.id === selectedUserDetail.id ? { ...u, status: newStatus } : u))
-                  );
-                  showToast(`User status updated to ${newStatus}`);
-                  setSelectedUserDetail(null);
+                  try {
+                    await setUserStatus(selectedUserDetail.id, newStatus);
+                    setSelectedUserDetail({ ...selectedUserDetail, status: newStatus });
+                    await reloadUsers();
+                    showToast(newStatus === 'SUSPENDED' ? 'Account suspended and signed out everywhere.' : 'Access restored.');
+                  } catch (e) {
+                    showToast(e instanceof Error ? e.message : 'Could not update the account');
+                  }
                 }}
                 className="px-4 py-2 bg-[#ffb4ab]/10 text-[#ffb4ab] hover:bg-[#ffb4ab]/20 border border-[#ffb4ab]/20 font-bold text-xs rounded-xl transition-all cursor-pointer"
               >

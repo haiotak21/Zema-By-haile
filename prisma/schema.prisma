@@ -1,5 +1,5 @@
-// Zema Ethiopian Music Platform - Full PostgreSQL Database Schema
-// Source of truth for database models & Role enum
+// Zema Ethiopian Music Platform - PostgreSQL schema (single source of truth for all data).
+// Change it with:  npx prisma migrate dev --name <change>   (never `db push` against production)
 
 datasource db {
   provider = "postgresql"
@@ -21,35 +21,102 @@ enum Role {
 // USER & IDENTITY MANAGEMENT
 // -----------------------------------------------------------------------------
 model User {
-  id                  String   @id @default(uuid())
+  id                  String    @id @default(uuid())
   name                String
-  email               String   @unique
+  email               String    @unique
   phone               String?
   passwordHash        String?
-  role                Role     @default(listener)
-  status              String   @default("active") // "active" | "suspended"
+  role                Role      @default(listener)
+  status              String    @default("active") // "active" | "suspended"
   avatarUrl           String?
-  settings            Json     @default("{\"dataSaver\":true,\"preferredQuality\":\"64k\",\"language\":\"am\",\"autoPlayNext\":true}")
-  onboardingCompleted Boolean  @default(false)
-  savedGenres         String[] @default([])
-  savedArtists        String[] @default([])
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  settings            Json      @default("{\"dataSaver\":true,\"preferredQuality\":\"64k\",\"language\":\"am\",\"autoPlayNext\":true}")
+  onboardingCompleted Boolean   @default(false)
+  savedGenres         String[]  @default([])
+  savedArtists        String[]  @default([])
+  /// Pro access until this time (set by verified payments). null = no Pro.
+  proExpiresAt        DateTime?
+  /// Bumped to invalidate every existing session (log out everywhere, suspension, password change).
+  tokenVersion        Int       @default(0)
+  /// True once the user proved they control the email address (link, password reset or Google).
+  emailVerified       Boolean   @default(false)
+  emailVerifiedAt     DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  artist       Artist?
+  applications ArtistApplication[] @relation("Applicant")
+  playlists    Playlist[]
+  likes        Like[]
+  follows      Follow[]
+  playEvents   PlayEvent[]
+  payments     Payment[]
+  authTokens   AuthToken[]
+
+  @@index([phone])
+}
+
+/// One-time tokens sent by email. Only a SHA-256 hash is stored, never the token itself.
+model AuthToken {
+  id        String    @id @default(uuid())
+  userId    String
+  type      String    // "verify_email" | "reset_password"
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
 }
 
 // -----------------------------------------------------------------------------
-// ARTIST VERIFICATION & APPLICATIONS
+// ARTISTS & VERIFICATION APPLICATIONS
 // -----------------------------------------------------------------------------
+model Artist {
+  id          String   @id @default(uuid())
+  /// Owning account. Null for catalog/seed artists that nobody has claimed.
+  userId      String?  @unique
+  name        String
+  stageName   String
+  bio         String   @default("")
+  imageUrl    String?
+  verified    Boolean  @default(true)
+  genre       String   @default("Ethio-Pop")
+  socialLinks Json?
+  totalPlays  Int      @default(0)
+  regionStats Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  songs     Song[]
+  followers Follow[]
+  payouts   RevenuePayout[]
+}
+
 model ArtistApplication {
-  id           String    @id @default(uuid())
-  userId       String
-  stageName    String
-  bio          String?
-  idDocUrl     String?
-  status       String    @default("pending") // "pending" | "approved" | "rejected"
-  reviewedBy   String?
-  reviewedAt   DateTime?
-  createdAt    DateTime  @default(now())
+  id            String    @id @default(uuid())
+  userId        String
+  stageName     String
+  bio           String?
+  genres        String[]  @default([])
+  socialLinks   Json?
+  portfolioLink String?
+  idDocUrl      String?
+  /// Set when the ID document was deleted after the review (we don't keep ID copies once checked).
+  idDocumentDeletedAt DateTime?
+  status        String    @default("pending") // "pending" | "approved" | "rejected"
+  reviewNotes   String?
+  reviewedBy    String?
+  reviewedAt    DateTime?
+  createdAt     DateTime  @default(now())
+
+  user       User                @relation("Applicant", fields: [userId], references: [id], onDelete: Cascade)
+  idDocument ArtistIdDocument?
+
+  @@index([status, createdAt])
+  @@index([userId])
 }
 
 // -----------------------------------------------------------------------------
@@ -60,6 +127,7 @@ model Song {
   title        String
   amharicTitle String?
   artistId     String
+  /// Denormalised for fast lists/search; kept in sync with Artist.stageName on upload.
   artistName   String
   albumTitle   String   @default("Single")
   genre        String   @default("Ethio-Pop")
@@ -71,29 +139,62 @@ model Song {
   playCount    Int      @default(0)
   isFeatured   Boolean  @default(false)
   isTrending   Boolean  @default(false)
-  approved     Boolean  @default(true)
+  /// Public visibility. Always equal to (moderationStatus == "approved"); kept for API compatibility.
+  approved         Boolean  @default(false)
+  moderationStatus String   @default("pending") // "pending" | "approved" | "rejected"
+  rejectionReason  String?
+  releaseDate      DateTime @default(now()) @db.Date
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+
+  artist     Artist      @relation(fields: [artistId], references: [id], onDelete: Restrict)
+  lyric      Lyric?
+  likes      Like[]
+  playEvents PlayEvent[]
+  copyrightClaims CopyrightClaim[]
+
+  @@index([approved, createdAt])
+  @@index([moderationStatus, createdAt])
+  @@index([artistId])
+  @@index([approved, isTrending])
+  @@index([approved, isFeatured])
 }
 
 model Lyric {
-  id         String   @id @default(uuid())
-  songId     String   @unique
-  content    String
-  isSynced   Boolean  @default(false)
-  language   String   @default("am")
-  status     String   @default("approved") // "pending" | "approved" | "flagged"
-  uploadedBy String
-  createdAt  DateTime @default(now())
+  id              String   @id @default(uuid())
+  songId          String   @unique
+  /// Plain text lyrics (API field: plainText)
+  content         String
+  /// Time-synced lines: [{ time, text, amharicText? }]
+  lrcLines        Json     @default("[]")
+  isSynced        Boolean  @default(false)
+  language        String   @default("am")
+  status          String   @default("pending") // "pending" | "approved" | "rejected"
+  rejectionReason String?
+  uploadedBy      String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @default(now()) @updatedAt
+
+  song Song @relation(fields: [songId], references: [id], onDelete: Cascade)
+
+  @@index([status])
 }
 
 model Playlist {
-  id        String   @id @default(uuid())
-  title     String
-  userId    String
-  songIds   String[] @default([])
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id          String   @id @default(uuid())
+  title       String
+  description String?
+  coverUrl    String?
+  isPublic    Boolean  @default(false)
+  userId      String
+  /// Ordered song ids
+  songIds     String[] @default([])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 model Like {
@@ -101,6 +202,9 @@ model Like {
   userId    String
   songId    String
   createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  song Song @relation(fields: [songId], references: [id], onDelete: Cascade)
 
   @@unique([userId, songId])
 }
@@ -111,26 +215,51 @@ model Follow {
   artistId  String
   createdAt DateTime @default(now())
 
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  artist Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
   @@unique([userId, artistId])
+  @@index([artistId])
+}
+
+/// One row per counted play. Source of truth for analytics and future royalty payouts.
+model PlayEvent {
+  id          String   @id @default(uuid())
+  songId      String
+  userId      String?
+  /// sha256 of the listener (user id or IP) — used for de-duplication without storing raw IPs.
+  listenerKey String
+  /// ISO-3166 alpha-2 country from the CDN/proxy header named by GEO_COUNTRY_HEADER (e.g. cf-ipcountry). Null when unknown.
+  country     String?  @db.VarChar(2)
+  createdAt   DateTime @default(now())
+
+  song Song  @relation(fields: [songId], references: [id], onDelete: Cascade)
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([songId, createdAt])
+  @@index([listenerKey, songId, createdAt])
+  @@index([createdAt])
 }
 
 // -----------------------------------------------------------------------------
 // SUPPORT TICKETS & OPERATIONS
 // -----------------------------------------------------------------------------
 model SupportTicket {
-  id          String   @id @default(uuid())
-  ticketNo    String   @unique
-  userId      String
-  userName    String
-  category    String   @default("CDN") // "CDN" | "ARTIST" | "BILLING" | "SYSTEM"
-  priority    String   @default("Normal") // "Urgent" | "Normal" | "Low"
-  status      String   @default("Assigned") // "In Progress" | "Assigned" | "Resolved"
-  title       String
-  description String?
-  messages    Json     @default("[]")
-  internalNotes Json   @default("[]")
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id            String   @id @default(uuid())
+  ticketNo      String   @unique
+  userId        String
+  userName      String
+  category      String   @default("CDN") // "CDN" | "ARTIST" | "BILLING" | "SYSTEM"
+  priority      String   @default("Normal") // "Urgent" | "Normal" | "Low"
+  status        String   @default("Assigned") // "In Progress" | "Assigned" | "Resolved"
+  title         String
+  description   String?
+  messages      Json     @default("[]")
+  internalNotes Json     @default("[]")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([status, createdAt])
 }
 
 // -----------------------------------------------------------------------------
@@ -141,6 +270,7 @@ model ModerationItem {
   type         String   // "lyrics" | "profile" | "song"
   targetId     String
   title        String
+  reason       String?
   riskLevel    String   @default("MEDIUM_RISK") // "HIGH_RISK" | "MEDIUM_RISK" | "LOW_RISK"
   riskScore    Int      @default(50)
   aiConfidence Int      @default(90)
@@ -148,6 +278,8 @@ model ModerationItem {
   status       String   @default("pending") // "pending" | "approved" | "rejected" | "escalated"
   adminNotes   String?
   createdAt    DateTime @default(now())
+
+  @@index([status, createdAt])
 }
 
 // -----------------------------------------------------------------------------
@@ -160,6 +292,9 @@ model AuditLog {
   targetId  String?
   metadata  Json?
   createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([actorId])
 }
 
 model Announcement {
@@ -170,10 +305,113 @@ model Announcement {
   createdAt  DateTime @default(now())
 }
 
+/// One artist's earnings for one closed royalty month.
 model RevenuePayout {
   id        String   @id @default(uuid())
   artistId  String
+  /// Whole birr (legacy field, = floor(amountSantim / 100)).
   amount    Int
-  status    String   @default("pending") // "pending" | "approved" | "completed"
+  /// Exact amount in santim (1 ETB = 100 santim).
+  amountSantim Int    @default(0)
+  /// Counted plays this amount is based on.
+  plays     Int      @default(0)
+  periodId  String?
+  status    String   @default("pending") // "pending" | "paid"
+  paidAt    DateTime?
+  paidBy    String?
+  /// Bank / telebirr transfer reference entered by the superadmin.
+  paymentReference String?
   createdAt DateTime @default(now())
+
+  artist Artist         @relation(fields: [artistId], references: [id], onDelete: Restrict)
+  period RoyaltyPeriod? @relation(fields: [periodId], references: [id], onDelete: Restrict)
+
+  @@unique([periodId, artistId])
+  @@index([artistId])
+}
+
+/// A closed royalty month (Addis Ababa time): the numbers are frozen when it's closed.
+model RoyaltyPeriod {
+  id            String   @id @default(uuid())
+  /// "YYYY-MM"
+  period        String   @unique
+  /// Pro revenue earned in this month (payments spread over the days they pay for), in santim.
+  revenueSantim Int
+  sharePercent  Float
+  poolSantim    Int
+  totalPlays    Int
+  closedBy      String
+  closedAt      DateTime @default(now())
+
+  payouts RevenuePayout[]
+}
+
+// -----------------------------------------------------------------------------
+// PAYMENTS (Zema Pro subscriptions)
+// -----------------------------------------------------------------------------
+model Payment {
+  id          String    @id @default(uuid())
+  /// Null after the account is deleted: payment records are kept for accounting and tax.
+  userId      String?
+  provider    String    @default("chapa")
+  /// Our unique transaction reference sent to the provider.
+  txRef       String    @unique
+  plan        String    // "pro_monthly" | "pro_yearly"
+  amount      Int       // in ETB (whole birr)
+  currency    String    @default("ETB")
+  status      String    @default("pending") // "pending" | "success" | "failed"
+  providerRef String?
+  checkoutUrl String?
+  verifiedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+}
+
+/// A copyright takedown request from a rights holder (or their agent), submitted through /copyright.
+model CopyrightClaim {
+  id             String    @id @default(uuid())
+  claimantName   String
+  claimantEmail  String
+  claimantPhone  String?
+  organization   String?
+  /// "owner" | "agent"
+  relationship   String
+  /// The Zema song the claim is about, if known. Staff can link it while reviewing.
+  songId         String?
+  contentUrl     String
+  originalWork   String
+  details        String
+  signature      String
+  /// Signed-in account that filed it, if any.
+  userId         String?
+  /// "pending" | "upheld" | "rejected"
+  status         String    @default("pending")
+  resolution     String?
+  resolvedBy     String?
+  resolvedAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  song Song? @relation(fields: [songId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([songId])
+}
+
+/// Proof of identity uploaded with an artist application. Visible only to staff, and deleted as soon
+/// as the application is approved or rejected.
+model ArtistIdDocument {
+  id            String   @id @default(uuid())
+  applicationId String   @unique
+  fileName      String
+  mimeType      String
+  size          Int
+  sha256        String
+  data          Bytes
+  createdAt     DateTime @default(now())
+
+  application ArtistApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
 }

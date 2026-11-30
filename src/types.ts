@@ -1,4 +1,4 @@
-export type UserRole = 'listener' | 'artist' | 'admin' | 'superadmin' | 'guest';
+export type UserRole = 'listener' | 'artist' | 'pro' | 'admin' | 'superadmin' | 'guest';
 
 export type Language = 'en' | 'am' | 'om' | 'ti';
 
@@ -19,6 +19,9 @@ export interface User {
   email: string;
   phone?: string;
   role: UserRole;
+  isPro?: boolean;
+  /** False until the user confirms their email address (phone-only accounts can't). */
+  emailVerified?: boolean;
   avatarUrl?: string;
   settings: UserSettings;
   onboardingCompleted: boolean;
@@ -29,6 +32,7 @@ export interface User {
 
 export interface Artist {
   id: string;
+  userId?: string; // the user account that owns this artist profile (seed artists have none)
   name: string;
   stageName: string;
   bio: string;

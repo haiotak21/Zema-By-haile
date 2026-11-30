@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { ApplicationStatus, type MyApplication } from './artist/ApplicationStatus';
 
 interface ArtistOnboardingViewProps {
   onComplete: () => void;
@@ -12,7 +13,18 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
   onCancel,
   onSwitchToLogin,
 }) => {
-  const { registerArtist, loginWithGoogle } = useAuth();
+  const { registerArtist, loginWithGoogle, user } = useAuth();
+
+  // Someone who already applied sees the status of that application instead of the form.
+  const [existing, setExisting] = useState<MyApplication | null>(null);
+  const [reapply, setReapply] = useState(false);
+  useEffect(() => {
+    if (!user || user.role === 'guest') return;
+    fetch('/api/artist/application')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setExisting(d?.application ?? null))
+      .catch(() => {});
+  }, [user?.id]);
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
 
@@ -36,6 +48,7 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
   const [facebook, setFacebook] = useState('');
   const [portfolioLink, setPortfolioLink] = useState('');
   const [idDocumentName, setIdDocumentName] = useState<string | null>(null);
+  const [idDocument, setIdDocument] = useState<File | null>(null);
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -56,6 +69,10 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
       setErrorMessage('Please provide your name and email address.');
       return;
     }
+    if (password.length < 8) {
+      setErrorMessage('Password must be at least 8 characters.');
+      return;
+    }
     setErrorMessage('');
     setStep(2);
   };
@@ -63,10 +80,13 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
   const handleGoogleAuth = async () => {
     try {
       setIsSubmitting(true);
-      await loginWithGoogle();
+      setErrorMessage('');
+      const googleUser = await loginWithGoogle();
+      if (!fullName) setFullName(googleUser.name);
+      if (!email) setEmail(googleUser.email);
       setStep(2);
-    } catch {
-      setStep(2);
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Google sign-in failed. Please try again or use email.');
     } finally {
       setIsSubmitting(false);
     }
@@ -101,15 +121,24 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
 
   const handleDocUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      setIdDocumentName(file.name);
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      setErrorMessage('The ID document is too large (max 8 MB). Try a smaller photo or a PDF.');
+      return;
     }
+    setErrorMessage('');
+    setIdDocument(file);
+    setIdDocumentName(file.name);
   };
 
   const handleFinalSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!agreedToTerms) {
       setErrorMessage('You must agree to the Terms & Artist Agreement to complete registration.');
+      return;
+    }
+    if (!idDocument) {
+      setErrorMessage('Please upload proof of identity (passport, ID card or official artist document).');
       return;
     }
 
@@ -119,12 +148,14 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
       await registerArtist({
         fullName: fullName || 'Ethiopian Musician',
         stageName: stageName || fullName || 'Zema Artist',
-        email: email || 'artist@zema.et',
+        email: email.trim(),
+        password,
         avatarUrl: photoPreview || undefined,
         bio,
         genres: selectedGenres,
         socials: { instagram, tiktok, facebook },
         portfolioLink,
+        idDocument,
       });
       onComplete();
     } catch (err: any) {
@@ -137,6 +168,10 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
   // =========================================================================
   // STEP 1: CREATE ARTIST PROFILE (Split Screen)
   // =========================================================================
+  if (existing && !reapply) {
+    return <ApplicationStatus application={existing} onBack={onCancel} onReapply={() => setReapply(true)} onChanged={setExisting} />;
+  }
+
   if (step === 1) {
     return (
       <div className="flex min-h-screen bg-[#131315] text-[#e5e1e4] font-sans overflow-x-hidden selection:bg-[#00ddfa] selection:text-black">
@@ -625,7 +660,7 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
           <footer className="w-full mt-12 py-6 border-t border-[#3b494c]/30 flex justify-between items-center opacity-60 text-xs font-mono">
             <p>© 2024 Zema Artist Portal. All Rights Reserved.</p>
             <div className="flex gap-4">
-              <a className="hover:text-[#00ddfa]" href="#">Help Center</a>
+              <a className="hover:text-[#00ddfa]" href="/copyright" target="_blank" rel="noopener">Copyright</a>
               <a className="hover:text-[#00ddfa]" href="#">Terms</a>
             </div>
           </footer>
@@ -762,7 +797,7 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
                 <input
                   id="doc-upload"
                   type="file"
-                  accept="image/*,application/pdf"
+                  accept="image/jpeg,image/png,image/webp,application/pdf"
                   onChange={handleDocUpload}
                   className="hidden"
                 />
@@ -779,7 +814,7 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
                   <span className="font-mono text-xs text-[#bac9cd] text-center max-w-sm">
                     {idDocumentName
                       ? 'Click to replace document'
-                      : 'Upload a PDF or Image of your official artist documentation or a government-issued ID (Passport/ID Card).'}
+                      : 'Required. A PDF or photo (JPG, PNG, WebP, max 8 MB) of your passport, Kebele/national ID, or official artist documentation. Only Zema staff can see it, and it is deleted as soon as your application is reviewed.'}
                   </span>
                 </label>
               </div>
@@ -831,12 +866,12 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
           </div>
           <div className="flex flex-col gap-2">
             <h4 className="font-mono text-xs text-[#aef0ff] uppercase tracking-widest mb-1">Support</h4>
-            <a className="font-mono text-xs text-[#bac9cd] hover:text-[#00ddfa] transition-colors" href="#">Help Center</a>
-            <a className="font-mono text-xs text-[#bac9cd] hover:text-[#00ddfa] transition-colors" href="#">Privacy Policy</a>
+            <a className="font-mono text-xs text-[#bac9cd] hover:text-[#00ddfa] transition-colors" href="/copyright" target="_blank" rel="noopener">Copyright</a>
+            <a className="font-mono text-xs text-[#bac9cd] hover:text-[#00ddfa] transition-colors" href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>
           </div>
           <div className="flex flex-col gap-2">
             <h4 className="font-mono text-xs text-[#aef0ff] uppercase tracking-widest mb-1">Legal</h4>
-            <a className="font-mono text-xs text-[#bac9cd] hover:text-[#00ddfa] transition-colors" href="#">Terms of Service</a>
+            <a className="font-mono text-xs text-[#bac9cd] hover:text-[#00ddfa] transition-colors" href="/terms" target="_blank" rel="noopener">Terms of Service</a>
           </div>
         </div>
       </footer>

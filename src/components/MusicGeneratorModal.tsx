@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Sparkles, Music, Play, Pause, Plus, Check, X, Wand2, Disc, Clock, AlertCircle } from 'lucide-react';
+import { Sparkles, Music, Play, Pause, Plus, Check, X, Wand2, Disc, Clock, AlertCircle, Crown, Lock, Zap } from 'lucide-react';
 import { Song } from '../types';
 import { usePlayer } from '../context/PlayerContext';
+import { UpgradeToProButton } from './ProCheckout';
 import { useAuth } from '../context/AuthContext';
 import { db, collection, addDoc } from '../lib/firebase';
 
@@ -17,6 +18,10 @@ export const MusicGeneratorModal: React.FC<MusicGeneratorModalProps> = ({
   onClose,
   onTrackCreated,
 }) => {
+  const { user } = useAuth();
+  // Display hint only — the server decides Pro access (`isPro` comes from the server) and enforces it.
+  const isProUser = Boolean(user?.isPro) || user?.role === 'pro' || user?.role === 'admin' || user?.role === 'superadmin';
+
   const [prompt, setPrompt] = useState<string>('');
   const [model, setModel] = useState<'lyria-3-clip-preview' | 'lyria-3-pro-preview'>('lyria-3-clip-preview');
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
@@ -26,7 +31,6 @@ export const MusicGeneratorModal: React.FC<MusicGeneratorModalProps> = ({
   const [savedToFirestore, setSavedToFirestore] = useState<boolean>(false);
 
   const { currentSong, isPlaying, playSong, pauseSong } = usePlayer();
-  const { user } = useAuth();
 
   const presets = [
     { title: 'Ethio-Jazz Groove', prompt: 'Smooth Ethio-jazz with saxophone solo, Kirar rhythm, organ, and warm acoustic bass' },
@@ -45,6 +49,7 @@ export const MusicGeneratorModal: React.FC<MusicGeneratorModalProps> = ({
     setSavedToFirestore(false);
 
     try {
+      // Session cookie is sent automatically.
       const response = await fetch('/api/ai/generate-music', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -128,8 +133,8 @@ export const MusicGeneratorModal: React.FC<MusicGeneratorModalProps> = ({
               <div>
                 <h2 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
                   Lyria AI Music Studio
-                  <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                    Google Lyria 3
+                  <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-gradient-to-r from-amber-500 to-amber-600 text-black flex items-center gap-1 shadow-sm">
+                    <Crown className="w-3 h-3 fill-black" /> ZEMA PRO
                   </span>
                 </h2>
                 <p className="text-xs text-zinc-400">
@@ -144,6 +149,33 @@ export const MusicGeneratorModal: React.FC<MusicGeneratorModalProps> = ({
               <X className="w-5 h-5" />
             </button>
           </div>
+
+          {!isProUser ? (
+            /* ZEMA PRO COMING SOON BANNER FOR FREE USERS */
+            <div className="mb-6 p-6 rounded-2xl bg-gradient-to-b from-amber-950/40 via-zinc-900 to-zinc-900 border border-amber-500/30 text-center flex flex-col items-center">
+              <div className="w-14 h-14 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 mb-4 shadow-lg shadow-amber-500/10">
+                <Lock className="w-7 h-7 text-amber-400" />
+              </div>
+
+              <span className="px-3 py-1 text-xs font-bold uppercase tracking-wider rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 mb-2">
+                Zema Pro Exclusive • Coming Soon
+              </span>
+
+              <h3 className="text-lg font-bold text-white mb-2">
+                Google Lyria 3 AI Music Studio Reserved for Pro Members
+              </h3>
+
+              <p className="text-xs text-zinc-300 max-w-md leading-relaxed mb-6">
+                Creating high-fidelity full audio compositions with Google Lyria 3 (Clip & Pro tracks) requires a Zema Pro account. Premium artists and listeners enjoy unlimited pentatonic generations.
+              </p>
+
+              <div className="flex items-center gap-3">
+                <UpgradeToProButton className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-extrabold text-xs flex items-center gap-2 shadow-lg transition-all cursor-pointer">
+                  <Zap className="w-4 h-4 fill-black" /> Upgrade to Zema Pro
+                </UpgradeToProButton>
+              </div>
+            </div>
+          ) : null}
 
           {/* Model Selector */}
           <div className="mb-5">

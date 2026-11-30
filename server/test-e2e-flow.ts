@@ -1,232 +1,716 @@
-// Zema E2E Integration Verification Runner
-process.env.TEST_MODE = 'true';
-process.env.JWT_SECRET = process.env.JWT_SECRET || 'zema-test-secret-key-2026';
-process.env.PORT = '3008';
-
-import { app } from '../server';
-import { initDatabaseConnection } from './db';
+// Zema end-to-end + security regression tests.
+//
+//   TEST_DATABASE_URL=postgresql://localhost:5432/zema_test npm test
+//
+// Uses a DISPOSABLE database (wiped at start), a fake Chapa payment server, and no real R2/Gemini.
+// Sessions are HttpOnly cookies, so each simulated browser has its own small cookie jar.
+import './test-env'; // must be the first import (see test-env.ts)
 import http from 'http';
+import { createApp } from './app';
+import { prisma } from './db';
+import { ensureBootstrapSuperadmin, createUser } from './users';
+import { hashPassword } from './passwords';
+import { seed } from '../prisma/seed';
+import { testOutbox } from './email';
+import { parseFfmpegDuration } from './transcoder';
+import { splitLargestRemainder, monthBounds, periodOf } from './royalties';
 
 const PORT = 3008;
+const CHAPA_PORT = 3018;
 const BASE_URL = `http://localhost:${PORT}`;
+const RUN = Date.now();
 
-async function runE2EVerification() {
-  console.log(`🚀 [E2E INTEGRATION TEST] Launching Zema test server on http://localhost:${PORT}...\n`);
-  await initDatabaseConnection();
+process.env.BOOTSTRAP_SUPERADMIN_EMAIL = `e2e_super_${RUN}@zema.test`;
+process.env.BOOTSTRAP_SUPERADMIN_PASSWORD = 'e2e-super-password-123';
+process.env.CHAPA_SECRET_KEY = 'CHASECK_TEST-fake';
+process.env.CHAPA_API_BASE = `http://localhost:${CHAPA_PORT}/v1`;
+process.env.APP_URL = BASE_URL;
 
-  const server = http.createServer(app);
-  await new Promise<void>((resolve) => server.listen(PORT, resolve));
-
-  try {
-    // -------------------------------------------------------------------------
-    // STEP 1: User Registration
-    // -------------------------------------------------------------------------
-    console.log('1️⃣  Registering new listener "Tewodros Kassahun"...');
-    const regRes = await fetch(`${BASE_URL}/api/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: 'Tewodros Kassahun',
-        email: `teddy_${Date.now()}@zema.et`,
-        role: 'listener',
-      }),
-    });
-    const regData = await regRes.json();
-    if (!regRes.ok || !regData.token) throw new Error(`Registration failed: ${JSON.stringify(regData)}`);
-    const userToken = regData.token;
-    const refreshToken = regData.refreshToken;
-    const userId = regData.user.id;
-    console.log(`   ✅ User Registered! User ID: ${userId}, Role: ${regData.user.role}`);
-    console.log(`   ✅ Issued 15m Access Token & 7d Refresh Token HttpOnly Cookies.`);
-
-    // -------------------------------------------------------------------------
-    // STEP 1b: Silent Token Refresh (POST /api/auth/refresh)
-    // -------------------------------------------------------------------------
-    console.log('\n1️⃣b Testing Silent Token Refresh (POST /api/auth/refresh)...');
-    const refreshRes = await fetch(`${BASE_URL}/api/auth/refresh`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Cookie: `zema_refresh_token=${refreshToken}`,
-      },
-      body: JSON.stringify({ refreshToken }),
-    });
-    const refreshData = await refreshRes.json();
-    if (!refreshRes.ok || !refreshData.token) throw new Error(`Refresh failed: ${JSON.stringify(refreshData)}`);
-    console.log(`   ✅ Silent Token Refresh Successful! Acquired new 15m Access Token for user "${refreshData.user.name}".`);
-
-    // -------------------------------------------------------------------------
-    // STEP 2: Submit Artist Verification Application
-    // -------------------------------------------------------------------------
-    console.log('\n2️⃣  Submitting Artist Verification Application...');
-    const appRes = await fetch(`${BASE_URL}/api/artist/apply`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${userToken}`,
-      },
-      body: JSON.stringify({
-        stageName: 'Teddy Afro',
-        bio: 'Iconic Ethiopian Singer & Cultural Ambassador',
-        idDocUrl: 'https://storage.zema.et/docs/teddy-id.pdf',
-      }),
-    });
-    const rawText = await appRes.text();
-    if (!appRes.ok) {
-      throw new Error(`Artist application HTTP ${appRes.status}: ${rawText}`);
-    }
-    const appData = JSON.parse(rawText);
-    const appId = appData.application.id;
-    console.log(`   ✅ Application Submitted! Application ID: ${appId}, Status: ${appData.application.status}`);
-
-    // -------------------------------------------------------------------------
-    // STEP 3: Admin Login & Application Approval
-    // -------------------------------------------------------------------------
-    console.log('\n3️⃣  Logging in as Zema Normal Admin (Haileadmin@gmail.com)...');
-    const adminLoginRes = await fetch(`${BASE_URL}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'Haileadmin@gmail.com' }),
-    });
-    const adminData = await adminLoginRes.json();
-    if (!adminData.token) throw new Error(`Admin login failed: ${JSON.stringify(adminData)}`);
-    const adminToken = adminData.token;
-    console.log(`   ✅ Admin Authenticated! Token acquired.`);
-
-    console.log('   Approving Artist Application...');
-    const approveAppRes = await fetch(`${BASE_URL}/api/admin/artist-applications/${appId}`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${adminToken}`,
-      },
-      body: JSON.stringify({ status: 'approved' }),
-    });
-    const approveAppData = await approveAppRes.json();
-    if (!approveAppRes.ok || !approveAppData.newArtist) throw new Error(`Approval failed: ${JSON.stringify(approveAppData)}`);
-    const createdArtistId = approveAppData.newArtist.id;
-    console.log(`   ✅ Application Approved! New Artist ID: ${createdArtistId}, User Role elevated to "artist".`);
-
-    // -------------------------------------------------------------------------
-    // STEP 4: Artist Track Upload
-    // -------------------------------------------------------------------------
-    console.log('\n4️⃣  Uploading new track "Tikur Sew" (ጥቁር ሰው)...');
-    const uploadRes = await fetch(`${BASE_URL}/api/artist/upload-song`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${userToken}`,
-      },
-      body: JSON.stringify({
-        title: 'Tikur Sew',
-        amharicTitle: 'ጥቁር ሰው',
-        genre: 'Ethio-Pop',
-        scaleType: 'tizita',
-        artistId: createdArtistId,
-        lyricsText: 'ጥቁር ሰው የነፃነት አርማ፡ በታሪክ ገፅ የጎላ',
-      }),
-    });
-    const uploadData = await uploadRes.json();
-    if (!uploadRes.ok || !uploadData.song) throw new Error(`Song upload failed: ${JSON.stringify(uploadData)}`);
-    const songId = uploadData.song.id;
-    console.log(`   ✅ Track Uploaded! Song ID: ${songId}, Title: "${uploadData.song.title}", Approved: ${uploadData.song.approved}`);
-
-    // -------------------------------------------------------------------------
-    // STEP 5: Verify Unapproved Stream Rejection (HTTP 403)
-    // -------------------------------------------------------------------------
-    console.log('\n5️⃣  Verifying stream protection on unapproved track...');
-    const preApproveStreamRes = await fetch(`${BASE_URL}/api/songs/${songId}/stream`);
-    if (preApproveStreamRes.status !== 403) {
-      throw new Error(`Expected HTTP 403 for unapproved stream, got HTTP ${preApproveStreamRes.status}`);
-    }
-    console.log(`   ✅ Security check passed: Unapproved stream correctly blocked with HTTP 403 Forbidden.`);
-
-    // -------------------------------------------------------------------------
-    // STEP 6: Admin Track Approval
-    // -------------------------------------------------------------------------
-    console.log('\n6️⃣  Admin approving track for public streaming...');
-    const approveSongRes = await fetch(`${BASE_URL}/api/admin/songs/${songId}/approve`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${adminToken}`,
-      },
-    });
-    const approveSongData = await approveSongRes.json();
-    console.log(`   ✅ Track Approved by Admin! Public Streaming Enabled.`);
-
-    // -------------------------------------------------------------------------
-    // STEP 7: Real Song Stream Endpoint Verification (GET /api/songs/:id/stream)
-    // -------------------------------------------------------------------------
-    console.log('\n7️⃣  Calling real song streaming endpoint (GET /api/songs/:id/stream?quality=192k)...');
-    const streamRes = await fetch(`${BASE_URL}/api/songs/${songId}/stream?quality=192k`);
-    const streamData = await streamRes.json();
-    if (!streamRes.ok || !streamData.streamUrl) {
-      throw new Error(`Streaming endpoint failed: ${JSON.stringify(streamData)}`);
-    }
-    console.log(`   ✅ Streaming manifest retrieved!`);
-    console.log(`      • Song ID: ${streamData.songId}`);
-    console.log(`      • Title: ${streamData.title} (${streamData.amharicTitle})`);
-    console.log(`      • Artist: ${streamData.artistName}`);
-    console.log(`      • Selected Quality: ${streamData.selectedQuality}`);
-    console.log(`      • Stream Audio URL: ${streamData.streamUrl}`);
-    console.log(`      • HLS Master Playlist: ${streamData.hlsMasterUrl}`);
-
-    console.log('\n   Fetching stream audio payload from stream URL...');
-    const targetUrl = streamData.streamUrl.startsWith('http') ? streamData.streamUrl : `${BASE_URL}${streamData.streamUrl}`;
-    const audioPayloadRes = await fetch(targetUrl);
-    console.log(`   ✅ Stream request attempted to ${targetUrl} (HTTP ${audioPayloadRes.status}).`);
-
-    // -------------------------------------------------------------------------
-    // STEP 8: Song Play Count Increment
-    // -------------------------------------------------------------------------
-    console.log('\n8️⃣  Registering listener play metric...');
-    const playRes = await fetch(`${BASE_URL}/api/songs/${songId}/play`, { method: 'POST' });
-    const playData = await playRes.json();
-    console.log(`   ✅ Play metric registered! Updated Play Count: ${playData.playCount}`);
-
-    // -------------------------------------------------------------------------
-    // STEP 9: Playlists, Likes, Follows & Amharic Search Verification
-    // -------------------------------------------------------------------------
-    console.log('\n9️⃣  Testing Playlists, Likes, Follows & Amharic/English Search...');
-    
-    // Create Playlist
-    const playlistRes = await fetch(`${BASE_URL}/api/playlists`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userToken}` },
-      body: JSON.stringify({ title: 'Ethio-Jazz Favorites', songIds: [songId] }),
-    });
-    const playlistData = await playlistRes.json();
-    console.log(`   ✅ Playlist Created! ID: ${playlistData.id}, Title: "${playlistData.title}"`);
-
-    // Like Track
-    const likeRes = await fetch(`${BASE_URL}/api/songs/${songId}/like`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${userToken}` },
-    });
-    const likeData = await likeRes.json();
-    console.log(`   ✅ Track Liked! Liked Status: ${likeData.liked}`);
-
-    // Follow Artist
-    const followRes = await fetch(`${BASE_URL}/api/artists/${createdArtistId}/follow`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${userToken}` },
-    });
-    const followData = await followRes.json();
-    console.log(`   ✅ Artist Followed! Following Status: ${followData.following}`);
-
-    // Full-Text Search in Amharic & English
-    const searchRes = await fetch(`${BASE_URL}/api/search?q=ጥቁር`);
-    const searchData = await searchRes.json();
-    console.log(`   ✅ Amharic Search Query "ጥቁር" Returned ${searchData.totalMatches} Matched Song(s)!`);
-
-    console.log('\n🎉 [SUCCESS] All E2E Integration steps passed cleanly with 100% success!\n');
-  } catch (error) {
-    console.error('\n❌ [E2E TEST FAILURE]:', (error as Error).message);
-    process.exitCode = 1;
-  } finally {
-    server.close();
+let failures = 0;
+let passes = 0;
+function check(cond: unknown, label: string, detail?: unknown) {
+  if (cond) {
+    passes++;
+    console.log(`   ✅ ${label}`);
+  } else {
+    failures++;
+    console.log(`   ❌ ${label}${detail !== undefined ? ` — ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`);
   }
 }
 
-runE2EVerification();
+class Browser {
+  cookies: Record<string, string> = {};
+  async req(path: string, init: RequestInit & { json?: unknown } = {}) {
+    const headers: Record<string, string> = { ...(init.headers as Record<string, string>) };
+    const cookie = Object.entries(this.cookies)
+      .map(([k, v]) => `${k}=${v}`)
+      .join('; ');
+    if (cookie) headers.Cookie = cookie;
+    let body = init.body;
+    if (init.json !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      body = JSON.stringify(init.json);
+    }
+    const res = await fetch(`${BASE_URL}${path}`, { ...init, headers, body });
+    for (const c of res.headers.getSetCookie()) {
+      const [pair] = c.split(';');
+      const [name, ...rest] = pair.split('=');
+      const value = rest.join('=');
+      if (/Max-Age=0/.test(c) || value === '') delete this.cookies[name.trim()];
+      else this.cookies[name.trim()] = value;
+    }
+    const text = await res.text();
+    let data: any = text;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      // not JSON
+    }
+    return { status: res.status, data, setCookie: res.headers.getSetCookie() };
+  }
+  signUp(name: string, email: string, password: string) {
+    return this.req('/api/auth/register', { method: 'POST', json: { name, email, password } });
+  }
+  signIn(email: string, password: string) {
+    return this.req('/api/auth/login', { method: 'POST', json: { emailOrPhone: email, password } });
+  }
+}
+
+// A tiny valid WAV file (0.1s of silence) so the upload path receives real audio bytes.
+const TINY_PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex');
+const TINY_JPEG = Buffer.from('ffd8ffe000104a46494600010100000100010000ffd9', 'hex');
+function applicationForm(fields: Record<string, string>, file: Buffer, name: string): FormData {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) form.append(k, v);
+  form.append('idDocument', new Blob([file]), name);
+  return form;
+}
+
+function tinyWav(): Blob {
+  const samples = 800;
+  const buf = Buffer.alloc(44 + samples * 2);
+  buf.write('RIFF', 0);
+  buf.writeUInt32LE(36 + samples * 2, 4);
+  buf.write('WAVEfmt ', 8);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(8000, 24);
+  buf.writeUInt32LE(16000, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write('data', 36);
+  buf.writeUInt32LE(samples * 2, 40);
+  return new Blob([buf], { type: 'audio/wav' });
+}
+
+// ---- Fake Chapa: records initialized transactions; tests decide what "verify" reports. ----
+const chapaTx = new Map<string, { amount: number; currency: string; paidAmount?: number }>();
+function startFakeChapa() {
+  return http
+    .createServer((req, res) => {
+      const send = (code: number, body: unknown) => {
+        res.writeHead(code, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(body));
+      };
+      if (req.headers.authorization !== 'Bearer CHASECK_TEST-fake') return send(401, { message: 'bad key' });
+      let raw = '';
+      req.on('data', (c) => (raw += c));
+      req.on('end', () => {
+        if (req.method === 'POST' && req.url === '/v1/transaction/initialize') {
+          const b = JSON.parse(raw);
+          chapaTx.set(b.tx_ref, { amount: Number(b.amount), currency: b.currency });
+          return send(200, { status: 'success', data: { checkout_url: `https://checkout.chapa.test/${b.tx_ref}` } });
+        }
+        const m = /^\/v1\/transaction\/verify\/(.+)$/.exec(req.url || '');
+        if (req.method === 'GET' && m) {
+          const ref = decodeURIComponent(m[1]);
+          const tx = chapaTx.get(ref);
+          if (!tx || tx.paidAmount === undefined) return send(200, { status: 'success', data: { status: 'pending', tx_ref: ref } });
+          return send(200, {
+            status: 'success',
+            data: { status: 'success', tx_ref: ref, amount: tx.paidAmount, currency: tx.currency, reference: 'CHAPA-REF' },
+          });
+        }
+        send(404, { message: 'not found' });
+      });
+    })
+    .listen(CHAPA_PORT);
+}
+
+/** The most recent link of a given kind emailed to this address (tests read the in-memory outbox). */
+function lastLink(to: string, kind: 'verify-email' | 'reset-password'): string | null {
+  const mail = [...testOutbox].reverse().find((m) => m.to === to && m.text.includes(`/${kind}?token=`));
+  const m = mail && new RegExp(`/${kind}\\?token=([A-Za-z0-9_-]+)`).exec(mail.text);
+  return m ? m[1] : null;
+}
+
+/** Confirms an account's email the way a user would: by using the emailed link. */
+async function confirmEmail(email: string) {
+  const token = lastLink(email, 'verify-email');
+  const r = await fetch(`${BASE_URL}/api/auth/verify-email`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
+  });
+  return r.status;
+}
+
+async function resetDatabase() {
+  const tables = await prisma.$queryRaw<{ tablename: string }[]>`
+    SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
+  if (tables.length) {
+    await prisma.$executeRawUnsafe(`TRUNCATE ${tables.map((t) => `"${t.tablename}"`).join(', ')} RESTART IDENTITY CASCADE`);
+  }
+}
+
+async function run() {
+  console.log(`🚀 [E2E] Zema test server on ${BASE_URL}\n`);
+  await resetDatabase();
+  await seed();
+  await ensureBootstrapSuperadmin();
+
+  const server = http.createServer(createApp()).listen(PORT);
+  const chapa = startFakeChapa();
+  await new Promise((r) => setTimeout(r, 100));
+
+  try {
+    const anon = new Browser();
+    const listener = new Browser();
+    const listenerEmail = `teddy_${RUN}@zema.test`;
+    const listenerPassword = 'listener-pass-123';
+
+    console.log('1️⃣  Registration');
+    const weak = await new Browser().signUp('Weak', `weak_${RUN}@zema.test`, 'short');
+    check(weak.status === 400, 'Short password rejected', weak.data);
+
+    const escalate = new Browser();
+    const esc = await escalate.req('/api/auth/register', {
+      method: 'POST',
+      json: { name: 'Mallory', email: `mallory_${RUN}@zema.test`, password: 'mallory-pass-123', role: 'superadmin' },
+    });
+    check(esc.status === 201 && esc.data.user?.role === 'listener', '`role` in sign-up body is ignored (became listener)', esc.data);
+    check((await escalate.req('/api/admin/metrics')).status === 403, 'Self-declared superadmin cannot reach admin API');
+
+    const reg = await listener.signUp('Tewodros Kassahun', listenerEmail, listenerPassword);
+    check(reg.status === 201 && reg.data.user?.role === 'listener', 'Listener registered', reg.data);
+    check(!('token' in reg.data) && !('refreshToken' in reg.data), 'Tokens are not exposed in the JSON body');
+    check(reg.data.user && !('passwordHash' in reg.data.user) && !('tokenVersion' in reg.data.user), 'No server-only fields sent to client');
+    check(reg.setCookie.some((c) => c.startsWith('zema_token=') && /HttpOnly/i.test(c)), 'HttpOnly access cookie set');
+    const dbUser = await prisma.user.findUnique({ where: { id: reg.data.user.id } });
+    check(dbUser?.passwordHash?.startsWith('scrypt$'), 'User persisted in Postgres with a hashed password');
+    const dup = await new Browser().signUp('Dup', listenerEmail.toUpperCase(), 'another-pass-123');
+    check(dup.status === 409, 'Duplicate email (case-insensitive) rejected', dup.status);
+
+    console.log('\n2️⃣  Login');
+    check((await new Browser().req('/api/auth/login', { method: 'POST', json: { email: listenerEmail } })).status === 400, 'Login without password rejected');
+    const wrongPw = await new Browser().signIn(listenerEmail, 'wrong-password');
+    check(wrongPw.status === 401, 'Wrong password rejected', wrongPw.status);
+    const unknown = await new Browser().signIn(`nobody_${RUN}@zema.test`, 'whatever-123');
+    check(unknown.status === 401 && unknown.data.error === wrongPw.data.error, 'Unknown account gives same error as wrong password');
+    check((await new Browser().req('/api/auth/login', { method: 'POST', json: { email: 'haileatzema@gmail.com' } })).status !== 200, 'Old hard-coded superadmin email no longer logs in');
+    const login = await new Browser().signIn(listenerEmail.toUpperCase(), listenerPassword);
+    check(login.status === 200 && login.data.user?.email === listenerEmail, 'Correct password logs in (email case-insensitive)', login.data);
+    const fakeGoogle = await new Browser().req('/api/auth/google', { method: 'POST', json: { idToken: 'forged.token.value' } });
+    check(fakeGoogle.status === 401, 'Forged Google ID token rejected', fakeGoogle.status);
+
+    console.log('\n3️⃣  Tokens, refresh & revocation');
+    const refreshAsAccess = await fetch(`${BASE_URL}/api/auth/me`, { headers: { Cookie: `zema_token=${listener.cookies.zema_refresh_token}` } });
+    check(refreshAsAccess.status === 401, 'Refresh token cannot be used as an access token');
+    const accessAsRefresh = await fetch(`${BASE_URL}/api/auth/refresh`, { method: 'POST', headers: { Cookie: `zema_refresh_token=${listener.cookies.zema_token}` } });
+    check(accessAsRefresh.status === 401, 'Access token cannot be used as a refresh token');
+    const refresh = await listener.req('/api/auth/refresh', { method: 'POST' });
+    check(refresh.status === 200 && refresh.data.user?.id === reg.data.user.id, 'Silent refresh via cookie works', refresh.data);
+
+    const twoDevices = new Browser();
+    await twoDevices.signUp('Two Devices', `two_${RUN}@zema.test`, 'two-devices-pass');
+    const otherDevice = new Browser();
+    await otherDevice.signIn(`two_${RUN}@zema.test`, 'two-devices-pass');
+    await twoDevices.req('/api/auth/logout-all', { method: 'POST' });
+    const otherRefresh = await otherDevice.req('/api/auth/refresh', { method: 'POST' });
+    check(otherRefresh.status === 401, '"Sign out everywhere" revokes sessions on other devices', otherRefresh.status);
+
+    const pwUser = new Browser();
+    await pwUser.signUp('Pw User', `pw_${RUN}@zema.test`, 'old-password-1');
+    const pwOther = new Browser();
+    await pwOther.signIn(`pw_${RUN}@zema.test`, 'old-password-1');
+    const badChange = await pwUser.req('/api/auth/change-password', { method: 'POST', json: { currentPassword: 'nope', newPassword: 'new-password-1' } });
+    check(badChange.status === 401, 'Change password requires the current password');
+    const change = await pwUser.req('/api/auth/change-password', { method: 'POST', json: { currentPassword: 'old-password-1', newPassword: 'new-password-1' } });
+    check(change.status === 200 && (await pwUser.req('/api/auth/me')).status === 200, 'Password changed; this device stays signed in');
+    check((await pwOther.req('/api/auth/refresh', { method: 'POST' })).status === 401, 'Password change signs out other devices');
+    check((await new Browser().signIn(`pw_${RUN}@zema.test`, 'new-password-1')).status === 200, 'New password works');
+
+    console.log('\n4️⃣  Unauthenticated access is blocked');
+    check((await anon.req('/api/artist/upload-song', { method: 'POST', body: new FormData() })).status === 401, 'Upload requires sign-in');
+    check((await anon.req('/api/lyrics/song-1', { method: 'POST', json: { plainText: 'spam' } })).status === 401, 'Editing lyrics requires sign-in');
+    check((await anon.req('/api/onboarding/save', { method: 'POST', json: { genres: ['x'] } })).status === 401, 'Onboarding requires sign-in');
+    check((await anon.req('/api/ai/generate-music', { method: 'POST', json: { prompt: 'x' } })).status === 401, 'AI music generation requires sign-in');
+    check((await anon.req('/api/payments/checkout', { method: 'POST', json: { plan: 'pro_monthly' } })).status === 401, 'Checkout requires sign-in');
+    const unknownApi = await anon.req('/api/does-not-exist');
+    check(unknownApi.status === 404 && unknownApi.data?.error, 'Unknown API route returns JSON 404');
+
+    console.log('\n5️⃣  Seeded catalog served from Postgres');
+    const songs = await anon.req('/api/songs');
+    check(Array.isArray(songs.data) && songs.data.length >= 5 && songs.data[0].coverUrl && songs.data[0].fileUrls, 'Song list comes from the DB in the frontend shape', songs.data?.length);
+    const artists = await anon.req('/api/artists');
+    check(Array.isArray(artists.data) && artists.data.some((a: any) => a.id === 'artist-1'), 'Artists come from the DB');
+    const lyrics = await anon.req('/api/lyrics/song-1');
+    check(lyrics.status === 200 && typeof lyrics.data.plainText === 'string' && Array.isArray(lyrics.data.lrcLines), 'Lyrics come from the DB');
+
+    console.log('\n6️⃣  Artist application & approval');
+    check((await listener.req('/api/artist/upload-song', { method: 'POST', body: new FormData() })).status === 403, 'Listener cannot upload before approval');
+    const noId = await listener.req('/api/artist/apply', { method: 'POST', json: { stageName: 'Teddy Test' } });
+    check(noId.status === 400 && noId.data.code === 'ID_DOCUMENT_REQUIRED', 'Application without proof of identity rejected');
+    const fakeId = await listener.req('/api/artist/apply', { method: 'POST', body: applicationForm({ stageName: 'Teddy Test' }, Buffer.from('<script>alert(1)</script> not an image'), 'id.png') });
+    check(fakeId.status === 400, 'A file that only pretends to be an image is rejected');
+    const apply = await listener.req('/api/artist/apply', {
+      method: 'POST',
+      body: applicationForm(
+        { stageName: 'Teddy Test', bio: 'E2E artist', genres: JSON.stringify(['Tizita']), socials: JSON.stringify({ instagram: '@teddy' }), portfolioLink: 'https://example.com/teddy' },
+        TINY_PNG,
+        '../../etc/passport scan.png'
+      ),
+    });
+    check(apply.status === 201 && apply.data.application?.idDocument?.fileName === 'passport scan.png', 'Application submitted with an ID document (safe file name)', apply.data);
+    check(
+      apply.data.application?.genres?.[0] === 'Tizita' && apply.data.application?.socialLinks?.instagram === '@teddy' && apply.data.application?.portfolioLink === 'https://example.com/teddy',
+      'Genres, socials and portfolio link are saved'
+    );
+    check((await listener.req('/api/artist/apply', { method: 'POST', body: applicationForm({ stageName: 'Again' }, TINY_PNG, 'id.png') })).status === 409, 'Second pending application rejected');
+    const myApp = await listener.req('/api/artist/application');
+    check(myApp.data.application?.status === 'pending' && myApp.data.application?.idDocument && !('data' in myApp.data.application.idDocument), 'Applicant can see their application status (no file bytes returned)');
+    const replaceForm = new FormData();
+    replaceForm.append('idDocument', new Blob([TINY_JPEG], { type: 'image/jpeg' }), 'clearer.jpg');
+    check((await listener.req('/api/artist/application/id-document', { method: 'POST', body: replaceForm })).data.fileName === 'clearer.jpg', 'Applicant can replace the ID document while pending');
+
+    const superadmin = new Browser();
+    const superLogin = await superadmin.signIn(process.env.BOOTSTRAP_SUPERADMIN_EMAIL!, process.env.BOOTSTRAP_SUPERADMIN_PASSWORD!);
+    check(superLogin.status === 200 && superLogin.data.user?.role === 'superadmin' && superLogin.data.user?.isPro, 'Bootstrap superadmin logs in (staff have Pro)', superLogin.data);
+
+    const adminBrowser = new Browser();
+    const adminEmail = `e2e_admin_${RUN}@zema.test`;
+    await adminBrowser.signUp('Staff Admin', adminEmail, 'admin-pass-1234');
+    check((await listener.req('/api/admin/users/role', { method: 'PATCH', json: { email: listenerEmail, role: 'admin' } })).status === 403, 'Listener cannot change roles');
+    const promote = await superadmin.req('/api/admin/users/role', { method: 'PATCH', json: { email: adminEmail, role: 'admin' } });
+    check(promote.status === 200 && promote.data.user?.role === 'admin', 'Superadmin promoted a staff admin', promote.data);
+    check((await adminBrowser.req('/api/admin/metrics')).status === 200, 'Promotion applies to admin routes immediately (role read from DB)');
+    await adminBrowser.req('/api/auth/refresh', { method: 'POST' }); // the app does this on load; updates the role in the cookie
+
+    const apps = await adminBrowser.req('/api/admin/artist-applications?status=pending');
+    check(apps.data.some((a: any) => a.id === apply.data.application.id && a.userEmail === listenerEmail), 'Admin sees pending applications with applicant details');
+    check(apps.data.find((a: any) => a.id === apply.data.application.id)?.userEmailVerified === false, 'Admin sees that the applicant has not confirmed their email');
+    const listedApp = apps.data.find((a: any) => a.id === apply.data.application.id);
+    check(listedApp?.idDocument?.mimeType === 'image/jpeg' && !('data' in listedApp.idDocument), 'Admin list shows ID document details, not the file');
+    const docUrl = `/api/admin/artist-applications/${apply.data.application.id}/id-document`;
+    check((await new Browser().req(docUrl)).status === 401 && (await listener.req(docUrl)).status === 403, 'Only staff can open ID documents');
+    const docRes = await fetch(`${BASE_URL}${docUrl}`, { headers: { Cookie: Object.entries(adminBrowser.cookies).map(([k, v]) => `${k}=${v}`).join('; ') } });
+    const docBytes = Buffer.from(await docRes.arrayBuffer());
+    check(
+      docRes.status === 200 && docRes.headers.get('content-type') === 'image/jpeg' && /no-store/.test(docRes.headers.get('cache-control') || '') && docBytes.equals(TINY_JPEG),
+      'Staff can view the ID document (not cached)'
+    );
+    check(Boolean(await prisma.auditLog.findFirst({ where: { action: 'VIEW_ID_DOCUMENT', targetId: apply.data.application.id } })), 'Viewing an ID document is audited');
+    const earlyApprove = await adminBrowser.req(`/api/admin/artist-applications/${apply.data.application.id}`, { method: 'PATCH', json: { status: 'approved' } });
+    check(earlyApprove.status === 409 && earlyApprove.data.code === 'EMAIL_NOT_VERIFIED', 'Cannot approve an applicant with an unconfirmed email', earlyApprove.data);
+    check((await confirmEmail(listenerEmail)) === 200, 'Applicant confirmed their email via the emailed link');
+    const approve = await adminBrowser.req(`/api/admin/artist-applications/${apply.data.application.id}`, { method: 'PATCH', json: { status: 'approved' } });
+    check(approve.status === 200 && approve.data.newArtist?.userId === reg.data.user.id, 'Application approved; artist profile linked to user', approve.data);
+    check(approve.data.newArtist?.name === 'Teddy Test', 'Public artist name is the stage name, not the legal name');
+    check((await adminBrowser.req(`/api/admin/artist-applications/${apply.data.application.id}`, { method: 'PATCH', json: { status: 'approved' } })).status === 409, 'Cannot approve the same application twice');
+    const purged = await prisma.artistApplication.findUnique({ where: { id: apply.data.application.id }, include: { idDocument: true } });
+    check(purged?.idDocument === null && purged?.idDocumentDeletedAt instanceof Date && (await adminBrowser.req(docUrl)).status === 404, 'ID document deleted once the application is decided');
+    const escalateUser = await prisma.user.findFirst({ where: { email: `mallory_${RUN}@zema.test` } });
+    if (escalateUser) {
+      await prisma.user.update({ where: { id: escalateUser.id }, data: { emailVerified: true } });
+      const legacy = await prisma.artistApplication.create({ data: { userId: escalateUser.id, stageName: 'Legacy Applicant' } });
+      const legacyApprove = await adminBrowser.req(`/api/admin/artist-applications/${legacy.id}`, { method: 'PATCH', json: { status: 'approved' } });
+      check(legacyApprove.status === 409 && legacyApprove.data.code === 'ID_DOCUMENT_MISSING', 'Cannot approve an application without an ID document', legacyApprove.data);
+      await prisma.artistApplication.delete({ where: { id: legacy.id } });
+    } else {
+      check(false, 'Escalation test user exists');
+    }
+    const artistRefresh = await listener.req('/api/auth/refresh', { method: 'POST' });
+    check(artistRefresh.data.user?.role === 'artist', 'Applicant is now an artist after refresh', artistRefresh.data);
+    const artistId = approve.data.newArtist.id;
+
+    console.log('\n7️⃣  Upload');
+    const noFile = new FormData();
+    noFile.append('title', 'No audio');
+    check((await listener.req('/api/artist/upload-song', { method: 'POST', body: noFile })).status === 400, 'Upload without an audio file rejected');
+
+    const form = new FormData();
+    form.append('audioFile', tinyWav(), 'tikur-sew.wav');
+    form.append('title', 'Tikur Sew');
+    form.append('amharicTitle', 'ጥቁር ሰው');
+    form.append('genre', 'Ethio-Pop');
+    form.append('artistId', 'artist-1'); // attempt to upload as a seed artist — must be ignored
+    form.append('lyricsText', 'ጥቁር ሰው የነፃነት አርማ');
+    const upload = await listener.req('/api/artist/upload-song', { method: 'POST', body: form });
+    check(upload.status === 201 && upload.data.song?.artistId === artistId, 'Upload credited to the signed-in artist, not the artistId in the body', upload.data);
+    const songId = upload.data.song?.id;
+    const mySongs = await listener.req('/api/artist/songs');
+    check(mySongs.data.length === 1 && mySongs.data[0].id === songId, "Artist's own song list shows only their songs");
+
+    console.log('\n8️⃣  Moderation');
+    const pendingPublic = await anon.req('/api/songs?approvedOnly=false');
+    check(!pendingPublic.data.some((s: any) => s.id === songId), 'Pending song hidden from the public list');
+    check((await adminBrowser.req('/api/songs?approvedOnly=false')).data.some((s: any) => s.id === songId), 'Pending song visible to staff');
+    check((await anon.req(`/api/songs/${songId}/stream`)).status === 403, 'Pending song cannot be streamed publicly');
+    check((await listener.req(`/api/songs/${songId}/stream`)).status === 200, 'Artist can preview their own pending song');
+    check((await anon.req(`/api/lyrics/${songId}`)).status === 404, 'Pending lyrics hidden from the public');
+    check((await listener.req('/api/lyrics/song-1', { method: 'POST', json: { plainText: 'hijack' } })).status === 403, "Artist cannot edit another artist's lyrics");
+    check((await listener.req(`/api/lyrics/${songId}`, { method: 'POST', json: { plainText: 'ጥቁር ሰው', lrcLines: [{ time: 1, text: 'ጥቁር ሰው' }] } })).status === 200, 'Artist can edit their own lyrics');
+
+    const pending = await adminBrowser.req('/api/admin/pending-approvals');
+    check(pending.data.pendingSongs.some((s: any) => s.id === songId) && pending.data.pendingLyrics.some((l: any) => l.songId === songId), 'Pending song and lyrics appear in the admin queue');
+    check((await adminBrowser.req(`/api/admin/songs/${songId}/approve`, { method: 'PATCH' })).status === 200, 'Admin approved the song');
+    const lyr = pending.data.pendingLyrics.find((l: any) => l.songId === songId);
+    check((await adminBrowser.req('/api/admin/moderate-lyrics', { method: 'POST', json: { lyricsId: lyr?.id, approve: true } })).status === 200, 'Admin approved the lyrics');
+    const stream = await anon.req(`/api/songs/${songId}/stream?quality=192k`);
+    check(stream.status === 200 && stream.data.streamUrl, 'Approved song streams publicly', stream.data);
+    check((await anon.req(`/api/lyrics/${songId}`)).status === 200, 'Approved lyrics are public');
+
+    // A second upload gets rejected and leaves the queue.
+    const form2 = new FormData();
+    form2.append('audioFile', tinyWav(), 'b.wav');
+    form2.append('title', 'Rejected One');
+    const up2 = await listener.req('/api/artist/upload-song', { method: 'POST', body: form2 });
+    const rej = await adminBrowser.req('/api/admin/moderate-song', { method: 'POST', json: { songId: up2.data.song?.id, approve: false, reason: 'Poor audio' } });
+    check(rej.status === 200 && rej.data.song?.approved === false, 'Admin rejected a song');
+    const afterRej = await adminBrowser.req('/api/admin/pending-approvals');
+    check(!afterRej.data.pendingSongs.some((s: any) => s.id === up2.data.song?.id), 'Rejected song leaves the pending queue');
+
+    console.log('\n9️⃣  Plays, library, search');
+    const p1 = await anon.req(`/api/songs/${songId}/play`, { method: 'POST' });
+    const p2 = await anon.req(`/api/songs/${songId}/play`, { method: 'POST' });
+    check(p1.data.playCount === 1 && p2.data.counted === false, 'Rapid repeat plays are not double-counted', [p1.data, p2.data]);
+    check((await prisma.playEvent.count({ where: { songId } })) === 1, 'Play recorded as a PlayEvent row');
+
+    const pl = await listener.req('/api/playlists', { method: 'POST', json: { title: 'Ethio-Jazz Favorites', songIds: [songId, 'does-not-exist'] } });
+    check(pl.status === 201 && pl.data.songIds?.length === 1, 'Playlist created; unknown song ids dropped', pl.data);
+    check((await listener.req(`/api/playlists/${pl.data.id}/songs`, { method: 'POST', json: { songId: 'song-1' } })).data.songIds?.length === 2, 'Song added to own playlist');
+    check((await escalate.req(`/api/playlists/${pl.data.id}/songs`, { method: 'POST', json: { songId: 'song-3' } })).status === 403, "Cannot add to someone else's playlist");
+    check((await anon.req(`/api/playlists/${pl.data.id}`)).status === 404, 'Private playlist hidden from others');
+    const myLists = await listener.req('/api/playlists');
+    check(Array.isArray(myLists.data) && myLists.data.length === 1, 'Playlists persisted and listed for the owner');
+
+    const like = await listener.req(`/api/songs/${songId}/like`, { method: 'POST' });
+    const likes = await listener.req('/api/user/likes');
+    check(like.data.liked === true && likes.data[0]?.song?.id === songId, 'Like persisted with song details');
+    const follow = await listener.req('/api/artists/artist-1/follow', { method: 'POST' });
+    const a1 = await anon.req('/api/artists/artist-1');
+    check(follow.data.following === true && a1.data.followers === 1, 'Follow persisted; follower count is real');
+    check((await listener.req('/api/artists/nope/follow', { method: 'POST' })).status === 404, 'Following a missing artist returns 404');
+
+    console.log('\n📊 Artist Studio stats');
+    check(parseFfmpegDuration('  Duration: 00:03:25.52, start: 0.000000') === 206 && parseFfmpegDuration('no duration') === null, 'ffmpeg duration parsed');
+    const uploaded = await prisma.song.findUnique({ where: { id: songId } });
+    check(uploaded?.duration === 1, 'Uploaded song stores its real length (not the 3:30 placeholder)', uploaded?.duration);
+    check((await anon.req('/api/artist/stats')).status === 401, 'Stats require sign-in');
+    check((await escalate.req('/api/artist/stats')).status === 403, 'Listeners cannot read artist stats');
+    process.env.GEO_COUNTRY_HEADER = 'cf-ipcountry';
+    const geoPlay = await adminBrowser.req(`/api/songs/${songId}/play`, { method: 'POST', headers: { 'cf-ipcountry': 'ET' } });
+    const spoof = await prisma.playEvent.findFirst({ where: { songId, userId: { not: null } } });
+    check(geoPlay.data.counted === true && spoof?.country === 'ET', 'Play stores the CDN-reported country', spoof?.country);
+    delete process.env.GEO_COUNTRY_HEADER;
+    const st = await listener.req('/api/artist/stats');
+    const tt = st.data.totals;
+    check(
+      st.status === 200 && st.data.artist?.stageName === 'Teddy Test' && st.data.rangeDays === 28 && st.data.series?.length === 28,
+      'Artist sees their own stats (28 days by default)',
+      st.data.artist
+    );
+    check(tt?.plays === 2 && tt?.listeners === 2 && tt?.allTimePlays === 2 && st.data.series[27].plays === 2, 'Plays and unique listeners come from real play events', tt);
+    check(tt?.likes === 1 && tt?.newLikes === 1 && tt?.songs?.live === 1 && tt?.songs?.rejected === 1, 'Likes and song statuses are real', tt);
+    check(st.data.topSongs?.[0]?.id === songId && st.data.topSongs[0].plays === 2, 'Top song is the played one');
+    check(st.data.audience?.signedIn === 1 && st.data.audience?.guests === 1, 'Signed-in vs guest listeners split');
+    check(st.data.countries?.some((c: any) => c.country === 'ET' && c.plays === 1) && st.data.countries?.some((c: any) => c.country === null), 'Plays grouped by country (unknown kept separate)');
+    check(st.data.hourly?.length === 24 && st.data.hourly.reduce((a: number, b: number) => a + b, 0) === 2, 'Plays by hour of day');
+    check((await listener.req('/api/artist/stats?days=7')).data.series?.length === 7 && (await listener.req('/api/artist/stats?days=5')).data.rangeDays === 28, 'Only allowed ranges accepted');
+    const other = await listener.req('/api/artist/stats?artistId=artist-1');
+    check(other.data.artist?.stageName === 'Teddy Test', "An artist can't read another artist's stats via artistId");
+    const staffView = await adminBrowser.req(`/api/artist/stats?artistId=${st.data.artist?.id}`);
+    check(staffView.status === 200 && staffView.data.totals?.plays === 2, 'Staff can view any artist\'s stats');
+
+    const onboard = await listener.req('/api/onboarding/save', { method: 'POST', json: { language: 'om', genres: ['Tizita'], artists: [] } });
+    check(onboard.status === 200 && onboard.data.user?.settings?.language === 'om', 'Onboarding saved to own account');
+    const settings = await listener.req('/api/user/settings', { method: 'PATCH', json: { dataSaver: false, preferredQuality: '192k' } });
+    check(settings.data.user?.settings?.dataSaver === false && settings.data.user?.settings?.preferredQuality === '192k', 'Playback settings persisted');
+
+    const search = await anon.req(`/api/search?q=${encodeURIComponent('ጥቁር')}`);
+    check(search.status === 200 && search.data.songs.some((s: any) => s.id === songId), 'Amharic search finds the song');
+    const artistSearch = await anon.req('/api/search?q=Teddy%20Test');
+    check(artistSearch.data.artists.some((a: any) => a.id === artistId), 'Search finds artist profiles');
+    const leaked = JSON.stringify([search.data, artistSearch.data]);
+    check(!leaked.includes('passwordHash') && !leaked.includes('@zema.test'), 'Search results leak no emails or password hashes');
+
+    console.log('\n🔟 Reports, tickets, users, audit');
+    const report = await listener.req('/api/reports', { method: 'POST', json: { type: 'song', targetId: 'song-2', reason: 'Not the real artist' } });
+    check(report.status === 201, 'User reported a song');
+    const queue = await adminBrowser.req('/api/admin/moderation-queue');
+    const qItem = queue.data.find((i: any) => i.id === report.data.id);
+    check(qItem && qItem.risk && qItem.time, 'Report appears in the moderation queue');
+    await adminBrowser.req(`/api/admin/moderation-queue/${report.data.id}/action`, { method: 'POST', json: { action: 'reject' } });
+    check(!(await anon.req('/api/songs')).data.some((s: any) => s.id === 'song-2'), 'Upheld report takes the song down');
+
+    const ticket = await listener.req('/api/support/tickets', { method: 'POST', json: { title: 'Cannot download', category: 'SYSTEM', description: 'Offline mode fails' } });
+    check(ticket.status === 201 && ticket.data.ticketNo?.startsWith('TK-') && !('internalNotes' in ticket.data), 'User opened a support ticket');
+    const upd = await adminBrowser.req(`/api/admin/support-tickets/${ticket.data.id}`, { method: 'PATCH', json: { status: 'Resolved', reply: 'Fixed!', internalNote: 'cache bug' } });
+    check(upd.data.status === 'Resolved' && upd.data.messages?.length === 1 && upd.data.internalNotes?.length === 1, 'Staff replied and resolved the ticket');
+    const mine = await listener.req('/api/support/tickets');
+    check(mine.data[0]?.messages?.[0]?.text === 'Fixed!' && !('internalNotes' in mine.data[0]), 'User sees the reply but not internal notes');
+
+    const users = await adminBrowser.req(`/api/admin/users?q=${encodeURIComponent('mallory')}`);
+    const mallory = users.data[0];
+    check(mallory?.email === `mallory_${RUN}@zema.test` && !('passwordHash' in mallory), 'Admin can search users (no hashes)');
+    check((await adminBrowser.req(`/api/admin/users/${superLogin.data.user.id}/status`, { method: 'PATCH', json: { status: 'suspended' } })).status === 403, 'Admin cannot suspend the superadmin');
+    await adminBrowser.req(`/api/admin/users/${mallory.id}/status`, { method: 'PATCH', json: { status: 'suspended' } });
+    check((await escalate.req('/api/auth/refresh', { method: 'POST' })).status === 401, 'Suspended user is signed out immediately');
+    check((await new Browser().signIn(`mallory_${RUN}@zema.test`, 'mallory-pass-123')).status === 403, 'Suspended user cannot sign in');
+
+    // Demotion takes effect on admin routes immediately (DB role check), not after 15 minutes.
+    await superadmin.req('/api/admin/users/role', { method: 'PATCH', json: { email: adminEmail, role: 'listener' } });
+    check((await adminBrowser.req('/api/admin/metrics')).status === 403, 'Demoted admin loses admin access immediately');
+    await superadmin.req('/api/admin/users/role', { method: 'PATCH', json: { email: adminEmail, role: 'admin' } });
+
+    const metrics = await adminBrowser.req('/api/admin/metrics');
+    check(metrics.data.totalUsers >= 6 && metrics.data.plays24h === 2 && typeof metrics.data.pending?.songs === 'number', 'Metrics computed from real data', metrics.data);
+    const plays = await adminBrowser.req('/api/admin/analytics/plays?days=7');
+    check(plays.data.series?.length === 7 && plays.data.series[6].plays === 2, 'Daily plays series is real', plays.data.series);
+    const health = await adminBrowser.req('/api/admin/system-health');
+    check(health.data.database?.ok === true && typeof health.data.database.latencyMs === 'number', 'System health checks the real database');
+    check((await adminBrowser.req('/api/admin/audit-logs')).status === 403, 'Audit log is superadmin-only');
+    const logs = await superadmin.req('/api/admin/audit-logs');
+    const actions = new Set((logs.data || []).map((l: any) => l.action));
+    check(['APPROVE_ARTIST_APPLICATION', 'APPROVE_SONG', 'REJECT_SONG', 'SUSPEND_USER', 'CHANGE_USER_ROLE'].every((a) => actions.has(a)), 'Staff actions are recorded in the audit log', [...actions]);
+
+    const ann = await adminBrowser.req('/api/admin/announcements', { method: 'POST', json: { title: 'New feature', body: 'Offline mode!', targetRole: 'artist' } });
+    check(ann.status === 201, 'Admin posted an announcement');
+    check((await listener.req('/api/announcements')).data.some((a: any) => a.id === ann.data.id), 'Targeted announcement visible to artists');
+    const listenerOnly = new Browser();
+    await listenerOnly.signUp('Plain Listener', `plain_${RUN}@zema.test`, 'plain-pass-123');
+    check(!(await listenerOnly.req('/api/announcements')).data.some((a: any) => a.id === ann.data.id), 'Artist-only announcement hidden from listeners');
+
+    console.log('\n💳 Payments (fake Chapa)');
+    const buyer = new Browser();
+    await buyer.signUp('Pro Buyer', `buyer_${RUN}@zema.test`, 'buyer-pass-123');
+    check((await buyer.req('/api/ai/generate-music', { method: 'POST', json: { prompt: 'x' } })).data.code === 'PRO_REQUIRED', 'Not Pro before paying');
+    const plans = await anon.req('/api/payments/plans');
+    check(plans.data.configured === true && plans.data.plans.length === 2, 'Plans listed', plans.data);
+    const unverifiedCheckout = await buyer.req('/api/payments/checkout', { method: 'POST', json: { plan: 'pro_monthly' } });
+    check(unverifiedCheckout.data.code === 'EMAIL_NOT_VERIFIED', 'Unverified email cannot start a payment');
+    await confirmEmail(`buyer_${RUN}@zema.test`);
+    check((await buyer.req('/api/payments/checkout', { method: 'POST', json: { plan: 'free_lunch' } })).status === 400, 'Unknown plan rejected');
+    const checkout = await buyer.req('/api/payments/checkout', { method: 'POST', json: { plan: 'pro_monthly' } });
+    check(checkout.status === 201 && checkout.data.checkoutUrl?.includes(checkout.data.txRef), 'Checkout returns a Chapa URL', checkout.data);
+    const txRef = checkout.data.txRef;
+
+    const early = await buyer.req(`/api/payments/verify/${txRef}`, { method: 'POST' });
+    check(early.data.status === 'pending' && early.data.user?.isPro === false, 'Unpaid transaction does not grant Pro', early.data);
+    const forgedCallback = await anon.req(`/api/payments/chapa/callback?trx_ref=${txRef}&status=success`);
+    check(forgedCallback.data.status === 'pending', 'Forged "success" callback ignored (re-verified with Chapa)', forgedCallback.data);
+    check((await listenerOnly.req(`/api/payments/verify/${txRef}`, { method: 'POST' })).status === 404, "Can't verify someone else's payment");
+
+    chapaTx.get(txRef)!.paidAmount = 450;
+    const paid = await buyer.req(`/api/payments/verify/${txRef}`, { method: 'POST' });
+    check(paid.data.status === 'success' && paid.data.user?.isPro === true, 'Verified payment grants Pro', paid.data);
+    const expiry1 = paid.data.user?.proExpiresAt;
+    await anon.req(`/api/payments/chapa/callback?trx_ref=${txRef}`);
+    await anon.req('/api/payments/chapa/webhook', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tx_ref: txRef }) });
+    const again = await buyer.req(`/api/payments/verify/${txRef}`, { method: 'POST' });
+    check(again.data.user?.proExpiresAt === expiry1, 'Callback + webhook + re-verify do not extend Pro twice');
+    const days = (new Date(expiry1).getTime() - Date.now()) / 86400_000;
+    check(days > 29.9 && days <= 30, 'Monthly plan grants 30 days', days);
+    const gen = await buyer.req('/api/ai/generate-music', { method: 'POST', json: { prompt: 'Tizita ballad' } });
+    check(gen.status === 200 && gen.data.track, 'Pro user can use AI music', gen.status);
+
+    const cheat = await buyer.req('/api/payments/checkout', { method: 'POST', json: { plan: 'pro_yearly' } });
+    chapaTx.get(cheat.data.txRef)!.paidAmount = 1; // paid 1 birr for a 4050 birr plan
+    const cheatRes = await buyer.req(`/api/payments/verify/${cheat.data.txRef}`, { method: 'POST' });
+    check(cheatRes.data.status === 'failed' && cheatRes.data.user?.proExpiresAt === expiry1, 'Underpayment rejected; Pro not extended', cheatRes.data);
+    const revenue = await superadmin.req('/api/admin/revenue-payouts');
+    check(revenue.data.totalPlatformRevenueEtb === 450 && revenue.data.successfulPayments === 1, 'Revenue report uses real payments', revenue.data);
+
+    console.log('\n📧 Email verification & password reset');
+    const v = new Browser();
+    const vEmail = `verify_${RUN}@zema.test`;
+    const vReg = await v.signUp('Verify Me', vEmail, 'verify-pass-123');
+    check(vReg.data.verificationEmailSent === true && vReg.data.user.emailVerified === false, 'Sign-up sends a confirmation email; account starts unverified');
+    const vTok = lastLink(vEmail, 'verify-email');
+    check(vTok && vTok.length >= 40, 'Confirmation email contains a long random link token');
+    check(!(await prisma.authToken.findFirst({ where: { tokenHash: vTok! } })), 'Raw token is not stored in the database (only its hash)');
+    check((await v.req('/api/auth/verify-email', { method: 'POST', json: { token: 'not-a-real-token' } })).status === 400, 'Invalid confirmation token rejected');
+    const resend = await v.req('/api/auth/resend-verification', { method: 'POST' });
+    const vTok2 = lastLink(vEmail, 'verify-email');
+    check(resend.status === 200 && vTok2 !== vTok, 'Resend issues a new link');
+    check((await v.req('/api/auth/verify-email', { method: 'POST', json: { token: vTok } })).status === 400, 'Older confirmation link stops working after a resend');
+    const vOk = await v.req('/api/auth/verify-email', { method: 'POST', json: { token: vTok2 } });
+    check(vOk.status === 200 && vOk.data.user.emailVerified === true, 'New link confirms the email');
+    check((await v.req('/api/auth/verify-email', { method: 'POST', json: { token: vTok2 } })).status === 400, 'Confirmation link works only once');
+    check((await v.req('/api/auth/me')).data.user.emailVerified === true, 'Verified status is persisted');
+
+    const before = testOutbox.length;
+    const fpUnknown = await anon.req('/api/auth/forgot-password', { method: 'POST', json: { email: `ghost_${RUN}@zema.test` } });
+    const fpKnown = await anon.req('/api/auth/forgot-password', { method: 'POST', json: { email: vEmail.toUpperCase() } });
+    check(fpUnknown.status === 200 && fpKnown.status === 200 && fpUnknown.data.message === fpKnown.data.message, 'Forgot-password answers identically for unknown and known emails');
+    check(testOutbox.length === before + 1, 'Only the real account gets a reset email');
+    const rTok = lastLink(vEmail, 'reset-password');
+    const otherDevice2 = new Browser();
+    await otherDevice2.signIn(vEmail, 'verify-pass-123');
+    check((await anon.req('/api/auth/reset-password', { method: 'POST', json: { token: rTok, newPassword: 'short' } })).status === 400, 'Reset rejects a too-short password (token not burned)');
+    const reset = await anon.req('/api/auth/reset-password', { method: 'POST', json: { token: rTok, newPassword: 'brand-new-pass-456' } });
+    check(reset.status === 200 && reset.setCookie.some((c) => c.startsWith('zema_token=')), 'Password reset with the emailed link signs the user in');
+    check((await anon.req('/api/auth/reset-password', { method: 'POST', json: { token: rTok, newPassword: 'another-pass-789' } })).status === 400, 'Reset link works only once');
+    check((await otherDevice2.req('/api/auth/refresh', { method: 'POST' })).status === 401, 'Reset signs out every other device');
+    check((await new Browser().signIn(vEmail, 'verify-pass-123')).status === 401, 'Old password no longer works');
+    check((await new Browser().signIn(vEmail, 'brand-new-pass-456')).status === 200, 'New password works');
+    const verifyTok = await prisma.authToken.findFirst({ where: { type: 'verify_email', usedAt: null } });
+    if (verifyTok) await prisma.authToken.update({ where: { id: verifyTok.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    const expUser = new Browser();
+    const expEmail = `expired_${RUN}@zema.test`;
+    await expUser.signUp('Expired', expEmail, 'expired-pass-123');
+    await prisma.authToken.updateMany({ where: { user: { email: expEmail } }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    check((await confirmEmail(expEmail)) === 400, 'Expired confirmation link rejected');
+
+    console.log('\n©️  Copyright claims');
+    const claimBase = {
+      claimantName: 'Mahmoud Ahmed',
+      claimantEmail: `rights_${RUN}@label.test`,
+      relationship: 'owner',
+      contentUrl: 'Upload on Zema',
+      originalWork: 'Original 1975 recording, released on Kaifa Records',
+      details: 'The full master recording was uploaded without permission.',
+      signature: 'mahmoud  ahmed',
+      goodFaith: true,
+      accurate: true,
+    };
+    check((await anon.req('/api/copyright-claims', { method: 'POST', json: { claimantName: 'x' } })).status === 400, 'Incomplete claim rejected');
+    check((await anon.req('/api/copyright-claims', { method: 'POST', json: { ...claimBase, signature: 'Someone Else' } })).status === 400, 'Signature must match the claimant name');
+    check((await anon.req('/api/copyright-claims', { method: 'POST', json: { ...claimBase, accurate: false } })).status === 400, 'Both sworn statements required');
+    const claim1 = await anon.req('/api/copyright-claims', { method: 'POST', json: { ...claimBase, songId } });
+    check(claim1.status === 201 && /^CR-[0-9A-F]{8}$/.test(claim1.data.reference || ''), 'Claim filed with a reference', claim1.data);
+    check(testOutbox.some((m) => m.to === claimBase.claimantEmail && m.subject.includes(claim1.data.reference)), 'Claimant gets a receipt email');
+    const claim2 = await anon.req('/api/copyright-claims', { method: 'POST', json: { ...claimBase, contentUrl: 'A song called "Ere Mela Mela" by someone' } });
+    check(claim2.status === 201, 'Claim without a linked song accepted');
+    check((await anon.req('/api/copyright-claims', { method: 'POST', json: claimBase })).status === 429, 'Claim form is rate-limited');
+    const ccAnon = await new Browser().req('/api/admin/copyright-claims');
+    const ccArtist = await listener.req('/api/admin/copyright-claims');
+    check(ccAnon.status === 401 && ccArtist.status === 403, 'Only staff can read claims', [ccAnon.status, ccArtist.status, ccArtist.data]);
+    const queueC = await adminBrowser.req('/api/admin/copyright-claims');
+    const c1 = queueC.data.find((c: any) => c.reference === claim1.data.reference);
+    const c2 = queueC.data.find((c: any) => c.reference === claim2.data.reference);
+    check(c1?.song?.id === songId && c2 && c2.songId === null, 'Staff see claims; the linked song is resolved', queueC.data?.length);
+    check((await adminBrowser.req(`/api/admin/copyright-claims/${c2.id}/decision`, { method: 'POST', json: { decision: 'rejected' } })).status === 400, 'Rejecting needs a reason');
+    check((await adminBrowser.req(`/api/admin/copyright-claims/${c2.id}/decision`, { method: 'POST', json: { decision: 'upheld' } })).status === 400, "Can't uphold before the song is linked");
+    const upheld = await adminBrowser.req(`/api/admin/copyright-claims/${c1.id}/decision`, { method: 'POST', json: { decision: 'upheld', note: 'Confirmed with the label' } });
+    const takenDown = await prisma.song.findUnique({ where: { id: songId } });
+    check(upheld.status === 200 && takenDown?.approved === false && takenDown?.moderationStatus === 'rejected', 'Upheld claim takes the song down', upheld.data);
+    check((await anon.req(`/api/songs/${songId}/stream`)).status === 403, 'Taken-down song no longer streams');
+    check(testOutbox.some((m) => m.to === claimBase.claimantEmail && m.subject.startsWith('Decision')) && testOutbox.some((m) => m.to === listenerEmail && m.subject.includes('was removed')), 'Claimant and artist are emailed');
+    check(Boolean(await prisma.auditLog.findFirst({ where: { action: 'COPYRIGHT_TAKEDOWN', targetId: songId } })), 'Takedown is in the audit log');
+    check((await adminBrowser.req(`/api/admin/copyright-claims/${c1.id}/decision`, { method: 'POST', json: { decision: 'rejected', note: 'x' } })).status === 409, 'A claim can only be decided once');
+    check((await adminBrowser.req(`/api/admin/copyright-claims/${c2.id}/decision`, { method: 'POST', json: { decision: 'rejected', note: 'No such song on Zema' } })).status === 200, 'Claim rejected with a reason');
+
+    console.log('\n🗑️  Account deletion');
+    const buyerId = (await buyer.req('/api/auth/me')).data.user.id;
+    check((await buyer.req('/api/auth/delete-account', { method: 'POST', json: { password: 'buyer-pass-123' } })).status === 400, 'Deletion needs typed confirmation');
+    check((await buyer.req('/api/auth/delete-account', { method: 'POST', json: { password: 'wrong-pass', confirm: 'DELETE' } })).status === 401, 'Deletion needs the right password');
+    check((await superadmin.req('/api/auth/delete-account', { method: 'POST', json: { password: process.env.BOOTSTRAP_SUPERADMIN_PASSWORD, confirm: 'DELETE' } })).status === 400, 'Staff cannot self-delete');
+    const del = await buyer.req('/api/auth/delete-account', { method: 'POST', json: { password: 'buyer-pass-123', confirm: 'DELETE' } });
+    check(del.status === 200 && (await buyer.req('/api/auth/me')).status === 401, 'Account deleted and signed out');
+    check((await prisma.user.count({ where: { id: buyerId } })) === 0, 'User row removed');
+    const keptPayments = await prisma.payment.findMany({ where: { userId: null, status: 'success' } });
+    check(keptPayments.length >= 1, 'Payment records kept without the user (accounting)', keptPayments.length);
+    check((await new Browser().signIn(`buyer_${RUN}@zema.test`, 'buyer-pass-123')).status === 401, 'Deleted account cannot sign in');
+
+    console.log('\n💰 Artist royalties');
+    check(splitLargestRemainder(10, [1, 1, 1]).reduce((a, b) => a + b, 0) === 10 && splitLargestRemainder(0, [5]).join() === '0', 'Pool split always adds up exactly');
+    check(monthBounds('2020-01').start.toISOString() === '2019-12-31T21:00:00.000Z', 'Months are in Addis Ababa time');
+    // A controlled month: Jan 2020 (Addis time).
+    const jan = monthBounds('2020-01');
+    const at = (day: number, hour = 12) => new Date(jan.start.getTime() + (day - 1) * 86400_000 + hour * 3600_000);
+    await prisma.payment.createMany({
+      data: [
+        { txRef: `roy-m-${RUN}`, plan: 'pro_monthly', amount: 450, status: 'success', verifiedAt: jan.start }, // 30 of its 30 days in January
+        { txRef: `roy-y-${RUN}`, plan: 'pro_yearly', amount: 4050, status: 'success', verifiedAt: new Date(jan.start.getTime() - 14 * 86400_000) }, // 31 of 365 days
+      ],
+    });
+    // (Created directly: the sign-up rate limit for this test IP is used up by now.)
+    const fanUser = await createUser({ name: 'Royalty Fan', email: `royfan_${RUN}@zema.test`, emailVerified: true });
+    const a3User = await createUser({ name: 'Artist Three', email: `roy3_${RUN}@zema.test`, passwordHash: await hashPassword('roy3-pass-123'), role: 'artist', emailVerified: true });
+    await prisma.artist.update({ where: { id: 'artist-3' }, data: { userId: a3User.id } });
+    const royArtist = new Browser();
+    check((await royArtist.signIn(`roy3_${RUN}@zema.test`, 'roy3-pass-123')).status === 200, 'Royalty test artist signed in');
+    const songOf = async (artistId: string) => (await prisma.song.findFirst({ where: { artistId } }))!.id;
+    const [s1, s2, s3] = [await songOf('artist-1'), await songOf('artist-2'), await songOf('artist-3')];
+    const ev = (songId: string, userId: string | null, day: number) => ({ songId, userId, listenerKey: `${userId ?? 'guest'}-${day}-${Math.random()}`, createdAt: at(day) });
+    await prisma.playEvent.createMany({
+      data: [
+        ev(s1, fanUser!.id, 2), ev(s1, fanUser!.id, 3), ev(s1, fanUser!.id, 4), // artist-1: 3 counted
+        ev(s2, fanUser!.id, 5), ...[1, 2, 3, 4, 5].map((d) => ev(s2, null, d)), // artist-2: 1 counted, 5 guest plays ignored
+        ev(s3, fanUser!.id, 6), ev(s3, a3User.id, 7), ev(s3, a3User.id, 8), // artist-3: 1 counted, own plays ignored
+        ev(s1, fanUser!.id, 0), // 31 Dec 2019 12:00 Addis: previous month
+      ],
+    });
+    delete process.env.ARTIST_REVENUE_SHARE_PERCENT;
+    const preview0 = await superadmin.req('/api/admin/royalties?period=2020-01');
+    const expectedRevenue = Math.floor(45000 + (405000 * 31) / 365);
+    check(preview0.data.sharePercent === null && preview0.data.statement.revenueSantim === expectedRevenue && preview0.data.statement.poolSantim === 0, 'Revenue spread over the days paid for; no pool until the share is set', preview0.data.statement);
+    check((await superadmin.req('/api/admin/royalties/2020-01/close', { method: 'POST' })).status === 400, "Can't close a month before the artist share is set");
+    check((await adminBrowser.req('/api/admin/royalties?period=2020-01')).status === 403, 'Only superadmins see royalties');
+    process.env.ARTIST_REVENUE_SHARE_PERCENT = '60';
+    const preview = (await superadmin.req('/api/admin/royalties?period=2020-01')).data.statement;
+    const byArtist = Object.fromEntries(preview.artists.map((a: any) => [a.artistId, a]));
+    const pool = Math.floor((expectedRevenue * 60) / 100);
+    check(preview.poolSantim === pool && preview.totalPlays === 5, 'Pool = share × revenue; only counted plays', [preview.poolSantim, preview.totalPlays]);
+    check(byArtist['artist-1']?.plays === 3 && byArtist['artist-2']?.plays === 1 && byArtist['artist-3']?.plays === 1, 'Guest plays and self-plays are not counted');
+    check(preview.artists.reduce((a: number, x: any) => a + x.amountSantim, 0) === pool && byArtist['artist-1'].amountSantim === Math.ceil((pool * 3) / 5), 'Earnings split by plays and add up to the pool');
+    check((await superadmin.req(`/api/admin/royalties/${periodOf(Date.now())}/close`, { method: 'POST' })).status === 400, "The current month can't be closed yet");
+    const closedJan = await superadmin.req('/api/admin/royalties/2020-01/close', { method: 'POST' });
+    check(closedJan.status === 201 && closedJan.data.statement.closed && closedJan.data.statement.artists.length === 3, 'Month closed into 3 payouts', closedJan.data);
+    check((await superadmin.req('/api/admin/royalties/2020-01/close', { method: 'POST' })).status === 409, 'A month can only be closed once');
+    process.env.ARTIST_REVENUE_SHARE_PERCENT = '90';
+    check((await superadmin.req('/api/admin/royalties?period=2020-01')).data.statement.poolSantim === pool, 'Closed months are frozen (changing the share later does not change them)');
+    process.env.ARTIST_REVENUE_SHARE_PERCENT = '60';
+    const earn = await royArtist.req('/api/artist/earnings');
+    const janStmt = earn.data.statements?.find((x: any) => x.period === '2020-01');
+    check(earn.status === 200 && janStmt?.amountSantim === byArtist['artist-3'].amountSantim && janStmt.status === 'pending' && earn.data.totals.unpaidSantim === janStmt.amountSantim, 'Artist sees their own statement', earn.data);
+    check(!JSON.stringify(earn.data).includes('artist-1') && !('poolSantim' in (earn.data.estimates?.[0] || {})), "Artist doesn't see other artists' earnings or platform revenue");
+    const listenerEarn = await listenerOnly.req('/api/artist/earnings');
+    check(listenerEarn.status === 403, 'Listeners have no earnings page', listenerEarn.status);
+    check((await superadmin.req(`/api/admin/payouts/${janStmt.id}/paid`, { method: 'POST', json: {} })).status === 400, 'Marking paid needs a transfer reference');
+    check((await adminBrowser.req(`/api/admin/payouts/${janStmt.id}/paid`, { method: 'POST', json: { reference: 'x' } })).status === 403, 'Only superadmins record payouts');
+    check((await superadmin.req(`/api/admin/payouts/${janStmt.id}/paid`, { method: 'POST', json: { reference: 'TELEBIRR-123' } })).status === 200, 'Payout marked paid');
+    check((await superadmin.req(`/api/admin/payouts/${janStmt.id}/paid`, { method: 'POST', json: { reference: 'again' } })).status === 409, 'A payout can only be paid once');
+    const earn2 = await royArtist.req('/api/artist/earnings');
+    check(earn2.data.statements.find((x: any) => x.period === '2020-01')?.paymentReference === 'TELEBIRR-123' && earn2.data.totals.paidSantim === janStmt.amountSantim, 'Artist sees the payment and its reference');
+    const rev = await superadmin.req('/api/admin/revenue-payouts');
+    check(rev.data.pendingArtistPayoutsEtb === Math.round((pool - janStmt.amountSantim) / 100), 'Revenue page shows unpaid artist payouts', rev.data.pendingArtistPayoutsEtb);
+    delete process.env.ARTIST_REVENUE_SHARE_PERCENT;
+
+    console.log('\n🚪 Logout');
+    await listener.req('/api/auth/logout', { method: 'POST' });
+    check((await listener.req('/api/auth/me')).status === 401, 'Session cleared after logout');
+
+    const artistAgain = new Browser();
+    await artistAgain.signIn(listenerEmail, listenerPassword);
+    const artistRow = await prisma.artist.findFirst({ where: { stageName: 'Teddy Test' } });
+    check((await artistAgain.req('/api/auth/delete-account', { method: 'POST', json: { password: listenerPassword, confirm: 'DELETE' } })).status === 200, 'Artist deleted their account');
+    const orphan = await prisma.artist.findUnique({ where: { id: artistRow!.id }, include: { songs: true } });
+    check(orphan?.userId === null && orphan.songs.length > 0 && orphan.songs.every((x) => !x.approved), "Artist's songs are taken off Zema; records kept");
+
+    console.log(failures === 0 ? `\n🎉 [SUCCESS] All ${passes} E2E checks passed.\n` : `\n❌ [FAILED] ${failures} of ${passes + failures} check(s) failed.\n`);
+    if (failures) process.exitCode = 1;
+  } catch (error) {
+    console.error('\n❌ [E2E TEST CRASH]:', (error as Error).stack || (error as Error).message);
+    process.exitCode = 1;
+  } finally {
+    server.close();
+    chapa.close();
+    await prisma.$disconnect();
+    setTimeout(() => process.exit(process.exitCode ?? 0), 100);
+  }
+}
+
+run();

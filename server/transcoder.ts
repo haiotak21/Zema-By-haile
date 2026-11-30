@@ -15,6 +15,28 @@ export interface TranscodeResult {
     '192k': string;
   };
   hlsMasterUrl: string;
+  /** Length in whole seconds, read from the file. Null if it couldn't be determined. */
+  durationSec: number | null;
+}
+
+/** Reads the duration ffmpeg reports for a file ("Duration: 00:03:25.12"). ffmpeg exits non-zero with no output file; that's expected. */
+export async function probeDurationSec(filePath: string): Promise<number | null> {
+  if (!ffmpegPath) return null;
+  let stderr = '';
+  try {
+    const r = await execFileAsync(ffmpegPath, ['-hide_banner', '-i', filePath], { timeout: 20_000 });
+    stderr = String(r.stderr);
+  } catch (err: any) {
+    stderr = String(err?.stderr || '');
+  }
+  return parseFfmpegDuration(stderr);
+}
+
+export function parseFfmpegDuration(output: string): number | null {
+  const m = /Duration:\s*(\d+):(\d{2}):(\d{2}(?:\.\d+)?)/.exec(output);
+  if (!m) return null;
+  const sec = Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+  return Number.isFinite(sec) && sec > 0 ? Math.max(1, Math.round(sec)) : null;
 }
 
 export async function transcodeAndUploadTrack(songId: string, inputBuffer: Buffer): Promise<TranscodeResult> {
@@ -38,8 +60,11 @@ export async function transcodeAndUploadTrack(songId: string, inputBuffer: Buffe
     return {
       fileUrls: fileUrls as TranscodeResult['fileUrls'],
       hlsMasterUrl: fileUrls['64k'],
+      durationSec: null,
     };
   }
+
+  const durationSec = await probeDurationSec(inputFilePath);
 
   try {
     for (const br of bitrates) {
@@ -82,6 +107,7 @@ export async function transcodeAndUploadTrack(songId: string, inputBuffer: Buffe
     return {
       fileUrls: fileUrls as TranscodeResult['fileUrls'],
       hlsMasterUrl,
+      durationSec,
     };
   } catch (err) {
     console.error('❌ [TRANSCODER ERROR]:', (err as Error).message);
@@ -92,6 +118,7 @@ export async function transcodeAndUploadTrack(songId: string, inputBuffer: Buffe
     return {
       fileUrls: fileUrls as TranscodeResult['fileUrls'],
       hlsMasterUrl: fileUrls['64k'],
+      durationSec,
     };
   } finally {
     try {
