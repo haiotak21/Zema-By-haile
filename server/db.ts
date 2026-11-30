@@ -12,7 +12,17 @@ if (!process.env.DATABASE_URL) {
   process.exit(1);
 }
 
-const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: Number(process.env.DB_POOL_MAX || 10) });
+// Neon (and most hosted Postgres) silently drops idle connections. Without these settings the pool
+// hands out a dead socket and the next query fails with ECONNRESET / "socket disconnected before TLS".
+const pool = new pg.Pool({
+  connectionString: process.env.DATABASE_URL,
+  max: Number(process.env.DB_POOL_MAX || 10),
+  idleTimeoutMillis: 30_000, // close our idle connections before the server does
+  connectionTimeoutMillis: 15_000,
+  keepAlive: true,
+});
+// A dropped idle connection must not crash the server; the pool replaces it on the next query.
+pool.on('error', (err) => console.warn(`⚠️ [DATABASE]: idle connection dropped (${err.message})`));
 
 export const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
 
