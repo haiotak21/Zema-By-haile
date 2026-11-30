@@ -8,19 +8,26 @@ import { toSongDTO, toLyricsDTO, DEFAULT_COVER } from '../dto';
 import { transcodeAndUploadTrack } from '../transcoder';
 import { artistForUser, canManageSong } from './catalog';
 import { idDocUpload, prepareIdDocument, parseJsonField } from '../idDocuments';
+import { processProfilePhoto } from '../images';
 
 export const artistRouter = Router();
 
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024, files: 1 } });
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024, files: 2 } });
 
-// Multer errors (file too large, wrong field) would otherwise become an HTML 500.
+// Audio plus an optional cover image. Multer errors (file too large, wrong field) would otherwise be an HTML 500.
 const audioUpload = (req: Request, res: Response, next: NextFunction) => {
-  upload.single('audioFile')(req, res, (err: any) => {
+  upload.fields([
+    { name: 'audioFile', maxCount: 1 },
+    { name: 'coverArt', maxCount: 1 },
+  ])(req, res, (err: any) => {
     if (!err) return next();
-    if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'Audio file is too large (max 25 MB)' });
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(413).json({ error: 'A file is too large (max 25 MB). Export the song as MP3 (320 kbps is fine) and try again.' });
+    }
     return res.status(400).json({ error: `Upload failed: ${err.message}` });
   });
 };
+const uploadedFile = (req: Request, field: string) => (req.files as Record<string, Express.Multer.File[]> | undefined)?.[field]?.[0];
 
 const SCALES = ['tizita', 'bati', 'ambassel', 'anchihoye', 'modern'];
 
@@ -31,8 +38,19 @@ artistRouter.post(
   audioUpload,
   h(async (req, res) => {
     const b = req.body || {};
-    if (!req.file) return res.status(400).json({ error: 'Please attach an audio file' });
-    if (!req.file.mimetype.startsWith('audio/')) return res.status(400).json({ error: 'Only audio files can be uploaded' });
+    const audioFile = uploadedFile(req, 'audioFile');
+    if (!audioFile) return res.status(400).json({ error: 'Please attach an audio file' });
+    if (!audioFile.mimetype.startsWith('audio/')) return res.status(400).json({ error: 'Only audio files can be uploaded' });
+
+    // Cover art is checked and processed BEFORE the slow audio conversion, so a bad image fails fast.
+    let coverArtUrl = DEFAULT_COVER;
+    const coverFile = uploadedFile(req, 'coverArt');
+    let coverJpeg: Buffer | undefined;
+    if (coverFile) {
+      const processed = await processProfilePhoto(coverFile.buffer);
+      if (!processed.jpeg) return res.status(400).json({ error: `Cover art: ${processed.error}` });
+      coverJpeg = processed.jpeg;
+    }
 
     // Artists always upload as themselves; staff may upload on behalf of a specific artist.
     const artist =
@@ -48,7 +66,7 @@ artistRouter.post(
     const songId = crypto.randomUUID();
     let media;
     try {
-      media = await transcodeAndUploadTrack(songId, req.file.buffer);
+      media = await transcodeAndUploadTrack(songId, audioFile.buffer);
     } catch (err) {
       console.error('❌ Transcode/upload failed:', (err as Error).message);
       const storage = /storage|Could not store/i.test((err as Error).message);
@@ -57,6 +75,11 @@ artistRouter.post(
           ? 'Song uploads are temporarily unavailable. Please try again later.'
           : 'Could not process the audio file. Please try another file.',
       });
+    }
+
+    if (coverJpeg) {
+      const img = await prisma.profileImage.create({ data: { ownerId: req.user!.id, size: coverJpeg.length, data: coverJpeg } });
+      coverArtUrl = `/api/media/images/${img.id}`;
     }
 
     const lyricsText = str(b.lyricsText, 20000);
@@ -73,7 +96,7 @@ artistRouter.post(
         ...(media.durationSec ? { duration: media.durationSec } : {}), // else the schema default
         hlsMasterUrl: media.hlsMasterUrl,
         fileUrls: media.fileUrls as Prisma.InputJsonValue,
-        coverArtUrl: DEFAULT_COVER,
+        coverArtUrl,
         approved: false, // requires admin approval
         ...(lyricsText
           ? { lyric: { create: { content: lyricsText, status: 'pending', uploadedBy: req.user!.id } } }

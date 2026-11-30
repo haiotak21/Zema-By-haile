@@ -83,26 +83,10 @@ export async function transcodeAndUploadTrack(songId: string, inputBuffer: Buffe
       fileUrls[br] = await uploadMediaToR2(s3Key, transcodedBuffer, 'audio/mpeg');
     }
 
-    const hlsOutPath = path.join(tmpDir, 'master.m3u8');
-    await execFileAsync(ffmpegPath, [
-      '-y',
-      '-i', inputFilePath,
-      '-c:a', 'aac',
-      '-b:a', '128k',
-      '-hls_time', '6',
-      '-hls_list_size', '0',
-      '-f', 'hls',
-      hlsOutPath,
-    ]);
+    // The player streams these MP3 files directly (with automatic quality), so no HLS playlist is made.
+    const hlsMasterUrl = fileUrls['128k'];
 
-    let hlsMasterUrl = fileUrls['128k'];
-    if (fs.existsSync(hlsOutPath)) {
-      const hlsBuffer = fs.readFileSync(hlsOutPath);
-      const hlsS3Key = `tracks/${songId}/hls/master.m3u8`;
-      hlsMasterUrl = await uploadMediaToR2(hlsS3Key, hlsBuffer, 'application/x-mpegURL');
-    }
-
-    console.log(`✅ [FFMPEG TRANSCODER]: Transcoded track ${songId} into 32k, 64k, 128k, 192k & HLS master playlist!`);
+    console.log(`✅ [FFMPEG TRANSCODER]: Transcoded track ${songId} into 32k, 64k, 128k and 192k MP3`);
 
     return {
       fileUrls: fileUrls as TranscodeResult['fileUrls'],

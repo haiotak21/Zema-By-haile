@@ -17,6 +17,18 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
   const [coverArtUrl, setCoverArtUrl] = useState<string>(
     'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80'
   );
+  const [coverFile, setCoverFile] = useState<File | null>(null);
+  const [coverError, setCoverError] = useState<string | null>(null);
+
+  const handleCoverSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) return setCoverError('Use a JPG, PNG or WebP image.');
+    if (file.size > 25 * 1024 * 1024) return setCoverError('The image is too large (max 25 MB).');
+    setCoverError(null);
+    setCoverFile(file);
+    setCoverArtUrl(URL.createObjectURL(file));
+  };
 
   // Step 2: Metadata State
   const [trackTitle, setTrackTitle] = useState<string>('');
@@ -109,7 +121,8 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
       const form = new FormData();
       form.append('audioFile', audioFile);
       form.append('title', trackTitle || 'Untitled Ethiopian Harmony');
-      form.append('amharicTitle', amharicTitle || 'አዲስ ዜማ');
+      if (amharicTitle.trim()) form.append('amharicTitle', amharicTitle.trim());
+      if (coverFile) form.append('coverArt', coverFile, coverFile.name);
       form.append('genre', primaryGenre);
       form.append('scaleType', scaleType);
       form.append('albumTitle', albumTitle || 'Single');
@@ -288,7 +301,7 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
                 <div>
                   <p className="text-sm font-bold text-white">Audio Quality Checklist</p>
                   <p className="text-xs text-[#bac9cd]">
-                    Minimum 44.1kHz / 16-bit stereo. Maximum file size 250MB per master track.
+                    MP3, WAV, M4A or FLAC, up to 25 MB. For long songs, export as MP3 (320 kbps is fine).
                   </p>
                 </div>
               </div>
@@ -299,17 +312,20 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
               {/* Artwork Upload */}
               <div className="md:col-span-1 bg-[#201f22]/60 backdrop-blur-xl border border-[#3b494c]/30 p-6 rounded-2xl space-y-4">
                 <h4 className="font-bold text-lg text-white">Cover Art</h4>
-                <div className="aspect-square w-full bg-[#353437] rounded-xl flex flex-col items-center justify-center border border-[#3b494c] overflow-hidden group cursor-pointer relative">
+                <label className="aspect-square w-full bg-[#353437] rounded-xl flex flex-col items-center justify-center border border-[#3b494c] overflow-hidden group cursor-pointer relative">
+                  <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handleCoverSelect} />
                   <img
                     src={coverArtUrl}
                     alt="Cover Art"
-                    className="absolute inset-0 w-full h-full object-cover opacity-60 group-hover:opacity-80 transition-opacity"
+                    className={`absolute inset-0 w-full h-full object-cover transition-opacity ${coverFile ? 'opacity-100' : 'opacity-60 group-hover:opacity-80'}`}
                   />
-                  <div className="relative z-10 flex flex-col items-center bg-black/40 p-4 rounded-xl backdrop-blur-sm text-center">
+                  <div className={`relative z-10 flex flex-col items-center bg-black/50 p-4 rounded-xl backdrop-blur-sm text-center ${coverFile ? 'opacity-0 group-hover:opacity-100' : ''}`}>
                     <span className="material-symbols-outlined text-[#00daf6] mb-1">add_a_photo</span>
-                    <span className="text-xs font-mono text-white">Upload Cover (3000px SQ)</span>
+                    <span className="text-xs font-mono text-white">{coverFile ? 'Change cover' : 'Upload cover (square image)'}</span>
                   </div>
-                </div>
+                </label>
+                {coverError && <p role="alert" className="text-xs text-red-300">{coverError}</p>}
+                {!coverFile && <p className="text-xs text-[#859397]">Optional. Without a cover, Zema uses a default image.</p>}
                 <p className="text-xs text-[#bac9cd]">
                   No social media tags or explicit text allowed on official album artwork.
                 </p>

@@ -137,6 +137,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
 
     const onEnded = () => {
+      if (audio.src.startsWith('data:audio/wav;base64,UklGRiQAAAB')) return; // the silent unlock clip
       if (isRepeat) {
         audio.currentTime = 0;
         audio.play();
@@ -148,6 +149,22 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     audio.addEventListener('timeupdate', onTimeUpdate);
     audio.addEventListener('loadedmetadata', onLoadedMetadata);
     audio.addEventListener('ended', onEnded);
+
+    // iPhone/iPad Safari only lets sound start right after a tap. Songs start after a short network
+    // request, which can exceed that window, so on the first tap we play a silent clip once: from then
+    // on this audio element is allowed to play.
+    const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
+    const unlock = () => {
+      document.removeEventListener('touchend', unlock);
+      document.removeEventListener('pointerdown', unlock);
+      if (audio.src) return; // something is already playing
+      audio.src = SILENT_WAV;
+      audio.play().then(() => audio.pause()).catch(() => {}).finally(() => {
+        if (audio.src === SILENT_WAV) audio.removeAttribute('src');
+      });
+    };
+    document.addEventListener('touchend', unlock, { once: true });
+    document.addEventListener('pointerdown', unlock, { once: true });
 
     refreshOfflineTracks();
 
@@ -163,6 +180,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     netInfo()?.addEventListener?.('change', onNetChange);
 
     return () => {
+      document.removeEventListener('touchend', unlock);
+      document.removeEventListener('pointerdown', unlock);
       window.removeEventListener('offline', onNetChange);
       window.removeEventListener('online', onNetChange);
       netInfo()?.removeEventListener?.('change', onNetChange);

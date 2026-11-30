@@ -376,9 +376,22 @@ async function run() {
     form.append('genre', 'Ethio-Pop');
     form.append('artistId', 'artist-1'); // attempt to upload as a seed artist — must be ignored
     form.append('lyricsText', 'ጥቁር ሰው የነፃነት አርማ');
+    nodeFs.mkdirSync(`${process.cwd()}/scratch`, { recursive: true });
+    const coverPath = `${process.cwd()}/scratch/test-cover-${RUN}.png`;
+    nodeExecFileSync(ffmpegStatic as unknown as string, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=1200x900', '-frames:v', '1', coverPath]);
+    const coverBytes = nodeFs.readFileSync(coverPath);
+    nodeFs.rmSync(coverPath, { force: true });
+    const badCover = new FormData();
+    badCover.append('audioFile', tinyWav(), 'x.wav');
+    badCover.append('coverArt', new Blob([Buffer.from('not an image at all')], { type: 'image/png' }), 'c.png');
+    const badCoverRes = await listener.req('/api/artist/upload-song', { method: 'POST', body: badCover });
+    check(badCoverRes.status === 400 && /Cover art/.test(badCoverRes.data.error || ''), 'A broken cover image is rejected before the audio is processed', badCoverRes.data);
+    form.append('coverArt', new Blob([coverBytes], { type: 'image/png' }), 'cover.png');
     const upload = await listener.req('/api/artist/upload-song', { method: 'POST', body: form });
     check(upload.status === 201 && upload.data.song?.artistId === artistId, 'Upload credited to the signed-in artist, not the artistId in the body', upload.data);
     const songId = upload.data.song?.id;
+    const coverRes = await fetch(`${BASE_URL}${upload.data.song?.coverUrl}`);
+    check(upload.data.song?.coverUrl?.startsWith('/api/media/images/') && coverRes.status === 200 && coverRes.headers.get('content-type') === 'image/jpeg', 'Uploaded cover art is saved (square JPEG) and served', upload.data.song?.coverUrl);
     const mySongs = await listener.req('/api/artist/songs');
     check(mySongs.data.length === 1 && mySongs.data[0].id === songId, "Artist's own song list shows only their songs");
 
@@ -406,6 +419,7 @@ async function run() {
     form2.append('audioFile', tinyWav(), 'b.wav');
     form2.append('title', 'Rejected One');
     const up2 = await listener.req('/api/artist/upload-song', { method: 'POST', body: form2 });
+    check(up2.status === 201 && !up2.data.song?.amharicTitle && up2.data.song?.coverUrl && !up2.data.song.coverUrl.startsWith('/api/media/images/'), 'No Amharic title is invented; songs without a cover get the default');
     const rej = await adminBrowser.req('/api/admin/moderate-song', { method: 'POST', json: { songId: up2.data.song?.id, approve: false, reason: 'Poor audio' } });
     check(rej.status === 200 && rej.data.song?.approved === false, 'Admin rejected a song');
     const afterRej = await adminBrowser.req('/api/admin/pending-approvals');
