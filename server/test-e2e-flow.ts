@@ -8,10 +8,12 @@ import './test-env'; // must be the first import (see test-env.ts)
 import http from 'http';
 import { createApp } from './app';
 import { prisma } from './db';
-import { ensureBootstrapSuperadmin } from './users';
+import { ensureBootstrapSuperadmin, createUser } from './users';
+import { hashPassword } from './passwords';
 import { seed } from '../prisma/seed';
 import { testOutbox } from './email';
 import { parseFfmpegDuration } from './transcoder';
+import { splitLargestRemainder, monthBounds, periodOf } from './royalties';
 
 const PORT = 3008;
 const CHAPA_PORT = 3018;
@@ -621,6 +623,71 @@ async function run() {
     const keptPayments = await prisma.payment.findMany({ where: { userId: null, status: 'success' } });
     check(keptPayments.length >= 1, 'Payment records kept without the user (accounting)', keptPayments.length);
     check((await new Browser().signIn(`buyer_${RUN}@zema.test`, 'buyer-pass-123')).status === 401, 'Deleted account cannot sign in');
+
+    console.log('\n💰 Artist royalties');
+    check(splitLargestRemainder(10, [1, 1, 1]).reduce((a, b) => a + b, 0) === 10 && splitLargestRemainder(0, [5]).join() === '0', 'Pool split always adds up exactly');
+    check(monthBounds('2020-01').start.toISOString() === '2019-12-31T21:00:00.000Z', 'Months are in Addis Ababa time');
+    // A controlled month: Jan 2020 (Addis time).
+    const jan = monthBounds('2020-01');
+    const at = (day: number, hour = 12) => new Date(jan.start.getTime() + (day - 1) * 86400_000 + hour * 3600_000);
+    await prisma.payment.createMany({
+      data: [
+        { txRef: `roy-m-${RUN}`, plan: 'pro_monthly', amount: 450, status: 'success', verifiedAt: jan.start }, // 30 of its 30 days in January
+        { txRef: `roy-y-${RUN}`, plan: 'pro_yearly', amount: 4050, status: 'success', verifiedAt: new Date(jan.start.getTime() - 14 * 86400_000) }, // 31 of 365 days
+      ],
+    });
+    // (Created directly: the sign-up rate limit for this test IP is used up by now.)
+    const fanUser = await createUser({ name: 'Royalty Fan', email: `royfan_${RUN}@zema.test`, emailVerified: true });
+    const a3User = await createUser({ name: 'Artist Three', email: `roy3_${RUN}@zema.test`, passwordHash: await hashPassword('roy3-pass-123'), role: 'artist', emailVerified: true });
+    await prisma.artist.update({ where: { id: 'artist-3' }, data: { userId: a3User.id } });
+    const royArtist = new Browser();
+    check((await royArtist.signIn(`roy3_${RUN}@zema.test`, 'roy3-pass-123')).status === 200, 'Royalty test artist signed in');
+    const songOf = async (artistId: string) => (await prisma.song.findFirst({ where: { artistId } }))!.id;
+    const [s1, s2, s3] = [await songOf('artist-1'), await songOf('artist-2'), await songOf('artist-3')];
+    const ev = (songId: string, userId: string | null, day: number) => ({ songId, userId, listenerKey: `${userId ?? 'guest'}-${day}-${Math.random()}`, createdAt: at(day) });
+    await prisma.playEvent.createMany({
+      data: [
+        ev(s1, fanUser!.id, 2), ev(s1, fanUser!.id, 3), ev(s1, fanUser!.id, 4), // artist-1: 3 counted
+        ev(s2, fanUser!.id, 5), ...[1, 2, 3, 4, 5].map((d) => ev(s2, null, d)), // artist-2: 1 counted, 5 guest plays ignored
+        ev(s3, fanUser!.id, 6), ev(s3, a3User.id, 7), ev(s3, a3User.id, 8), // artist-3: 1 counted, own plays ignored
+        ev(s1, fanUser!.id, 0), // 31 Dec 2019 12:00 Addis: previous month
+      ],
+    });
+    delete process.env.ARTIST_REVENUE_SHARE_PERCENT;
+    const preview0 = await superadmin.req('/api/admin/royalties?period=2020-01');
+    const expectedRevenue = Math.floor(45000 + (405000 * 31) / 365);
+    check(preview0.data.sharePercent === null && preview0.data.statement.revenueSantim === expectedRevenue && preview0.data.statement.poolSantim === 0, 'Revenue spread over the days paid for; no pool until the share is set', preview0.data.statement);
+    check((await superadmin.req('/api/admin/royalties/2020-01/close', { method: 'POST' })).status === 400, "Can't close a month before the artist share is set");
+    check((await adminBrowser.req('/api/admin/royalties?period=2020-01')).status === 403, 'Only superadmins see royalties');
+    process.env.ARTIST_REVENUE_SHARE_PERCENT = '60';
+    const preview = (await superadmin.req('/api/admin/royalties?period=2020-01')).data.statement;
+    const byArtist = Object.fromEntries(preview.artists.map((a: any) => [a.artistId, a]));
+    const pool = Math.floor((expectedRevenue * 60) / 100);
+    check(preview.poolSantim === pool && preview.totalPlays === 5, 'Pool = share × revenue; only counted plays', [preview.poolSantim, preview.totalPlays]);
+    check(byArtist['artist-1']?.plays === 3 && byArtist['artist-2']?.plays === 1 && byArtist['artist-3']?.plays === 1, 'Guest plays and self-plays are not counted');
+    check(preview.artists.reduce((a: number, x: any) => a + x.amountSantim, 0) === pool && byArtist['artist-1'].amountSantim === Math.ceil((pool * 3) / 5), 'Earnings split by plays and add up to the pool');
+    check((await superadmin.req(`/api/admin/royalties/${periodOf(Date.now())}/close`, { method: 'POST' })).status === 400, "The current month can't be closed yet");
+    const closedJan = await superadmin.req('/api/admin/royalties/2020-01/close', { method: 'POST' });
+    check(closedJan.status === 201 && closedJan.data.statement.closed && closedJan.data.statement.artists.length === 3, 'Month closed into 3 payouts', closedJan.data);
+    check((await superadmin.req('/api/admin/royalties/2020-01/close', { method: 'POST' })).status === 409, 'A month can only be closed once');
+    process.env.ARTIST_REVENUE_SHARE_PERCENT = '90';
+    check((await superadmin.req('/api/admin/royalties?period=2020-01')).data.statement.poolSantim === pool, 'Closed months are frozen (changing the share later does not change them)');
+    process.env.ARTIST_REVENUE_SHARE_PERCENT = '60';
+    const earn = await royArtist.req('/api/artist/earnings');
+    const janStmt = earn.data.statements?.find((x: any) => x.period === '2020-01');
+    check(earn.status === 200 && janStmt?.amountSantim === byArtist['artist-3'].amountSantim && janStmt.status === 'pending' && earn.data.totals.unpaidSantim === janStmt.amountSantim, 'Artist sees their own statement', earn.data);
+    check(!JSON.stringify(earn.data).includes('artist-1') && !('poolSantim' in (earn.data.estimates?.[0] || {})), "Artist doesn't see other artists' earnings or platform revenue");
+    const listenerEarn = await listenerOnly.req('/api/artist/earnings');
+    check(listenerEarn.status === 403, 'Listeners have no earnings page', listenerEarn.status);
+    check((await superadmin.req(`/api/admin/payouts/${janStmt.id}/paid`, { method: 'POST', json: {} })).status === 400, 'Marking paid needs a transfer reference');
+    check((await adminBrowser.req(`/api/admin/payouts/${janStmt.id}/paid`, { method: 'POST', json: { reference: 'x' } })).status === 403, 'Only superadmins record payouts');
+    check((await superadmin.req(`/api/admin/payouts/${janStmt.id}/paid`, { method: 'POST', json: { reference: 'TELEBIRR-123' } })).status === 200, 'Payout marked paid');
+    check((await superadmin.req(`/api/admin/payouts/${janStmt.id}/paid`, { method: 'POST', json: { reference: 'again' } })).status === 409, 'A payout can only be paid once');
+    const earn2 = await royArtist.req('/api/artist/earnings');
+    check(earn2.data.statements.find((x: any) => x.period === '2020-01')?.paymentReference === 'TELEBIRR-123' && earn2.data.totals.paidSantim === janStmt.amountSantim, 'Artist sees the payment and its reference');
+    const rev = await superadmin.req('/api/admin/revenue-payouts');
+    check(rev.data.pendingArtistPayoutsEtb === Math.round((pool - janStmt.amountSantim) / 100), 'Revenue page shows unpaid artist payouts', rev.data.pendingArtistPayoutsEtb);
+    delete process.env.ARTIST_REVENUE_SHARE_PERCENT;
 
     console.log('\n🚪 Logout');
     await listener.req('/api/auth/logout', { method: 'POST' });

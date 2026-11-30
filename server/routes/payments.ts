@@ -18,7 +18,7 @@ export function getPlans() {
     pro_yearly: { id: 'pro_yearly', name: 'Zema Pro (Yearly)', amount: Number(process.env.PRO_YEARLY_ETB || 4050), currency: 'ETB', durationDays: 365 },
   } as const;
 }
-type PlanId = keyof ReturnType<typeof getPlans>;
+export type PlanId = keyof ReturnType<typeof getPlans>;
 
 
 /**

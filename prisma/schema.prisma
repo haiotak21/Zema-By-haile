@@ -305,16 +305,45 @@ model Announcement {
   createdAt  DateTime @default(now())
 }
 
+/// One artist's earnings for one closed royalty month.
 model RevenuePayout {
   id        String   @id @default(uuid())
   artistId  String
+  /// Whole birr (legacy field, = floor(amountSantim / 100)).
   amount    Int
-  status    String   @default("pending") // "pending" | "approved" | "completed"
+  /// Exact amount in santim (1 ETB = 100 santim).
+  amountSantim Int    @default(0)
+  /// Counted plays this amount is based on.
+  plays     Int      @default(0)
+  periodId  String?
+  status    String   @default("pending") // "pending" | "paid"
+  paidAt    DateTime?
+  paidBy    String?
+  /// Bank / telebirr transfer reference entered by the superadmin.
+  paymentReference String?
   createdAt DateTime @default(now())
 
-  artist Artist @relation(fields: [artistId], references: [id], onDelete: Restrict)
+  artist Artist         @relation(fields: [artistId], references: [id], onDelete: Restrict)
+  period RoyaltyPeriod? @relation(fields: [periodId], references: [id], onDelete: Restrict)
 
+  @@unique([periodId, artistId])
   @@index([artistId])
+}
+
+/// A closed royalty month (Addis Ababa time): the numbers are frozen when it's closed.
+model RoyaltyPeriod {
+  id            String   @id @default(uuid())
+  /// "YYYY-MM"
+  period        String   @unique
+  /// Pro revenue earned in this month (payments spread over the days they pay for), in santim.
+  revenueSantim Int
+  sharePercent  Float
+  poolSantim    Int
+  totalPlays    Int
+  closedBy      String
+  closedAt      DateTime @default(now())
+
+  payouts RevenuePayout[]
 }
 
 // -----------------------------------------------------------------------------

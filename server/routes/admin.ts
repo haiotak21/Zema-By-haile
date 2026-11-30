@@ -679,7 +679,7 @@ adminRouter.get(
         _sum: { amount: true },
         where: { status: 'success', verifiedAt: { gte: new Date(Date.now() - 30 * 86400_000) } },
       }),
-      prisma.revenuePayout.aggregate({ _sum: { amount: true }, where: { status: { in: ['pending', 'approved'] } } }),
+      prisma.revenuePayout.aggregate({ _sum: { amountSantim: true }, where: { status: { not: 'paid' } } }),
       prisma.payment.findMany({
         where: { status: 'success' },
         orderBy: { verifiedAt: 'desc' },
@@ -691,7 +691,7 @@ adminRouter.get(
       totalPlatformRevenueEtb: revenue._sum.amount ?? 0,
       successfulPayments: revenue._count,
       revenueLast30DaysEtb: payments30d._sum.amount ?? 0,
-      pendingArtistPayoutsEtb: pendingPayouts._sum.amount ?? 0,
+      pendingArtistPayoutsEtb: Math.round((pendingPayouts._sum.amountSantim ?? 0) / 100),
       paymentsConfigured: isChapaConfigured(),
       recentPayments: recent.map((p) => ({
         id: p.id,
@@ -702,7 +702,6 @@ adminRouter.get(
         user: p.user?.email ?? 'Deleted account',
         verifiedAt: p.verifiedAt,
       })),
-      payoutCycleStatus: 'MANUAL', // artist payouts are not automated yet
     });
   })
 );

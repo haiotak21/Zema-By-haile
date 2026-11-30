@@ -61,8 +61,9 @@ The following items are mandatory technical prerequisites that must be completed
 - Artist Studio dashboard and analytics on real play data; real song durations.
 - Terms of Service, Privacy Policy and Copyright pages; copyright takedown form with admin review, takedown and emails.
 - Artist applications require a proof-of-identity document (staff-only, every view audited, deleted after review).
+- Artist royalties: monthly pro-rata share of Pro revenue, closed by a superadmin into payouts; artists see estimates and statements.
 - Users can permanently delete their account (payment records are kept, detached, for accounting).
-- 183-check end-to-end test suite: `TEST_DATABASE_URL=… npm test`.
+- 205-check end-to-end test suite: `TEST_DATABASE_URL=… npm test`.
 
 ### 🔴 Still required before launch
 - **Revoke the Gemini API key** that was committed in `.env.example` history.
@@ -70,7 +71,8 @@ The following items are mandatory technical prerequisites that must be completed
 - **Real Chapa keys** (`CHAPA_SECRET_KEY`, `CHAPA_WEBHOOK_SECRET`) and a live test payment; set the webhook URL in the Chapa dashboard.
 - **Verify your domain in Resend** and set `EMAIL_FROM`; until then emails only reach the Resend account owner.
 - **Remove the demo seed** from any production database (real artist names with invented stats).
+- **Decide the artist revenue share** and set `ARTIST_REVENUE_SHARE_PERCENT`.
 - **Legal review**: fill in `src/config/legal.ts` (company name, address, contact emails) and have an Ethiopian lawyer review the Terms, Privacy and Copyright pages. Set up the `privacy@` / `copyright@` / `support@` inboxes they mention.
 
 ### 🟡 Not connected yet (shown as previews)
-Artist studio earnings/promotion/messages, admin ads, CDN sync, notifications, live chat, IP lists, report generator.
+Artist studio promotion/messages, admin ads, CDN sync, notifications, live chat, IP lists, report generator.
