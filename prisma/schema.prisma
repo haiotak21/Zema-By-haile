@@ -51,6 +51,7 @@ model User {
   playEvents   PlayEvent[]
   payments     Payment[]
   authTokens   AuthToken[]
+  notifications Notification[]
 
   @@index([phone])
 }
@@ -434,4 +435,26 @@ model ArtistIdDocument {
   createdAt     DateTime @default(now())
 
   application ArtistApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+}
+
+/// In-app notification shown in the bell (song approved, payout sent, new follower, …).
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String
+  /// e.g. "song_approved", "song_rejected", "application_approved", "payout_paid", "new_follower"
+  type      String
+  title     String
+  body      String    @default("")
+  /// App path to open when clicked, e.g. "/studio".
+  link      String?
+  /// What it's about (song id, follower id, …), for de-duplication. Not shown.
+  refId     String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+  @@index([userId, type, refId])
 }

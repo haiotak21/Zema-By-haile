@@ -3,6 +3,7 @@ import { Search, Globe, ChevronDown, Wand2, Mic, LogOut, LogIn } from 'lucide-re
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { usePlayer } from '../context/PlayerContext';
+import { NotificationBell } from './NotificationBell';
 
 interface NavbarProps {
   onSearchFocus?: () => void;
@@ -173,6 +174,8 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
           )}
         </div>
+
+        <NotificationBell />
 
         {/* User Auth Profile & Google Firebase Auth */}
         <div className="relative">

@@ -6,6 +6,7 @@ import { authenticateJWT, requireRole } from '../auth/middleware';
 import { toSongDTO, toLyricsDTO, timeAgo, DEFAULT_ARTIST_IMAGE } from '../dto';
 import { toPublicUser, revokeAllSessions } from '../users';
 import { audit } from '../audit';
+import { notify, notifyArtist } from '../notifications';
 import { isR2Configured } from '../r2';
 import { isChapaConfigured } from '../payments/chapa';
 
@@ -201,6 +202,12 @@ adminRouter.patch(
     if (status === 'rejected') {
       const application = await prisma.artistApplication.update({ where: { id: app.id }, data: reviewed });
       await audit(req.user!.id, 'REJECT_ARTIST_APPLICATION', app.id, { userId: app.userId });
+      await notify(app.userId, {
+        type: 'application_rejected',
+        title: 'Your artist application was not approved',
+        body: reviewed.reviewNotes ? `Note from the Zema team: ${reviewed.reviewNotes}` : 'You can apply again with more information.',
+        link: '/become-an-artist',
+      });
       return res.json({ success: true, application });
     }
 
@@ -234,6 +241,12 @@ adminRouter.patch(
       return [application, newArtist];
     });
     await audit(req.user!.id, 'APPROVE_ARTIST_APPLICATION', app.id, { userId: app.userId, artistId: newArtist.id });
+    await notify(app.userId, {
+      type: 'application_approved',
+      title: `Welcome to Zema, ${app.stageName}!`,
+      body: 'Your artist application was approved. Open Artist Studio to upload your first song.',
+      link: '/studio',
+    });
     res.json({ success: true, application, newArtist });
   })
 );
@@ -252,6 +265,9 @@ async function moderateSong(songId: string, approve: boolean, actorId: string, r
     include: { lyric: { select: { id: true } } },
   });
   await audit(actorId, approve ? 'APPROVE_SONG' : 'REJECT_SONG', songId, reason ? { reason } : undefined);
+  await notifyArtist(song.artistId, approve
+    ? { type: 'song_approved', title: `"${song.title}" is live`, body: 'Your song passed review and listeners can now find it on Zema.', link: '/studio' }
+    : { type: 'song_rejected', title: `"${song.title}" was not approved`, body: reason ? `Reason: ${reason}` : 'Open Artist Studio for details.', link: '/studio' });
   return song;
 }
 
@@ -331,6 +347,12 @@ adminRouter.post(
         : { status: 'rejected', rejectionReason: str(req.body?.rejectionReason, 500) || null },
     });
     await audit(req.user!.id, approve ? 'APPROVE_LYRICS' : 'REJECT_LYRICS', id);
+    const lyricSong = await prisma.song.findUnique({ where: { id: lyric.songId }, select: { title: true, artistId: true } });
+    if (lyricSong) {
+      await notifyArtist(lyricSong.artistId, approve
+        ? { type: 'lyrics_approved', title: `Lyrics for "${lyricSong.title}" are live`, link: '/studio' }
+        : { type: 'lyrics_rejected', title: `Lyrics for "${lyricSong.title}" were not approved`, body: lyric.rejectionReason ? `Reason: ${lyric.rejectionReason}` : '', link: '/studio' });
+    }
     res.json({ success: true, lyrics: toLyricsDTO(lyric) });
   })
 );
@@ -608,6 +630,9 @@ adminRouter.patch(
         ...(note ? { internalNotes: [...((t.internalNotes as any[]) || []), { author: req.user!.name, text: note, at: now }] } : {}),
       },
     });
+    if (reply && t.userId !== req.user!.id) {
+      await notify(t.userId, { type: 'support_reply', title: `Reply to your support ticket ${t.ticketNo}`, body: reply.slice(0, 300) });
+    }
     res.json(toTicketDTO(updated, true));
   })
 );

@@ -4,6 +4,7 @@ import { prisma } from '../db';
 import { h, str, createRateLimiter, publicBaseUrl } from '../http';
 import { requireRole, isStaff, authenticateJWT, loadUser } from '../auth/middleware';
 import { audit } from '../audit';
+import { notifyArtist } from '../notifications';
 import { artistForUser } from './catalog';
 import { getPeriodStatement, closePeriod, getSharePercent, periodOf, previousPeriod, PERIOD_RE, RoyaltyError } from '../royalties';
 import { verifyPassword } from '../passwords';
@@ -102,6 +103,16 @@ royaltiesRouter.post(
       return res.status(exists ? 409 : 404).json({ error: exists ? `This payout is already ${exists.status}.` : 'Payout not found' });
     }
     await audit(req.user!.id, 'MARK_PAYOUT_PAID', req.params.id, { reference });
+    const paid = await prisma.revenuePayout.findUnique({ where: { id: req.params.id }, include: { period: { select: { period: true } } } });
+    if (paid) {
+      await notifyArtist(paid.artistId, {
+        type: 'payout_paid',
+        title: `Royalties sent: ${(paid.amountSantim / 100).toFixed(2)} ETB`,
+        body: `Your earnings${paid.period ? ` for ${paid.period.period}` : ''} were sent. Transfer reference: ${reference}.`,
+        link: '/studio',
+        refId: paid.id,
+      });
+    }
     res.json({ success: true });
   })
 );

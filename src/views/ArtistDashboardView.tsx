@@ -9,8 +9,7 @@ import { AlbumsDiscographyView } from './artist/AlbumsDiscographyView';
 import { LyricsManagementView } from './artist/LyricsManagementView';
 import { ArtistSupportView } from './artist/ArtistSupportView';
 import { ArtistSettingsView } from './artist/ArtistSettingsView';
-import { NotificationsModalOverlay } from './artist/NotificationsModalOverlay';
-import { NotificationDetailView } from './artist/NotificationDetailView';
+import { NotificationBell } from '../components/NotificationBell';
 import { StudioDashboard, StudioAnalytics } from './artist/live/StudioStats';
 import { StudioEarnings } from './artist/live/Earnings';
 
@@ -31,9 +30,6 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
   const [showSettingsOverlay, setShowSettingsOverlay] = useState<boolean>(false);
   const [showUploadModal, setShowUploadModal] = useState<boolean>(false);
   const [showVerificationModal, setShowVerificationModal] = useState<boolean>(false);
-  const [showNotificationsModal, setShowNotificationsModal] = useState<boolean>(false);
-  const [unreadNotificationsCount, setUnreadNotificationsCount] = useState<number>(3);
-  const [selectedNotificationDetail, setSelectedNotificationDetail] = useState<any>(null);
 
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -154,19 +150,7 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
             Upload Song
           </button>
 
-          <div
-            onClick={() => setShowNotificationsModal(true)}
-            className="relative cursor-pointer group"
-          >
-            <span className="material-symbols-outlined text-[#bac9cd] group-hover:text-[#00daf6] transition-colors">
-              notifications
-            </span>
-            {unreadNotificationsCount > 0 && (
-              <span className="absolute -top-1 -right-1 w-4 h-4 bg-[#ffb4ab] text-[#690005] text-[10px] flex items-center justify-center rounded-full font-bold">
-                {unreadNotificationsCount}
-              </span>
-            )}
-          </div>
+          <NotificationBell />
 
           <button
             type="button"
@@ -1003,34 +987,6 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
           </>
         )}
       </main>
-
-      {/* =========================================================================
-          NOTIFICATIONS MODAL OVERLAY
-         ========================================================================= */}
-      {showNotificationsModal && (
-        <NotificationsModalOverlay
-          onClose={() => setShowNotificationsModal(false)}
-          onMarkAllRead={() => setUnreadNotificationsCount(0)}
-          onSelectNotification={(item) => {
-            setShowNotificationsModal(false);
-            setSelectedNotificationDetail(item);
-          }}
-          onViewAllNotifications={() => {
-            setShowNotificationsModal(false);
-            setSelectedNotificationDetail({
-              title: "'100K Total Streams' achieved",
-              description: 'Congratulations! Your discography has surpassed the 100,000 streams mark globally.'
-            });
-          }}
-        />
-      )}
-
-      {selectedNotificationDetail && (
-        <NotificationDetailView
-          notification={selectedNotificationDetail}
-          onBackToDashboard={() => setSelectedNotificationDetail(null)}
-        />
-      )}
 
       {/* =========================================================================
           SETTINGS VIEW OVERLAY

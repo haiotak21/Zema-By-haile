@@ -719,6 +719,33 @@ async function run() {
     check(a3row?.payoutMethod?.phone === '+251911234567' && a3row.payoutMethod.changedRecently === true, 'Superadmin sees where to pay, with a recent-change warning');
     check(stmtWithPay.artists.find((x: any) => x.artistId === 'artist-1')?.payoutMethod === null, 'Artists without details are flagged');
 
+    console.log('\n🔔 Notifications');
+    const ln = await listener.req('/api/notifications');
+    const types = (ln.data.items || []).map((n: any) => n.type);
+    check(
+      ['application_approved', 'song_approved', 'lyrics_approved', 'song_rejected', 'copyright_takedown'].every((t) => types.includes(t)),
+      'Artist was notified about approval, songs, lyrics and the takedown',
+      types
+    );
+    check(ln.data.unread === ln.data.items.length && ln.data.items.every((n: any) => n.readAt === null), 'New notifications start unread');
+    check(ln.data.items.find((n: any) => n.type === 'song_rejected')?.body.includes('Poor audio'), 'Rejection reason included');
+    const royN = await royArtist.req('/api/notifications');
+    check(royN.data.items.some((n: any) => n.type === 'payout_paid' && n.body.includes('TELEBIRR-123')), 'Artist notified when a payout is sent');
+    await listenerOnly.req('/api/artists/artist-3/follow', { method: 'POST' });
+    await listenerOnly.req('/api/artists/artist-3/follow', { method: 'POST' });
+    await listenerOnly.req('/api/artists/artist-3/follow', { method: 'POST' });
+    const followN = (await royArtist.req('/api/notifications')).data.items.filter((n: any) => n.type === 'new_follower');
+    check(followN.length === 1 && followN[0].title.includes('Plain Listener'), 'New follower notified once (follow/unfollow toggling does not spam)', followN.length);
+    check((await new Browser().req('/api/notifications')).status === 401, 'Notifications need sign-in');
+    const otherId = royN.data.items[0].id;
+    const markOther = await listener.req('/api/notifications/read', { method: 'POST', json: { ids: [otherId] } });
+    check(markOther.data.marked === 0 && (await prisma.notification.findUnique({ where: { id: otherId } }))?.readAt === null, "Can't mark someone else's notifications");
+    const firstId = ln.data.items[0].id;
+    await listener.req('/api/notifications/read', { method: 'POST', json: { ids: [firstId] } });
+    check((await listener.req('/api/notifications/unread-count')).data.unread === ln.data.unread - 1, 'Marking one as read lowers the count');
+    await listener.req('/api/notifications/read', { method: 'POST', json: { all: true } });
+    check((await listener.req('/api/notifications/unread-count')).data.unread === 0, 'Mark all as read');
+
     console.log('\n🚪 Logout');
     await listener.req('/api/auth/logout', { method: 'POST' });
     check((await listener.req('/api/auth/me')).status === 401, 'Session cleared after logout');

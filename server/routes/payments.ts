@@ -5,6 +5,7 @@ import { h, publicBaseUrl } from '../http';
 import { authenticateJWT, loadUser, requireVerifiedEmail } from '../auth/middleware';
 import { toPublicUser } from '../users';
 import { audit } from '../audit';
+import { notify } from '../notifications';
 import { isChapaConfigured, initializeChapaPayment, verifyChapaPayment, isValidChapaSignature } from '../payments/chapa';
 
 export const paymentsRouter = Router();
@@ -56,7 +57,16 @@ export async function settlePayment(txRef: string): Promise<{ status: string; re
     await tx.user.update({ where: { id: user.id }, data: { proExpiresAt: new Date(base + durationMs) } });
     return true;
   });
-  if (settled) await audit(payment.userId ?? 'deleted-user', 'PRO_SUBSCRIPTION_PAID', payment.id, { plan: payment.plan, amount: payment.amount });
+  if (settled) {
+    await audit(payment.userId ?? 'deleted-user', 'PRO_SUBSCRIPTION_PAID', payment.id, { plan: payment.plan, amount: payment.amount });
+    await notify(payment.userId, {
+      type: 'pro_activated',
+      title: 'Welcome to Zema Pro!',
+      body: `Your ${plan?.name || 'Pro plan'} payment of ${payment.amount} ETB was confirmed. Enjoy high-quality, ad-free listening.`,
+      link: '/settings',
+      refId: payment.id,
+    });
+  }
   return { status: 'success' };
 }
 

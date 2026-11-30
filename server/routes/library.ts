@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { prisma } from '../db';
+import { notify } from '../notifications';
 import { h, str } from '../http';
 import { authenticateJWT, optionalAuth } from '../auth/middleware';
 import { toPlaylistDTO, toSongDTO } from '../dto';
@@ -191,6 +192,23 @@ libraryRouter.post(
     }
     try {
       await prisma.follow.create({ data: { userId: req.user!.id, artistId } });
+      // One "new follower" notification per follower per day (so follow/unfollow toggling can't spam).
+      const target = await prisma.artist.findUnique({ where: { id: artistId }, select: { userId: true } });
+      if (target?.userId && target.userId !== req.user!.id) {
+        const recent = await prisma.notification.findFirst({
+          where: { userId: target.userId, type: 'new_follower', refId: req.user!.id, createdAt: { gt: new Date(Date.now() - 86400_000) } },
+          select: { id: true },
+        });
+        if (!recent) {
+          await notify(target.userId, {
+            type: 'new_follower',
+            title: `${req.user!.name || 'A listener'} started following you`,
+            body: 'You have a new follower on Zema.',
+            link: '/studio',
+            refId: req.user!.id,
+          });
+        }
+      }
     } catch (err: any) {
       if (err?.code !== 'P2002') throw err;
     }

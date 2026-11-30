@@ -4,6 +4,7 @@ import { prisma } from '../db';
 import { h, str, createRateLimiter, publicBaseUrl } from '../http';
 import { optionalAuth, requireRole } from '../auth/middleware';
 import { audit } from '../audit';
+import { notify } from '../notifications';
 import { sendEmail, copyrightReceivedEmail, copyrightDecisionEmail, songTakenDownEmail } from '../email';
 
 export const legalRouter = Router();
@@ -150,6 +151,15 @@ legalRouter.post(
     const base = publicBaseUrl(req);
     await audit(req.user!.id, decision === 'upheld' ? 'COPYRIGHT_TAKEDOWN' : 'COPYRIGHT_CLAIM_REJECTED', songId ?? claim.id, { claimId: claim.id, ref, note });
     await sendEmail(copyrightDecisionEmail(claim.claimantEmail, claim.claimantName, ref, decision === 'upheld', note, `${base}/copyright`));
+    if (result !== 'ok') {
+      await notify(result.artist.userId, {
+        type: 'copyright_takedown',
+        title: `"${result.title}" was removed after a copyright claim`,
+        body: `Claim ${ref}${note ? `: ${note}` : ''}. Contact support if you own the rights.`,
+        link: '/studio',
+        refId: result.id,
+      });
+    }
     if (result !== 'ok' && result.artist.user?.email) {
       await sendEmail(songTakenDownEmail(result.artist.user.email, result.artist.user.name, result.title, ref, note, `${base}/studio`));
     }
