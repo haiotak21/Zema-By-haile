@@ -51,6 +51,7 @@ export const FloatingPlayer: React.FC<FloatingPlayerProps> = ({ openLyrics }) =>
     downloadSong,
     offlineTracks,
     downloadProgress,
+    downloadErrors,
   } = usePlayer();
 
   const { user } = useAuth();
@@ -123,7 +124,8 @@ export const FloatingPlayer: React.FC<FloatingPlayerProps> = ({ openLyrics }) =>
   };
 
   const isDownloaded = offlineTracks.some((t) => t.song.id === currentSong.id);
-  const isDownloading = !!downloadProgress[currentSong.id];
+  const isDownloading = downloadProgress[currentSong.id] !== undefined;
+  const downloadError = downloadErrors[currentSong.id];
 
   return (
     <footer className="fixed bottom-0 left-0 w-full flex justify-between items-center px-6 py-3 bg-[#0b0b0b]/95 backdrop-blur-2xl z-50 h-24 border-t border-white/10 shadow-2xl select-none">
@@ -268,20 +270,30 @@ export const FloatingPlayer: React.FC<FloatingPlayerProps> = ({ openLyrics }) =>
           </button>
 
           {/* Download for Offline */}
-          <button
-            onClick={() => downloadSong(currentSong)}
-            disabled={isDownloaded || isDownloading}
-            className="text-[#bac9cd] hover:text-white transition-colors cursor-pointer disabled:opacity-50"
-            title={isDownloaded ? 'Downloaded Offline' : 'Download Song'}
-          >
-            {isDownloaded ? (
-              <Check className="w-5 h-5 text-green-400" />
-            ) : isDownloading ? (
-              <Loader2 className="w-5 h-5 animate-spin text-[#00ddfa]" />
-            ) : (
-              <Download className="w-5 h-5" />
-            )}
-          </button>
+          {isCatalogSong && (
+            <button
+              onClick={() => {
+                if (!signedIn) {
+                  setShareMsg('Sign in to download songs');
+                  setTimeout(() => setShareMsg(null), 2500);
+                  return;
+                }
+                downloadSong(currentSong);
+              }}
+              disabled={isDownloaded || isDownloading}
+              className="relative text-[#bac9cd] hover:text-white transition-colors cursor-pointer disabled:opacity-60"
+              title={isDownloaded ? 'Downloaded — plays without internet' : downloadError || 'Download to listen offline'}
+              aria-label={isDownloaded ? 'Downloaded' : isDownloading ? `Downloading ${downloadProgress[currentSong.id]}%` : 'Download to listen offline'}
+            >
+              {isDownloaded ? (
+                <Check className="w-5 h-5 text-green-400" />
+              ) : isDownloading ? (
+                <span className="text-[10px] font-bold text-[#00ddfa] tabular-nums">{downloadProgress[currentSong.id]}%</span>
+              ) : (
+                <Download className={`w-5 h-5 ${downloadError ? 'text-red-400' : ''}`} />
+              )}
+            </button>
+          )}
 
           {/* Play Queue */}
           <button

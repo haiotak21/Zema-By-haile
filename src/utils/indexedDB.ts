@@ -1,80 +1,38 @@
-import { OfflineTrack, Song, Lyrics } from '../types';
+// Downloaded songs, stored on the device (IndexedDB) so they play with no data and no connection.
+import { OfflineTrack } from '../types';
 
 const DB_NAME = 'zema_music_db';
+const DB_VERSION = 2; // v2: tracks store the real audio Blob (v1 only stored the song's details)
 const STORE_TRACKS = 'offline_tracks';
 
 function openDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = (e) => {
       const db = (e.target as IDBOpenDBRequest).result;
-      if (!db.objectStoreNames.contains(STORE_TRACKS)) {
-        db.createObjectStore(STORE_TRACKS, { keyPath: 'song.id' });
-      }
+      // v1 entries had no audio, so they were never really offline: start clean.
+      if (db.objectStoreNames.contains(STORE_TRACKS)) db.deleteObjectStore(STORE_TRACKS);
+      db.createObjectStore(STORE_TRACKS, { keyPath: 'song.id' });
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
 }
 
-export async function saveOfflineTrack(song: Song, lyrics?: Lyrics, audioBlob?: Blob): Promise<OfflineTrack> {
-  const db = await openDB();
-  const tx = db.transaction(STORE_TRACKS, 'readwrite');
-  const store = tx.objectStore(STORE_TRACKS);
-
-  const size = audioBlob ? audioBlob.size : Math.round(song.duration * 12000); // approx size
-  let blobUrl: string | undefined = undefined;
-  if (audioBlob) {
-    blobUrl = URL.createObjectURL(audioBlob);
-  }
-
-  const offlineTrack: OfflineTrack = {
-    song,
-    lyrics,
-    downloadedAt: Date.now(),
-    sizeBytes: size,
-    audioBlobUrl: blobUrl,
-  };
-
-  return new Promise((resolve, reject) => {
-    const req = store.put(offlineTrack);
-    req.onsuccess = () => resolve(offlineTrack);
-    req.onerror = () => reject(req.error);
-  });
+function run<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  return openDB().then(
+    (db) =>
+      new Promise<T>((resolve, reject) => {
+        const tx = db.transaction(STORE_TRACKS, mode);
+        const req = fn(tx.objectStore(STORE_TRACKS));
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+        tx.oncomplete = () => db.close();
+      })
+  );
 }
 
-export async function getOfflineTracks(): Promise<OfflineTrack[]> {
-  const db = await openDB();
-  const tx = db.transaction(STORE_TRACKS, 'readonly');
-  const store = tx.objectStore(STORE_TRACKS);
-
-  return new Promise((resolve, reject) => {
-    const req = store.getAll();
-    req.onsuccess = () => resolve(req.result || []);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-export async function deleteOfflineTrack(songId: string): Promise<void> {
-  const db = await openDB();
-  const tx = db.transaction(STORE_TRACKS, 'readwrite');
-  const store = tx.objectStore(STORE_TRACKS);
-
-  return new Promise((resolve, reject) => {
-    const req = store.delete(songId);
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
-  });
-}
-
-export async function isTrackDownloaded(songId: string): Promise<boolean> {
-  const db = await openDB();
-  const tx = db.transaction(STORE_TRACKS, 'readonly');
-  const store = tx.objectStore(STORE_TRACKS);
-
-  return new Promise((resolve) => {
-    const req = store.get(songId);
-    req.onsuccess = () => resolve(!!req.result);
-    req.onerror = () => resolve(false);
-  });
-}
+export const saveOfflineTrack = (track: OfflineTrack) => run('readwrite', (s) => s.put(track)).then(() => track);
+export const getOfflineTracks = () => run<OfflineTrack[]>('readonly', (s) => s.getAll()).then((r) => r || []);
+export const getOfflineTrack = (songId: string) => run<OfflineTrack | undefined>('readonly', (s) => s.get(songId));
+export const deleteOfflineTrack = (songId: string) => run('readwrite', (s) => s.delete(songId)).then(() => undefined);

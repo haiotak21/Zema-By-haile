@@ -51,6 +51,12 @@ async function startServer() {
     // or users keep loading an old version after a deploy.
     app.use('/assets', express.static(path.join(distPath, 'assets'), { immutable: true, maxAge: '365d' }));
     app.use('/assets', (_req, res) => res.status(404).end()); // a missing build file is a 404, not the app page
+    // The service worker must always be re-checked, or a stale copy keeps serving an old app.
+    app.get('/sw.js', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Service-Worker-Allowed', '/');
+      res.sendFile(path.join(distPath, 'sw.js'));
+    });
     app.use(express.static(distPath, { index: false, maxAge: '1h' }));
     const indexHtml = fs.readFileSync(path.join(distPath, 'index.html'), 'utf8');
     app.get('*', async (req, res) => {

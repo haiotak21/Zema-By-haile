@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useRef } from 'r
 import { Song, Lyrics, Bitrate, NetworkCondition, OfflineTrack } from '../types';
 import { parseLRC } from '../utils/lrcParser';
 import { generatePentatonicBuffer } from '../utils/audioSynthesizer';
-import { saveOfflineTrack, getOfflineTracks, deleteOfflineTrack, isTrackDownloaded } from '../utils/indexedDB';
+import { saveOfflineTrack, getOfflineTracks, getOfflineTrack, deleteOfflineTrack } from '../utils/indexedDB';
 
 interface PlayerContextType {
   currentSong: Song | null;
@@ -23,6 +23,8 @@ interface PlayerContextType {
   isLyricsOpen: boolean;
   offlineTracks: OfflineTrack[];
   downloadProgress: Record<string, number>; // songId -> percentage
+  /** Last download error (shown to the user), keyed by song id. */
+  downloadErrors: Record<string, string>;
 
   // Actions
   playSong: (song: Song, newQueue?: Song[]) => void;
@@ -72,6 +74,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const [offlineTracks, setOfflineTracks] = useState<OfflineTrack[]>([]);
   const [downloadProgress, setDownloadProgress] = useState<Record<string, number>>({});
+  const [downloadErrors, setDownloadErrors] = useState<Record<string, string>>({});
+  const objectUrlRef = useRef<string | null>(null);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -106,7 +110,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     refreshOfflineTracks();
 
+    // Follow the real connection: with no internet only downloaded songs can play.
+    const goOffline = () => setNetworkState('offline');
+    const goOnline = () => setNetworkState((n) => (n === 'offline' ? 'good' : n));
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) goOffline();
+    window.addEventListener('offline', goOffline);
+    window.addEventListener('online', goOnline);
+
     return () => {
+      window.removeEventListener('offline', goOffline);
+      window.removeEventListener('online', goOnline);
       audio.removeEventListener('timeupdate', onTimeUpdate);
       audio.removeEventListener('loadedmetadata', onLoadedMetadata);
       audio.removeEventListener('ended', onEnded);
@@ -146,12 +159,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // Handle Play Song
   const playSong = async (song: Song, newQueue?: Song[]) => {
-    if (network === 'offline') {
-      const downloaded = offlineTracks.find((t) => t.song.id === song.id);
-      if (!downloaded) {
-        alert('This song is not available offline. Please download it first or switch network mode to Good/Slow.');
-        return;
-      }
+    // A downloaded copy always wins: it plays instantly and uses no data.
+    const downloaded = await getOfflineTrack(song.id).catch(() => undefined);
+    if (!downloaded && network === 'offline') {
+      alert("You're offline and this song isn't downloaded. Download songs while you're online to listen without internet.");
+      return;
     }
 
     setCurrentSong(song);
@@ -161,8 +173,23 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const isCatalogSong = !song.id.startsWith('ai-');
 
     if (isCatalogSong) {
-      fetchLyricsForSong(song.id);
-      fetch(`/api/songs/${song.id}/play`, { method: 'POST' }).catch(() => {});
+      if (downloaded && network === 'offline') {
+        setCurrentLyrics(downloaded.lyrics ?? null);
+      } else {
+        fetchLyricsForSong(song.id);
+        fetch(`/api/songs/${song.id}/play`, { method: 'POST' }).catch(() => {});
+      }
+    }
+
+    if (objectUrlRef.current) {
+      URL.revokeObjectURL(objectUrlRef.current);
+      objectUrlRef.current = null;
+    }
+    if (downloaded && audioRef.current) {
+      objectUrlRef.current = URL.createObjectURL(downloaded.audio);
+      audioRef.current.src = objectUrlRef.current;
+      audioRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
+      return;
     }
 
     // Fetch real streaming manifest & pre-signed URL from Express backend
@@ -303,25 +330,73 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   };
 
-  // Resumable & Chunked Download Simulation
+  /**
+   * Downloads the real audio to the device. Uses a data-friendly quality (64 kbps, or 32 kbps with
+   * Data Saver), shows real progress, and stores lyrics so they work offline too.
+   */
   const downloadSong = async (song: Song) => {
-    setDownloadProgress((prev) => ({ ...prev, [song.id]: 10 }));
-
-    // Simulate chunked download progress
-    for (let p = 25; p <= 100; p += 25) {
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      setDownloadProgress((prev) => ({ ...prev, [song.id]: p }));
-    }
-
-    // Save to IndexedDB
-    await saveOfflineTrack(song, currentLyrics || undefined);
-    await refreshOfflineTracks();
-
-    setDownloadProgress((prev) => {
-      const copy = { ...prev };
+    if (downloadProgress[song.id] !== undefined) return;
+    const quality = dataSaver ? '32k' : '64k';
+    const src = song.fileUrls?.[quality] || song.fileUrls?.['64k'] || song.fileUrls?.['32k'] || song.fileUrls?.['128k'];
+    setDownloadErrors((e) => {
+      const copy = { ...e };
       delete copy[song.id];
       return copy;
     });
+    setDownloadProgress((prev) => ({ ...prev, [song.id]: 0 }));
+    // Ask the browser not to clear downloads when the phone is low on space (best effort).
+    navigator.storage?.persist?.().catch(() => {});
+    try {
+      if (!src) throw new Error('This song has no audio to download.');
+      const res = await fetch(src);
+      if (!res.ok) throw new Error(res.status === 403 ? "This song can't be downloaded yet." : `Download failed (${res.status}).`);
+      const total = Number(res.headers.get('content-length')) || 0;
+      let blob: Blob;
+      if (res.body && total) {
+        const reader = res.body.getReader();
+        const chunks: Uint8Array[] = [];
+        let received = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          received += value.length;
+          setDownloadProgress((prev) => ({ ...prev, [song.id]: Math.min(99, Math.round((received / total) * 100)) }));
+        }
+        blob = new Blob(chunks, { type: res.headers.get('content-type') || 'audio/mpeg' });
+      } else {
+        blob = await res.blob();
+      }
+      if (blob.size < 1000) throw new Error('The downloaded file was empty.');
+
+      let lyrics: Lyrics | undefined;
+      try {
+        const lr = await fetch(`/api/lyrics/${encodeURIComponent(song.id)}`);
+        if (lr.ok) {
+          lyrics = await lr.json();
+          if (lyrics && (!lyrics.lrcLines || lyrics.lrcLines.length === 0)) lyrics.lrcLines = parseLRC(lyrics.plainText);
+        }
+      } catch {
+        // lyrics are optional
+      }
+
+      await saveOfflineTrack({ song, lyrics, audio: blob, sizeBytes: blob.size, quality, downloadedAt: Date.now() });
+      await refreshOfflineTracks();
+    } catch (err) {
+      const msg =
+        err instanceof DOMException && err.name === 'QuotaExceededError'
+          ? 'Your phone is out of storage for downloads. Delete some downloads and try again.'
+          : err instanceof Error
+            ? err.message
+            : 'Download failed.';
+      setDownloadErrors((e) => ({ ...e, [song.id]: msg }));
+    } finally {
+      setDownloadProgress((prev) => {
+        const copy = { ...prev };
+        delete copy[song.id];
+        return copy;
+      });
+    }
   };
 
   const removeDownload = async (songId: string) => {
@@ -349,6 +424,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         queue,
         isLyricsOpen,
         offlineTracks,
+        downloadErrors,
         downloadProgress,
 
         playSong,

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { DeleteAccountDialog } from '../components/DeleteAccountDialog';
+import { InstallAppButton } from '../components/InstallAppButton';
 import {
   User,
   Sliders,
@@ -1344,6 +1345,13 @@ export const SettingsView: React.FC = () => {
             </div>
           )}
         </div>
+      </div>
+      <div className="mt-10 flex items-center justify-between gap-4 bg-[#1c1b1d] border border-white/10 rounded-2xl p-5">
+        <div>
+          <p className="font-bold text-white text-sm">Zema app</p>
+          <p className="text-xs text-[#bac9cd] mt-0.5">Install Zema on your phone or computer: it opens like an app and works offline with your downloads.</p>
+        </div>
+        <InstallAppButton />
       </div>
       <p className="mt-12 text-xs text-[#859397] flex gap-4">
         <a href="/terms" className="hover:text-[#00ddfa]">Terms of Service</a>

@@ -110,7 +110,10 @@ export interface OfflineTrack {
   lyrics?: Lyrics;
   downloadedAt: number;
   sizeBytes: number;
-  audioBlobUrl?: string;
+  /** The audio itself, stored on the device. */
+  audio: Blob;
+  /** Quality it was downloaded at, e.g. "64k". */
+  quality: string;
 }
 
 export interface SystemMetrics {
