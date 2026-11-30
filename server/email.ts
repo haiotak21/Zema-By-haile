@@ -154,3 +154,17 @@ export function songTakenDownEmail(to: string, name: string, songTitle: string, 
     }),
   };
 }
+
+export function payoutDetailsChangedEmail(to: string, name: string, summary: string, link: string): OutgoingEmail {
+  return {
+    to,
+    subject: 'Your Zema payout details were changed',
+    ...layout({
+      name,
+      intro: `The account your Zema royalties are paid to was just changed to: ${summary}. If you made this change, you don't need to do anything.`,
+      buttonLabel: 'Review in Artist Studio',
+      link,
+      outro: "If you didn't make this change, change your password right away and contact Zema support — someone may be trying to redirect your earnings.",
+    }),
+  };
+}

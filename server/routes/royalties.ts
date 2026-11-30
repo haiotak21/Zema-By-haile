@@ -1,11 +1,14 @@
 // Royalty statements: superadmins close months and record payouts; artists see their own earnings.
 import { Router } from 'express';
 import { prisma } from '../db';
-import { h, str } from '../http';
-import { requireRole, isStaff } from '../auth/middleware';
+import { h, str, createRateLimiter, publicBaseUrl } from '../http';
+import { requireRole, isStaff, authenticateJWT, loadUser } from '../auth/middleware';
 import { audit } from '../audit';
 import { artistForUser } from './catalog';
 import { getPeriodStatement, closePeriod, getSharePercent, periodOf, previousPeriod, PERIOD_RE, RoyaltyError } from '../royalties';
+import { verifyPassword } from '../passwords';
+import { sendEmail, payoutDetailsChangedEmail } from '../email';
+import { validatePayoutInput, maskedPayoutSummary, ETHIOPIAN_BANKS } from '../payoutMethods';
 
 export const royaltiesRouter = Router();
 const superadmin = requireRole('superadmin');
@@ -16,7 +19,7 @@ royaltiesRouter.get(
   h(async (req, res) => {
     const current = periodOf(Date.now());
     const period = typeof req.query.period === 'string' && PERIOD_RE.test(req.query.period) ? req.query.period : previousPeriod(current);
-    const [statement, closed] = await Promise.all([
+    const [statementRaw, closed] = await Promise.all([
       getPeriodStatement(period),
       prisma.royaltyPeriod.findMany({
         orderBy: { period: 'desc' },
@@ -24,6 +27,32 @@ royaltiesRouter.get(
         include: { payouts: { select: { status: true, amountSantim: true } } },
       }),
     ]);
+    // Superadmins need the full payout details to send the money. Recently changed details are flagged:
+    // a takeover attacker's first move would be to redirect payouts.
+    const methods = await prisma.artistPayoutMethod.findMany({
+      where: { artistId: { in: statementRaw.artists.map((a) => a.artistId) } },
+    });
+    const byArtist = new Map(methods.map((m) => [m.artistId, m]));
+    const statement = {
+      ...statementRaw,
+      artists: statementRaw.artists.map((a) => {
+        const m = byArtist.get(a.artistId);
+        return {
+          ...a,
+          payoutMethod: m
+            ? {
+                method: m.method,
+                accountHolderName: m.accountHolderName,
+                bankName: m.bankName,
+                accountNumber: m.accountNumber,
+                phone: m.phone,
+                updatedAt: m.updatedAt,
+                changedRecently: Date.now() - m.updatedAt.getTime() < 7 * 86400_000,
+              }
+            : null,
+        };
+      }),
+    };
     res.json({
       sharePercent: getSharePercent(),
       currentPeriod: current,
@@ -126,6 +155,79 @@ royaltiesRouter.get(
       totals: {
         paidSantim: statements.filter((p) => p.status === 'paid').reduce((a, p) => a + p.amountSantim, 0),
         unpaidSantim: statements.filter((p) => p.status !== 'paid').reduce((a, p) => a + p.amountSantim, 0),
+      },
+    });
+  })
+);
+
+// ---- The artist's payout details ----
+
+const payoutChangeLimiter = createRateLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 10,
+  key: (req) => `payout|${req.user?.id || req.ip}`,
+  message: 'Too many changes. Please wait an hour and try again.',
+});
+
+royaltiesRouter.get(
+  '/api/artist/payout-method',
+  requireRole('artist', 'admin', 'superadmin'),
+  h(async (req, res) => {
+    const artist = await artistForUser(req.user!.id);
+    if (!artist) return res.json({ payoutMethod: null, banks: ETHIOPIAN_BANKS, needsPassword: false });
+    const [m, me] = await Promise.all([
+      prisma.artistPayoutMethod.findUnique({ where: { artistId: artist.id } }),
+      prisma.user.findUnique({ where: { id: req.user!.id }, select: { passwordHash: true } }),
+    ]);
+    res.json({
+      payoutMethod: m
+        ? { method: m.method, accountHolderName: m.accountHolderName, bankName: m.bankName, accountNumber: m.accountNumber, phone: m.phone, updatedAt: m.updatedAt }
+        : null,
+      banks: ETHIOPIAN_BANKS,
+      needsPassword: Boolean(me?.passwordHash),
+    });
+  })
+);
+
+royaltiesRouter.put(
+  '/api/artist/payout-method',
+  authenticateJWT,
+  loadUser,
+  payoutChangeLimiter,
+  h(async (req, res) => {
+    const user = req.dbUser!;
+    if (user.role !== 'artist') return res.status(403).json({ error: 'Only artist accounts have payout details.' });
+    const artist = await artistForUser(user.id);
+    if (!artist) return res.status(404).json({ error: 'No artist profile is linked to this account.' });
+
+    // Changing where money goes needs the password (Google-only accounts have none; they still get the email).
+    if (user.passwordHash && !(await verifyPassword(String(req.body?.password || ''), user.passwordHash))) {
+      return res.status(401).json({ error: 'Password is incorrect.', code: 'BAD_PASSWORD' });
+    }
+    const { value, error } = validatePayoutInput(req.body);
+    if (!value) return res.status(400).json({ error });
+
+    const before = await prisma.artistPayoutMethod.findUnique({ where: { artistId: artist.id } });
+    const saved = await prisma.artistPayoutMethod.upsert({
+      where: { artistId: artist.id },
+      create: { artistId: artist.id, ...value, updatedBy: user.id },
+      update: { ...value, updatedBy: user.id },
+    });
+    const summary = maskedPayoutSummary(saved);
+    await audit(user.id, before ? 'CHANGE_PAYOUT_METHOD' : 'ADD_PAYOUT_METHOD', artist.id, {
+      from: before ? maskedPayoutSummary(before) : null,
+      to: summary,
+    });
+    await sendEmail(payoutDetailsChangedEmail(user.email, user.name, summary, `${publicBaseUrl(req)}/studio`));
+    res.json({
+      success: true,
+      payoutMethod: {
+        method: saved.method,
+        accountHolderName: saved.accountHolderName,
+        bankName: saved.bankName,
+        accountNumber: saved.accountNumber,
+        phone: saved.phone,
+        updatedAt: saved.updatedAt,
       },
     });
   })

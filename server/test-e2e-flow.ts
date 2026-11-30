@@ -14,6 +14,7 @@ import { seed } from '../prisma/seed';
 import { testOutbox } from './email';
 import { parseFfmpegDuration } from './transcoder';
 import { splitLargestRemainder, monthBounds, periodOf } from './royalties';
+import { normaliseEthiopianPhone } from './payoutMethods';
 
 const PORT = 3008;
 const CHAPA_PORT = 3018;
@@ -694,6 +695,29 @@ async function run() {
     const rev = await superadmin.req('/api/admin/revenue-payouts');
     check(rev.data.pendingArtistPayoutsEtb === Math.round((pool - janStmt.amountSantim) / 100), 'Revenue page shows unpaid artist payouts', rev.data.pendingArtistPayoutsEtb);
     delete process.env.ARTIST_REVENUE_SHARE_PERCENT;
+
+    console.log('\n🏦 Payout details');
+    check(normaliseEthiopianPhone('0911 234 567') === '+251911234567' && normaliseEthiopianPhone('+251 711-234-567') === '+251711234567' && normaliseEthiopianPhone('0811234567') === null, 'Ethiopian phone numbers normalised');
+    const pm0 = await royArtist.req('/api/artist/payout-method');
+    check(pm0.status === 200 && pm0.data.payoutMethod === null && pm0.data.needsPassword === true && pm0.data.banks.includes('Commercial Bank of Ethiopia'), 'No payout details yet; bank list provided');
+    const bankBody = { method: 'bank', accountHolderName: 'Artist Three', bankName: 'Commercial Bank of Ethiopia', accountNumber: '1000 1234 56789' };
+    check((await royArtist.req('/api/artist/payout-method', { method: 'PUT', json: bankBody })).status === 401, 'Changing payout details needs the password');
+    check((await royArtist.req('/api/artist/payout-method', { method: 'PUT', json: { ...bankBody, accountNumber: '12ab', password: 'roy3-pass-123' } })).status === 400, 'Invalid account number rejected');
+    check((await listenerOnly.req('/api/artist/payout-method', { method: 'PUT', json: { ...bankBody, password: 'x' } })).status === 403, 'Listeners have no payout details');
+    const pm1 = await royArtist.req('/api/artist/payout-method', { method: 'PUT', json: { ...bankBody, password: 'roy3-pass-123' } });
+    check(pm1.status === 200 && pm1.data.payoutMethod?.accountNumber === '1000123456789', 'Bank payout details saved', pm1.data);
+    const pmMail = [...testOutbox].reverse().find((m) => m.to === `roy3_${RUN}@zema.test` && m.subject.includes('payout details'));
+    check(Boolean(pmMail) && pmMail!.text.includes('••••6789') && !pmMail!.text.includes('1000123456789'), 'Artist is emailed about the change (account number masked)');
+    const pm2 = await royArtist.req('/api/artist/payout-method', { method: 'PUT', json: { method: 'telebirr', accountHolderName: 'Artist Three', phone: '0911 234 567', password: 'roy3-pass-123' } });
+    check(pm2.data.payoutMethod?.phone === '+251911234567' && pm2.data.payoutMethod?.accountNumber === null, 'Switched to telebirr');
+    check(
+      Boolean(await prisma.auditLog.findFirst({ where: { action: 'ADD_PAYOUT_METHOD' } })) && Boolean(await prisma.auditLog.findFirst({ where: { action: 'CHANGE_PAYOUT_METHOD' } })),
+      'Payout detail changes are audited'
+    );
+    const stmtWithPay = (await superadmin.req('/api/admin/royalties?period=2020-01')).data.statement;
+    const a3row = stmtWithPay.artists.find((x: any) => x.artistId === 'artist-3');
+    check(a3row?.payoutMethod?.phone === '+251911234567' && a3row.payoutMethod.changedRecently === true, 'Superadmin sees where to pay, with a recent-change warning');
+    check(stmtWithPay.artists.find((x: any) => x.artistId === 'artist-1')?.payoutMethod === null, 'Artists without details are flagged');
 
     console.log('\n🚪 Logout');
     await listener.req('/api/auth/logout', { method: 'POST' });

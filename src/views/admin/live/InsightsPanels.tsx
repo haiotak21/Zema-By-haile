@@ -362,6 +362,15 @@ interface RoyaltyStatement {
     status?: string;
     paidAt?: string | null;
     paymentReference?: string | null;
+    payoutMethod?: {
+      method: 'bank' | 'telebirr';
+      accountHolderName: string;
+      bankName: string | null;
+      accountNumber: string | null;
+      phone: string | null;
+      updatedAt: string;
+      changedRecently: boolean;
+    } | null;
   }[];
 }
 interface RoyaltiesData {
@@ -455,6 +464,7 @@ const RoyaltiesCard: React.FC<{ onChange?: () => void }> = ({ onChange }) => {
                     <th className="py-2 pr-4">Artist</th>
                     <th className="py-2 pr-4 text-right">Plays</th>
                     <th className="py-2 pr-4 text-right">Amount</th>
+                    <th className="py-2 pr-4">Pay to</th>
                     {st.closed && <th className="py-2">Payout</th>}
                   </tr>
                 </thead>
@@ -464,6 +474,24 @@ const RoyaltiesCard: React.FC<{ onChange?: () => void }> = ({ onChange }) => {
                       <td className="py-2 pr-4 text-[#e5e2e1]">{a.stageName}</td>
                       <td className="py-2 pr-4 text-right tabular-nums text-[#bac9cd]">{fmt(a.plays)}</td>
                       <td className="py-2 pr-4 text-right tabular-nums text-[#e5e2e1]">{etb(a.amountSantim)}</td>
+                      <td className="py-2 pr-4 text-xs">
+                        {a.payoutMethod ? (
+                          <div className="space-y-0.5">
+                            <p className="text-[#e5e2e1]">
+                              {a.payoutMethod.method === 'bank' ? a.payoutMethod.bankName : 'telebirr'} ·{' '}
+                              <span className="font-mono select-all">{a.payoutMethod.method === 'bank' ? a.payoutMethod.accountNumber : a.payoutMethod.phone}</span>
+                            </p>
+                            <p className="text-[#859397]">{a.payoutMethod.accountHolderName}</p>
+                            {a.payoutMethod.changedRecently && (
+                              <p className="text-amber-300" title="A hijacked account's first move is often to redirect payouts">
+                                ⚠ Changed {new Date(a.payoutMethod.updatedAt).toLocaleDateString()} — confirm with the artist before paying
+                              </p>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-[#ffb4ab]">No payout details yet</span>
+                        )}
+                      </td>
                       {st.closed && (
                         <td className="py-2">
                           {a.status === 'paid' ? (

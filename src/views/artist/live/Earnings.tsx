@@ -2,6 +2,7 @@
 import React from 'react';
 import { api } from '../../../lib/api';
 import { useApi } from '../../admin/live/ui';
+import { PayoutDetailsCard } from './PayoutDetails';
 
 interface EarningsData {
   artist: { id: string; stageName: string } | null;
@@ -101,6 +102,8 @@ export const StudioEarnings: React.FC = () => {
             </div>
           </div>
 
+          <PayoutDetailsCard />
+
           <Box title="Monthly statements" hint="Final amounts for closed months. Payments are sent after a month is closed.">
             {data.statements?.length ? (
               <div className="overflow-x-auto">
@@ -150,7 +153,7 @@ export const StudioEarnings: React.FC = () => {
               <li>The pool is divided by plays: if your songs got 2% of all counted plays, you get 2% of the pool.</li>
               <li>Only plays by signed-in listeners count. Plays of your own songs from your own account don't count.</li>
               <li>Fake plays (bots, paid streams, repeat-play tricks) are removed and can lead to suspension.</li>
-              <li>Months follow Addis Ababa time. Payments go by bank transfer or telebirr — contact support from Artist Studio to set up your payout details.</li>
+              <li>Months follow Addis Ababa time. Payments go to the bank account or telebirr number in your payout details.</li>
             </ul>
           </Box>
         </>

@@ -93,6 +93,26 @@ model Artist {
   songs     Song[]
   followers Follow[]
   payouts   RevenuePayout[]
+  payoutMethod ArtistPayoutMethod?
+}
+
+/// Where an artist's royalties are sent. Changing it needs the account password and emails the artist.
+model ArtistPayoutMethod {
+  id                String   @id @default(uuid())
+  artistId          String   @unique
+  /// "bank" | "telebirr"
+  method            String
+  accountHolderName String
+  /// Bank transfers only.
+  bankName          String?
+  accountNumber     String?
+  /// telebirr only, normalised to +2519XXXXXXXX.
+  phone             String?
+  updatedBy         String
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  artist Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
 }
 
 model ArtistApplication {
