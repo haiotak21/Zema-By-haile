@@ -236,7 +236,7 @@ export const RevenuePanel: React.FC = () => {
             <Stat label="Successful payments" value={fmt(data.successfulPayments)} />
             <Stat label="Unpaid artist royalties" value={`${fmt(data.pendingArtistPayoutsEtb)} ETB`} hint="From closed months" />
           </div>
-          <RoyaltiesCard />
+          <RoyaltiesCard onChange={reload} />
           <Card>
             <h3 className="font-bold text-[#e5e2e1] mb-3">Recent payments</h3>
             {data.recentPayments.length ? (
@@ -374,7 +374,7 @@ interface RoyaltiesData {
 const etb = (santim: number) => `${(santim / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ETB`;
 const monthLabel = (p: string) => new Date(`${p}-15T12:00:00Z`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
 
-const RoyaltiesCard: React.FC = () => {
+const RoyaltiesCard: React.FC<{ onChange?: () => void }> = ({ onChange }) => {
   const [period, setPeriod] = useState<string>('');
   const q = useApi(() => api.get<RoyaltiesData>(`/api/admin/royalties${period ? `?period=${period}` : ''}`), [period]);
   const [busy, setBusy] = useState<string | null>(null);
@@ -391,6 +391,7 @@ const RoyaltiesCard: React.FC = () => {
       await fn();
       setMsg({ tone: 'success', text: ok });
       q.reload();
+      onChange?.(); // refresh the totals above (unpaid royalties)
     } catch (e) {
       setMsg({ tone: 'error', text: e instanceof Error ? e.message : String(e) });
     } finally {
