@@ -460,6 +460,21 @@ adminRouter.get(
 );
 
 // Suspend / reactivate. Admins can manage listeners & artists; only a superadmin can manage admins.
+// Staff can vouch for an email address by hand (e.g. after checking the applicant's ID document, or when
+// the person can't receive our email). Audited.
+adminRouter.post(
+  '/api/admin/users/:id/confirm-email',
+  staff,
+  h(async (req, res) => {
+    const target = await prisma.user.findUnique({ where: { id: req.params.id }, select: { id: true, email: true, emailVerified: true } });
+    if (!target) return res.status(404).json({ error: 'User not found' });
+    if (target.emailVerified) return res.json({ success: true, alreadyConfirmed: true });
+    await prisma.user.update({ where: { id: target.id }, data: { emailVerified: true, emailVerifiedAt: new Date() } });
+    await audit(req.user!.id, 'MANUAL_EMAIL_CONFIRM', target.id, { email: target.email });
+    res.json({ success: true });
+  })
+);
+
 adminRouter.patch(
   '/api/admin/users/:id/status',
   staff,

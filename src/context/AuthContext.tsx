@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { User, UserRole, Language } from '../types';
-import { auth, signInWithGoogle, logoutFirebase, db, doc, setDoc } from '../lib/firebase';
+import { signInWithGoogle, logoutFirebase } from '../lib/firebase';
 
 // Session model: the server sets HttpOnly cookies (zema_token 15m, zema_refresh_token 7d).
 // The browser never sees or stores tokens; `fetch` sends the cookies automatically (same origin).
@@ -243,15 +243,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       onboardingCompleted: true,
     };
     setUser(updated);
-
-    if (auth.currentUser) {
-      try {
-        const userRef = doc(db, 'users', auth.currentUser.uid);
-        await setDoc(userRef, { savedGenres: genres, savedArtists: artists, language }, { merge: true });
-      } catch (e) {
-        console.error('Firestore onboarding update error:', e);
-      }
-    }
 
     if (user.role === 'guest') return; // guests have no server account
     try {

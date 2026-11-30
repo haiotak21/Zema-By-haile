@@ -322,7 +322,13 @@ async function run() {
     check(purged?.idDocument === null && purged?.idDocumentDeletedAt instanceof Date && (await adminBrowser.req(docUrl)).status === 404, 'ID document deleted once the application is decided');
     const escalateUser = await prisma.user.findFirst({ where: { email: `mallory_${RUN}@zema.test` } });
     if (escalateUser) {
-      await prisma.user.update({ where: { id: escalateUser.id }, data: { emailVerified: true } });
+      check((await escalate.req(`/api/admin/users/${escalateUser.id}/confirm-email`, { method: 'POST' })).status === 403, 'Only staff can mark an email as confirmed');
+      const manual = await adminBrowser.req(`/api/admin/users/${escalateUser.id}/confirm-email`, { method: 'POST' });
+      const manualUser = await prisma.user.findUnique({ where: { id: escalateUser.id } });
+      check(
+        manual.status === 200 && manualUser?.emailVerified === true && Boolean(await prisma.auditLog.findFirst({ where: { action: 'MANUAL_EMAIL_CONFIRM', targetId: escalateUser.id } })),
+        'Staff can mark an email as confirmed (audited)'
+      );
       const legacy = await prisma.artistApplication.create({ data: { userId: escalateUser.id, stageName: 'Legacy Applicant' } });
       const legacyApprove = await adminBrowser.req(`/api/admin/artist-applications/${legacy.id}`, { method: 'PATCH', json: { status: 'approved' } });
       check(legacyApprove.status === 409 && legacyApprove.data.code === 'ID_DOCUMENT_MISSING', 'Cannot approve an application without an ID document', legacyApprove.data);
