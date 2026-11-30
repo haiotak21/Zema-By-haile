@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api } from './lib/api';
-import { useUrlTab } from './lib/useUrlTab';
+import { artistPath, useUrlTab } from './lib/useUrlTab';
 import { TermsPage, PrivacyPage, CopyrightPage } from './views/legal/LegalPages';
 import { SongPage, ArtistPage } from './views/SharePages';
 import { VerifyEmailPage, ForgotPasswordPage, ResetPasswordPage } from './views/auth/AccountPages';
@@ -166,7 +166,7 @@ function MainApp() {
   const renderView = () => {
     switch (currentTab) {
       case 'home':
-        return <HomeView onNavigateToArtist={() => setCurrentTab('artist-studio')} />;
+        return <HomeView onNavigateToArtist={(id) => setCurrentTab(artistPath(id))} />;
       case 'search':
         return <SearchView query={searchQuery} setQuery={setSearchQuery} />;
       case 'library':
@@ -182,7 +182,7 @@ function MainApp() {
       case 'settings':
         return <SettingsView />;
       default:
-        return <HomeView onNavigateToArtist={() => setCurrentTab('artist-studio')} />;
+        return <HomeView onNavigateToArtist={(id) => setCurrentTab(artistPath(id))} />;
     }
   };
 

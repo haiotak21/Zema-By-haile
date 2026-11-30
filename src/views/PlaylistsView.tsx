@@ -3,7 +3,6 @@ import {
   Play,
   Pause,
   Shuffle,
-  Heart,
   Download,
   MoreHorizontal,
   Clock,
@@ -16,86 +15,13 @@ import { usePlayer } from '../context/PlayerContext';
 import { useLanguage } from '../context/LanguageContext';
 import { formatTime } from '../utils/lrcParser';
 
-const DEFAULT_PLAYLIST_TRACKS: (Song & { albumName: string; dateAdded: string })[] = [
-  {
-    id: 'pl-track-1',
-    title: 'Tizita Modern',
-    artistName: 'Mulatu Astatke',
-    amharicTitle: 'ትዝታ ሞደርን',
-    albumName: 'Ethio Jazz Vol. 1',
-    dateAdded: '2 days ago',
-    coverUrl:
-      'https://lh3.googleusercontent.com/aida-public/AB6AXuDJs1MnHytkMFd7fJ-c-zIRfzFwiJ-EUikIQR2vPs3Lm7S8FDq_W_3wrsgBclJt2bPxzfipVhT1eTCUw8MfdJ4RqzqDepl9S3KFUTZCDby_1HKvnjDCKqsL9xhM0AqnTftrQwaCfrjQL1TQCwz1EaNdiZ26FlDfhfnGmAuQNtgVTXLvDeUp3B4sdlXNXMYyBmQRK1mswSVNhoPXThEq2AbDbMRZk35Kcul93HtIled_LU9_Zbq4Agxny_K0SPnE4a_jGDMXO-qSnu8',
-    fileUrls: { '32k': 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3' },
-    duration: 272,
-    artistId: 'artist-1',
-    genre: 'Ethio-Jazz',
-    playCount: 184000,
-    approved: true,
-    releaseDate: '2024-01-15',
-  },
-  {
-    id: 'pl-track-2',
-    title: 'Blue Nile Sunset',
-    artistName: 'Aster Aweke',
-    amharicTitle: 'ብሉ ናይል ሳንሴት',
-    albumName: 'Ewedhalu',
-    dateAdded: 'Jan 12, 2024',
-    coverUrl:
-      'https://lh3.googleusercontent.com/aida-public/AB6AXuBNliBL83rbA16BGrtnLD0KshqaNYQsZl2qbhA1pS9GJXKW_td_sEdOxO9jEv4eS-rln2UIL1f8eVnlYVkV_yFWMYbw56h5ESpDN4aPfV_FAhfkVJRt3ng34DibnPUJ7X8FWptzp0G58ijkPNKhHpK6533Rrf3TbRU38H_ZU3cbBvxOeysxgxHQ79RLP5MROl-WSDLNZXS30aCdzSHiFfBwnP9NHwQwwutYY3XTb5K2Et6__lq0VmTKjBmPMxrTGPeLH6Bh0LahkP4',
-    fileUrls: { '32k': 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3' },
-    duration: 238,
-    artistId: 'artist-2',
-    genre: 'Ethio-Pop',
-    playCount: 290000,
-    approved: true,
-    releaseDate: '2024-01-12',
-  },
-  {
-    id: 'pl-track-3',
-    title: 'Addis Express',
-    artistName: 'Teddy Afro',
-    amharicTitle: 'አዲስ ኤክስፕረስ',
-    albumName: 'Ethiopia',
-    dateAdded: 'Jan 10, 2024',
-    coverUrl:
-      'https://lh3.googleusercontent.com/aida-public/AB6AXuBJuEaK99HBccWOS37RsUKFg06z2v-WEuQIbsL5KqoU5DXerDmjqhwknp_meWuxKSMYvP1-ydPnCVu8ucnu2aXYv6dUUEzLuKtm3EYsTE4WJhMI_VavFZ1f_jXMixx4UpHNmowcYnCV6-cjhAg3yr1rGA18AAh10-2cZI-CA7GEdfxIRMWEuOoM7KYTzm8fPeTmmuT-C-K6rMEi_Lozku4HFw-R3jl8uuCc0agGazQBXImc-ah19nxQVjjgfBQ9xYe8DbhJyWo_Sjs',
-    fileUrls: { '32k': 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3' },
-    duration: 312,
-    artistId: 'artist-3',
-    genre: 'Ethio-Pop',
-    playCount: 450000,
-    approved: true,
-    releaseDate: '2024-01-10',
-  },
-  {
-    id: 'pl-track-4',
-    title: 'Masinko Soul',
-    artistName: 'Hamelmal Abate',
-    amharicTitle: 'ማሲንቆ ሶል',
-    albumName: 'Golden Voices',
-    dateAdded: 'Jan 8, 2024',
-    coverUrl:
-      'https://lh3.googleusercontent.com/aida-public/AB6AXuDP2GV6elKQCMA3iKqACT1MEc5co8PQ2lZTG2M72KWY2cfB5i9Ci5THYybjplyXqwU1LOQY1vVgOWFE_s-hlETX565YzdO6-1NMalkdUI0k-Cpl-DMDMZ3O4YdFeTRPMdlgTt4aqFB0cI3-jBuOUwV_dh4UKfEVvd8A2eXxcd1fZPNMoHB7h_d9fqEK6Rew4EXuADMw65V95uOheGERpcMH7NBSaTLFPugugvdxImL9cLZS3lBBcz0i4aKPAsu5ydbcwCCEAg75mdw',
-    fileUrls: { '32k': 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-4.mp3' },
-    duration: 285,
-    artistId: 'artist-4',
-    genre: 'Traditional',
-    playCount: 160000,
-    approved: true,
-    releaseDate: '2024-01-08',
-  },
-];
 
 export const PlaylistsView: React.FC = () => {
   const { currentSong, isPlaying, playSong, togglePlay, downloadSong, offlineTracks } = usePlayer();
   const { t } = useLanguage();
 
-  const [tracks, setTracks] = useState<(Song & { albumName: string; dateAdded: string })[]>(
-    DEFAULT_PLAYLIST_TRACKS
-  );
-  const [isLiked, setIsLiked] = useState<boolean>(true);
-  const [likeCount, setLikeCount] = useState<number>(12402);
+  // Real published songs, newest first ("New on Zema"). Users' own playlists live in the Library.
+  const [tracks, setTracks] = useState<(Song & { albumName: string; dateAdded: string })[]>([]);
 
   useEffect(() => {
     // Attempt to load extra songs from backend if available
@@ -106,13 +32,9 @@ export const PlaylistsView: React.FC = () => {
           const formatted = fetchedSongs.map((s, idx) => ({
             ...s,
             albumName: s.genre ? `${s.genre} Selection` : 'Single',
-            dateAdded: `${idx + 1} days ago`,
+            dateAdded: s.releaseDate ? new Date(`${s.releaseDate}T12:00:00Z`).toLocaleDateString() : '',
           }));
-          setTracks((prev) => {
-            const existingIds = new Set(prev.map((p) => p.id));
-            const newOnly = formatted.filter((f) => !existingIds.has(f.id));
-            return [...prev, ...newOnly];
-          });
+          setTracks(formatted);
         }
       })
       .catch(() => {});
@@ -128,10 +50,6 @@ export const PlaylistsView: React.FC = () => {
     }
   };
 
-  const toggleLikePlaylist = () => {
-    setIsLiked((prev) => !prev);
-    setLikeCount((prev) => (isLiked ? prev - 1 : prev + 1));
-  };
 
   return (
     <div className="space-y-8 pb-12">
@@ -145,7 +63,7 @@ export const PlaylistsView: React.FC = () => {
             <div
               className="w-full h-full bg-cover bg-center transition-transform duration-500 group-hover:scale-105"
               style={{
-                backgroundImage: `url('https://lh3.googleusercontent.com/aida-public/AB6AXuBwAzEf4e3cx2T68NoptiwjnLoY_7gAGU65pNdSkBd8SsYTs3sWgVQM_cK6A64WKHPIHLJFwLDzXuVMzPZFd8i2zSeOAkaHtdjMssa25GLFXjMWk5IYc64xk2zp0lfgpeiooyZ7SsADRGN9eV2Sb6ExK8hUtzQbZ9r3ec8iD2txsFQ7VkpieZ0MnAo7QICzAniygNNzAqSGswxhySY6VuLxRrBE6eSa2HNoxgCqKzCPP0RT5ZpGpCk46iBYBN4BFxhLInK6V3w-fWA')`,
+                backgroundImage: tracks[0] ? `url('${tracks[0].coverUrl}')` : undefined,
               }}
             />
             <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer">
@@ -158,7 +76,7 @@ export const PlaylistsView: React.FC = () => {
               {t('playlists')}
             </span>
             <h1 className="text-4xl sm:text-5xl font-black text-white tracking-tight">
-              Addis Vibes
+              New on Zema
             </h1>
             <div className="flex items-center gap-2 flex-wrap text-sm text-[#bac9cd]">
               <img
@@ -166,12 +84,10 @@ export const PlaylistsView: React.FC = () => {
                 src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200"
                 alt="Curator Avatar"
               />
-              <span className="font-bold text-white">Zema Editorial</span>
+              <span className="font-bold text-white">Zema</span>
               <span className="text-white/30">•</span>
-              <span>{tracks.length} songs, 2 hr 45 min</span>
-              <span className="text-white/30">•</span>
-              <span className="text-[#00daf6] font-semibold">
-                {likeCount.toLocaleString()} Likes
+              <span>
+                {tracks.length} songs, {Math.round(tracks.reduce((m, x) => m + (x.duration || 0), 0) / 60)} min
               </span>
             </div>
           </div>
@@ -200,15 +116,6 @@ export const PlaylistsView: React.FC = () => {
             <Shuffle className="w-6 h-6" />
           </button>
 
-          <button
-            onClick={toggleLikePlaylist}
-            className={`transition-colors cursor-pointer ${
-              isLiked ? 'text-[#00daf6]' : 'text-[#859397] hover:text-white'
-            }`}
-            title="Save to Library"
-          >
-            <Heart className={`w-6 h-6 ${isLiked ? 'fill-current' : ''}`} />
-          </button>
 
           <button
             onClick={() => {

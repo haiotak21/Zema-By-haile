@@ -88,14 +88,36 @@ export const FloatingPlayer: React.FC<FloatingPlayerProps> = ({ openLyrics }) =>
     setIsLiked((v) => !v); // feels instant; corrected by the server's answer
     try {
       const r = await fetch(`/api/songs/${encodeURIComponent(currentSong.id)}/like`, { method: 'POST' });
-      if (r.ok) setIsLiked(Boolean((await r.json()).liked));
-      else setIsLiked((v) => !v);
+      if (r.ok) {
+        setIsLiked(Boolean((await r.json()).liked));
+      } else {
+        setIsLiked((v) => !v);
+        flash(
+          r.status === 401
+            ? 'Please sign in again to like songs'
+            : r.status === 404
+              ? "This song isn't in the Zema catalog, so it can't be liked"
+              : "Couldn't save your like. Please try again."
+        );
+      }
     } catch {
       setIsLiked((v) => !v);
+      flash("Couldn't reach Zema. Check your connection.");
     } finally {
       setLikeBusy(false);
     }
   };
+
+  const flash = (msg: string) => {
+    setShareMsg(msg);
+    setTimeout(() => setShareMsg(null), 3500);
+  };
+
+  // Show download problems as a message, not just a red icon.
+  const currentDownloadError = currentSong ? downloadErrors[currentSong.id] : undefined;
+  useEffect(() => {
+    if (currentDownloadError) flash(currentDownloadError);
+  }, [currentDownloadError]);
 
   const share = async () => {
     if (!currentSong) return;
