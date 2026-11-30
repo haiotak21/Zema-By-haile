@@ -699,7 +699,7 @@ adminRouter.get(
         plan: p.plan,
         amount: p.amount,
         currency: p.currency,
-        user: p.user.email,
+        user: p.user?.email ?? 'Deleted account',
         verifiedAt: p.verifiedAt,
       })),
       payoutCycleStatus: 'MANUAL', // artist payouts are not automated yet

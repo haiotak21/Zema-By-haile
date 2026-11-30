@@ -34,7 +34,7 @@ export async function settlePayment(txRef: string): Promise<{ status: string; re
   if (!v.paid) return { status: 'pending', reason: 'Payment not completed yet' };
   if (v.currency !== payment.currency || !(v.amount >= payment.amount)) {
     await prisma.payment.update({ where: { id: payment.id }, data: { status: 'failed', providerRef: v.reference } });
-    await audit(payment.userId, 'PAYMENT_AMOUNT_MISMATCH', payment.id, { expected: payment.amount, got: v.amount, currency: v.currency });
+    await audit(payment.userId ?? 'deleted-user', 'PAYMENT_AMOUNT_MISMATCH', payment.id, { expected: payment.amount, got: v.amount, currency: v.currency });
     return { status: 'failed', reason: 'Amount or currency mismatch' };
   }
 
@@ -48,12 +48,15 @@ export async function settlePayment(txRef: string): Promise<{ status: string; re
       data: { status: 'success', verifiedAt: new Date(), providerRef: v.reference },
     });
     if (claimed.count === 0) return false;
-    const user = await tx.user.findUniqueOrThrow({ where: { id: payment.userId } });
+    // The account may have been deleted after checkout: record the money, there's no one to grant Pro to.
+    if (!payment.userId) return true;
+    const user = await tx.user.findUnique({ where: { id: payment.userId } });
+    if (!user) return true;
     const base = user.proExpiresAt && user.proExpiresAt.getTime() > Date.now() ? user.proExpiresAt.getTime() : Date.now();
     await tx.user.update({ where: { id: user.id }, data: { proExpiresAt: new Date(base + durationMs) } });
     return true;
   });
-  if (settled) await audit(payment.userId, 'PRO_SUBSCRIPTION_PAID', payment.id, { plan: payment.plan, amount: payment.amount });
+  if (settled) await audit(payment.userId ?? 'deleted-user', 'PRO_SUBSCRIPTION_PAID', payment.id, { plan: payment.plan, amount: payment.amount });
   return { status: 'success' };
 }
 
