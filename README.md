@@ -72,6 +72,13 @@ time), computed from the `PlayEvent`, `Like` and `Follow` tables. Listener **cou
 the site runs behind Cloudflare (or another CDN that reports the visitor's country): set
 `GEO_COUNTRY_HEADER=cf-ipcountry`. Song lengths are read from the uploaded file.
 
+## Artist verification
+
+Applying to become an artist requires a proof-of-identity document (PDF, JPG, PNG or WebP, max 8 MB; the
+file type is checked from its contents). It is stored in the database (`ArtistIdDocument`), only staff
+can open it (each view is written to the audit log), and it is deleted as soon as the application is
+approved or rejected. Approval also requires a confirmed email.
+
 ## Payments (Chapa)
 
 Set `CHAPA_SECRET_KEY` (test keys start with `CHASECK_TEST-`). Optionally `CHAPA_WEBHOOK_SECRET`, and

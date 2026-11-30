@@ -75,6 +75,15 @@ class Browser {
 }
 
 // A tiny valid WAV file (0.1s of silence) so the upload path receives real audio bytes.
+const TINY_PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex');
+const TINY_JPEG = Buffer.from('ffd8ffe000104a46494600010100000100010000ffd9', 'hex');
+function applicationForm(fields: Record<string, string>, file: Buffer, name: string): FormData {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) form.append(k, v);
+  form.append('idDocument', new Blob([file]), name);
+  return form;
+}
+
 function tinyWav(): Blob {
   const samples = 800;
   const buf = Buffer.alloc(44 + samples * 2);
@@ -249,11 +258,29 @@ async function run() {
 
     console.log('\n6️⃣  Artist application & approval');
     check((await listener.req('/api/artist/upload-song', { method: 'POST', body: new FormData() })).status === 403, 'Listener cannot upload before approval');
-    const apply = await listener.req('/api/artist/apply', { method: 'POST', json: { stageName: 'Teddy Test', bio: 'E2E artist', genres: ['Tizita'] } });
-    check(apply.status === 201, 'Application submitted', apply.data);
-    check((await listener.req('/api/artist/apply', { method: 'POST', json: { stageName: 'Again' } })).status === 409, 'Second pending application rejected');
+    const noId = await listener.req('/api/artist/apply', { method: 'POST', json: { stageName: 'Teddy Test' } });
+    check(noId.status === 400 && noId.data.code === 'ID_DOCUMENT_REQUIRED', 'Application without proof of identity rejected');
+    const fakeId = await listener.req('/api/artist/apply', { method: 'POST', body: applicationForm({ stageName: 'Teddy Test' }, Buffer.from('<script>alert(1)</script> not an image'), 'id.png') });
+    check(fakeId.status === 400, 'A file that only pretends to be an image is rejected');
+    const apply = await listener.req('/api/artist/apply', {
+      method: 'POST',
+      body: applicationForm(
+        { stageName: 'Teddy Test', bio: 'E2E artist', genres: JSON.stringify(['Tizita']), socials: JSON.stringify({ instagram: '@teddy' }), portfolioLink: 'https://example.com/teddy' },
+        TINY_PNG,
+        '../../etc/passport scan.png'
+      ),
+    });
+    check(apply.status === 201 && apply.data.application?.idDocument?.fileName === 'passport scan.png', 'Application submitted with an ID document (safe file name)', apply.data);
+    check(
+      apply.data.application?.genres?.[0] === 'Tizita' && apply.data.application?.socialLinks?.instagram === '@teddy' && apply.data.application?.portfolioLink === 'https://example.com/teddy',
+      'Genres, socials and portfolio link are saved'
+    );
+    check((await listener.req('/api/artist/apply', { method: 'POST', body: applicationForm({ stageName: 'Again' }, TINY_PNG, 'id.png') })).status === 409, 'Second pending application rejected');
     const myApp = await listener.req('/api/artist/application');
-    check(myApp.data.application?.status === 'pending', 'Applicant can see their application status');
+    check(myApp.data.application?.status === 'pending' && myApp.data.application?.idDocument && !('data' in myApp.data.application.idDocument), 'Applicant can see their application status (no file bytes returned)');
+    const replaceForm = new FormData();
+    replaceForm.append('idDocument', new Blob([TINY_JPEG], { type: 'image/jpeg' }), 'clearer.jpg');
+    check((await listener.req('/api/artist/application/id-document', { method: 'POST', body: replaceForm })).data.fileName === 'clearer.jpg', 'Applicant can replace the ID document while pending');
 
     const superadmin = new Browser();
     const superLogin = await superadmin.signIn(process.env.BOOTSTRAP_SUPERADMIN_EMAIL!, process.env.BOOTSTRAP_SUPERADMIN_PASSWORD!);
@@ -271,6 +298,17 @@ async function run() {
     const apps = await adminBrowser.req('/api/admin/artist-applications?status=pending');
     check(apps.data.some((a: any) => a.id === apply.data.application.id && a.userEmail === listenerEmail), 'Admin sees pending applications with applicant details');
     check(apps.data.find((a: any) => a.id === apply.data.application.id)?.userEmailVerified === false, 'Admin sees that the applicant has not confirmed their email');
+    const listedApp = apps.data.find((a: any) => a.id === apply.data.application.id);
+    check(listedApp?.idDocument?.mimeType === 'image/jpeg' && !('data' in listedApp.idDocument), 'Admin list shows ID document details, not the file');
+    const docUrl = `/api/admin/artist-applications/${apply.data.application.id}/id-document`;
+    check((await new Browser().req(docUrl)).status === 401 && (await listener.req(docUrl)).status === 403, 'Only staff can open ID documents');
+    const docRes = await fetch(`${BASE_URL}${docUrl}`, { headers: { Cookie: Object.entries(adminBrowser.cookies).map(([k, v]) => `${k}=${v}`).join('; ') } });
+    const docBytes = Buffer.from(await docRes.arrayBuffer());
+    check(
+      docRes.status === 200 && docRes.headers.get('content-type') === 'image/jpeg' && /no-store/.test(docRes.headers.get('cache-control') || '') && docBytes.equals(TINY_JPEG),
+      'Staff can view the ID document (not cached)'
+    );
+    check(Boolean(await prisma.auditLog.findFirst({ where: { action: 'VIEW_ID_DOCUMENT', targetId: apply.data.application.id } })), 'Viewing an ID document is audited');
     const earlyApprove = await adminBrowser.req(`/api/admin/artist-applications/${apply.data.application.id}`, { method: 'PATCH', json: { status: 'approved' } });
     check(earlyApprove.status === 409 && earlyApprove.data.code === 'EMAIL_NOT_VERIFIED', 'Cannot approve an applicant with an unconfirmed email', earlyApprove.data);
     check((await confirmEmail(listenerEmail)) === 200, 'Applicant confirmed their email via the emailed link');
@@ -278,6 +316,18 @@ async function run() {
     check(approve.status === 200 && approve.data.newArtist?.userId === reg.data.user.id, 'Application approved; artist profile linked to user', approve.data);
     check(approve.data.newArtist?.name === 'Teddy Test', 'Public artist name is the stage name, not the legal name');
     check((await adminBrowser.req(`/api/admin/artist-applications/${apply.data.application.id}`, { method: 'PATCH', json: { status: 'approved' } })).status === 409, 'Cannot approve the same application twice');
+    const purged = await prisma.artistApplication.findUnique({ where: { id: apply.data.application.id }, include: { idDocument: true } });
+    check(purged?.idDocument === null && purged?.idDocumentDeletedAt instanceof Date && (await adminBrowser.req(docUrl)).status === 404, 'ID document deleted once the application is decided');
+    const escalateUser = await prisma.user.findFirst({ where: { email: `mallory_${RUN}@zema.test` } });
+    if (escalateUser) {
+      await prisma.user.update({ where: { id: escalateUser.id }, data: { emailVerified: true } });
+      const legacy = await prisma.artistApplication.create({ data: { userId: escalateUser.id, stageName: 'Legacy Applicant' } });
+      const legacyApprove = await adminBrowser.req(`/api/admin/artist-applications/${legacy.id}`, { method: 'PATCH', json: { status: 'approved' } });
+      check(legacyApprove.status === 409 && legacyApprove.data.code === 'ID_DOCUMENT_MISSING', 'Cannot approve an application without an ID document', legacyApprove.data);
+      await prisma.artistApplication.delete({ where: { id: legacy.id } });
+    } else {
+      check(false, 'Escalation test user exists');
+    }
     const artistRefresh = await listener.req('/api/auth/refresh', { method: 'POST' });
     check(artistRefresh.data.user?.role === 'artist', 'Applicant is now an artist after refresh', artistRefresh.data);
     const artistId = approve.data.newArtist.id;

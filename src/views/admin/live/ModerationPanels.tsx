@@ -16,6 +16,8 @@ interface Application {
   genres: string[];
   socialLinks: Record<string, string> | null;
   portfolioLink: string | null;
+  idDocument: { fileName: string; mimeType: string; size: number; createdAt: string } | null;
+  idDocumentDeletedAt: string | null;
   status: string;
   reviewNotes: string | null;
   createdAt: string;
@@ -100,6 +102,30 @@ export const ApplicationsPanel: React.FC = () => {
                       ))}
                 </div>
               )}
+              <div className="mt-3 flex items-center gap-2 text-xs">
+                <span className="material-symbols-outlined text-base text-[#bac9cd]" aria-hidden>
+                  badge
+                </span>
+                {a.idDocument ? (
+                  <>
+                    <a
+                      href={`/api/admin/artist-applications/${a.id}/id-document`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[#00daf6] hover:underline font-semibold"
+                    >
+                      {a.idDocument.mimeType === 'application/pdf' ? 'Download' : 'View'} ID document
+                    </a>
+                    <span className="text-[#859397]">
+                      {a.idDocument.fileName} · {Math.max(1, Math.round(a.idDocument.size / 1024))} KB · viewing is logged
+                    </span>
+                  </>
+                ) : a.idDocumentDeletedAt ? (
+                  <span className="text-[#859397]">ID checked; copy deleted {date(a.idDocumentDeletedAt)}</span>
+                ) : (
+                  <Badge value="No ID document" />
+                )}
+              </div>
               {a.status === 'pending' ? (
                 <div className="mt-4 space-y-2">
                   <Input
@@ -112,8 +138,14 @@ export const ApplicationsPanel: React.FC = () => {
                     <Button
                       variant="primary"
                       loading={act.busy === a.id}
-                      disabled={!a.userEmailVerified}
-                      title={a.userEmailVerified ? undefined : 'The applicant must confirm their email before approval'}
+                      disabled={!a.userEmailVerified || !a.idDocument}
+                      title={
+                        !a.userEmailVerified
+                          ? 'The applicant must confirm their email before approval'
+                          : !a.idDocument
+                            ? 'The applicant must upload proof of identity before approval'
+                            : undefined
+                      }
                       onClick={() => review(a, 'approved')}
                     >
                       Approve artist

@@ -132,13 +132,18 @@ adminRouter.get(
     const status = ['pending', 'approved', 'rejected'].includes(String(req.query.status)) ? String(req.query.status) : undefined;
     const rows = await prisma.artistApplication.findMany({
       where: status ? { status } : {},
-      include: { user: { select: { name: true, email: true, avatarUrl: true, emailVerified: true } } },
+      include: {
+        user: { select: { name: true, email: true, avatarUrl: true, emailVerified: true } },
+        idDocument: { select: { fileName: true, mimeType: true, size: true, createdAt: true } },
+      },
       orderBy: { createdAt: 'desc' },
       take: 200,
     });
     res.json(
-      rows.map(({ user, ...a }) => ({
+      rows.map(({ user, idDocument, ...a }) => ({
         ...a,
+        idDocument, // metadata only; the file itself is served by the route below
+
         userName: user.name,
         userEmail: user.email,
         userEmailVerified: user.emailVerified || user.email.endsWith('@phone.zema.et'),
@@ -146,6 +151,26 @@ adminRouter.get(
         submitted: timeAgo(a.createdAt),
       }))
     );
+  })
+);
+
+// The applicant's ID document. Staff only, never cached, sandboxed, and every view is audited.
+adminRouter.get(
+  '/api/admin/artist-applications/:id/id-document',
+  staff,
+  h(async (req, res) => {
+    const doc = await prisma.artistIdDocument.findUnique({ where: { applicationId: req.params.id } });
+    if (!doc) return res.status(404).json({ error: 'No ID document for this application (it may have been deleted after review).' });
+    await audit(req.user!.id, 'VIEW_ID_DOCUMENT', req.params.id);
+    res.setHeader('Content-Type', doc.mimeType);
+    res.setHeader('Content-Length', String(doc.size));
+    // Images open in the browser; PDFs download (browsers' PDF viewers don't run under a locked-down CSP).
+    const disposition = doc.mimeType === 'application/pdf' ? 'attachment' : 'inline';
+    res.setHeader('Content-Disposition', `${disposition}; filename="${doc.fileName.replace(/"/g, '')}"`);
+    res.setHeader('Cache-Control', 'no-store, private');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'");
+    res.end(Buffer.from(doc.data));
   })
 );
 
@@ -157,11 +182,21 @@ adminRouter.patch(
     if (status !== 'approved' && status !== 'rejected') {
       return res.status(400).json({ error: "status must be 'approved' or 'rejected'" });
     }
-    const app = await prisma.artistApplication.findUnique({ where: { id: req.params.id }, include: { user: true } });
+    const app = await prisma.artistApplication.findUnique({
+      where: { id: req.params.id },
+      include: { user: true, idDocument: { select: { id: true } } },
+    });
     if (!app) return res.status(404).json({ error: 'Artist application not found' });
     if (app.status !== 'pending') return res.status(409).json({ error: `Application was already ${app.status}` });
 
-    const reviewed = { status, reviewedBy: req.user!.id, reviewedAt: new Date(), reviewNotes: str(req.body?.notes, 1000) || null };
+    // Once decided, the ID copy is deleted (we keep only the fact that it was checked).
+    const reviewed = {
+      status,
+      reviewedBy: req.user!.id,
+      reviewedAt: new Date(),
+      reviewNotes: str(req.body?.notes, 1000) || null,
+      ...(app.idDocument ? { idDocument: { delete: true }, idDocumentDeletedAt: new Date() } : {}),
+    };
 
     if (status === 'rejected') {
       const application = await prisma.artistApplication.update({ where: { id: app.id }, data: reviewed });
@@ -172,6 +207,10 @@ adminRouter.patch(
     // Only someone who proved they own the email may become a public artist.
     if (!app.user.emailVerified && !app.user.email.endsWith('@phone.zema.et')) {
       return res.status(409).json({ error: "The applicant hasn't confirmed their email address yet.", code: 'EMAIL_NOT_VERIFIED' });
+    }
+
+    if (!app.idDocument) {
+      return res.status(409).json({ error: 'The applicant has not uploaded proof of identity yet.', code: 'ID_DOCUMENT_MISSING' });
     }
 
     // Approve: one transaction so we never end up with a role change but no profile (or vice versa).

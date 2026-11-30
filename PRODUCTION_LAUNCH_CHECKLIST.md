@@ -60,8 +60,9 @@ The following items are mandatory technical prerequisites that must be completed
 - Email confirmation and password reset (Resend).
 - Artist Studio dashboard and analytics on real play data; real song durations.
 - Terms of Service, Privacy Policy and Copyright pages; copyright takedown form with admin review, takedown and emails.
+- Artist applications require a proof-of-identity document (staff-only, every view audited, deleted after review).
 - Users can permanently delete their account (payment records are kept, detached, for accounting).
-- 173-check end-to-end test suite: `TEST_DATABASE_URL=… npm test`.
+- 183-check end-to-end test suite: `TEST_DATABASE_URL=… npm test`.
 
 ### 🔴 Still required before launch
 - **Revoke the Gemini API key** that was committed in `.env.example` history.
@@ -70,7 +71,6 @@ The following items are mandatory technical prerequisites that must be completed
 - **Verify your domain in Resend** and set `EMAIL_FROM`; until then emails only reach the Resend account owner.
 - **Remove the demo seed** from any production database (real artist names with invented stats).
 - **Legal review**: fill in `src/config/legal.ts` (company name, address, contact emails) and have an Ethiopian lawyer review the Terms, Privacy and Copyright pages. Set up the `privacy@` / `copyright@` / `support@` inboxes they mention.
-- **Artist ID verification**: ID-document upload (needs R2).
 
 ### 🟡 Not connected yet (shown as previews)
 Artist studio earnings/promotion/messages, admin ads, CDN sync, notifications, live chat, IP lists, report generator.

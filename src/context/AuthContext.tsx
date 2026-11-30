@@ -26,6 +26,8 @@ interface AuthContextType {
     genres?: string[];
     socials?: { instagram?: string; tiktok?: string; facebook?: string };
     portfolioLink?: string;
+    /** Passport, ID card or official artist document (PDF/JPG/PNG/WebP, max 8 MB). Required. */
+    idDocument: File;
   }) => Promise<void>;
   continueAsGuest: () => void;
   /** Replace the signed-in user with a fresh copy from the server (e.g. after a payment). */
@@ -211,7 +213,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!hasServerSession) {
       await register(artistData.fullName, artistData.email, '', artistData.password);
     }
-    await postJson('/api/artist/apply', { stageName: artistData.stageName, bio: artistData.bio || '' });
+    // Multipart, because the application carries the ID document.
+    const form = new FormData();
+    form.append('stageName', artistData.stageName);
+    form.append('bio', artistData.bio || '');
+    form.append('genres', JSON.stringify(artistData.genres || []));
+    form.append('socials', JSON.stringify(artistData.socials || {}));
+    form.append('portfolioLink', artistData.portfolioLink || '');
+    form.append('idDocument', artistData.idDocument, artistData.idDocument.name);
+    const res = await fetch('/api/artist/apply', { method: 'POST', body: form });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || `Could not submit your application (${res.status})`);
+    }
   };
 
   const continueAsGuest = () => {

@@ -7,6 +7,7 @@ import { authenticateJWT, loadUser, requireRole } from '../auth/middleware';
 import { toSongDTO, toLyricsDTO, DEFAULT_COVER } from '../dto';
 import { transcodeAndUploadTrack } from '../transcoder';
 import { artistForUser, canManageSong } from './catalog';
+import { idDocUpload, prepareIdDocument, parseJsonField } from '../idDocuments';
 
 export const artistRouter = Router();
 
@@ -143,6 +144,7 @@ artistRouter.post(
   '/api/artist/apply',
   authenticateJWT,
   loadUser,
+  idDocUpload,
   h(async (req, res) => {
     const b = req.body || {};
     const stageName = str(b.stageName, 100);
@@ -153,21 +155,47 @@ artistRouter.post(
     const pending = await prisma.artistApplication.findFirst({ where: { userId: req.user!.id, status: 'pending' } });
     if (pending) return res.status(409).json({ error: 'You already have an application under review' });
 
-    const socials = b.socials && typeof b.socials === 'object' ? b.socials : undefined;
+    const idDoc = prepareIdDocument(req.file);
+    if (!idDoc.doc) return res.status(400).json({ error: idDoc.error, code: 'ID_DOCUMENT_REQUIRED' });
+
+    const genres = parseJsonField<unknown>(b.genres);
+    const socials = parseJsonField<Record<string, unknown>>(b.socials);
     const application = await prisma.artistApplication.create({
       data: {
         userId: req.user!.id,
         stageName,
         bio: str(b.bio, 2000),
-        genres: isStringList(b.genres, 10, 40) ? b.genres : [],
-        socialLinks: socials
-          ? { instagram: str(socials.instagram, 200), tiktok: str(socials.tiktok, 200), facebook: str(socials.facebook, 200) }
-          : undefined,
+        genres: isStringList(genres, 10, 40) ? (genres as string[]) : [],
+        socialLinks:
+          socials && typeof socials === 'object'
+            ? { instagram: str(socials.instagram, 200), tiktok: str(socials.tiktok, 200), facebook: str(socials.facebook, 200) }
+            : undefined,
         portfolioLink: str(b.portfolioLink, 300) || null,
-        idDocUrl: null, // TODO: ID document upload to private storage
+        idDocument: { create: idDoc.doc },
       },
+      include: { idDocument: { select: { fileName: true, size: true } } },
     });
     res.status(201).json({ success: true, application });
+  })
+);
+
+// Add or replace the ID document on your own pending application (e.g. a clearer photo).
+artistRouter.post(
+  '/api/artist/application/id-document',
+  authenticateJWT,
+  loadUser,
+  idDocUpload,
+  h(async (req, res) => {
+    const pending = await prisma.artistApplication.findFirst({ where: { userId: req.user!.id, status: 'pending' } });
+    if (!pending) return res.status(404).json({ error: 'You have no application under review' });
+    const idDoc = prepareIdDocument(req.file);
+    if (!idDoc.doc) return res.status(400).json({ error: idDoc.error });
+    await prisma.artistIdDocument.upsert({
+      where: { applicationId: pending.id },
+      create: { applicationId: pending.id, ...idDoc.doc },
+      update: { ...idDoc.doc, createdAt: new Date() },
+    });
+    res.json({ success: true, fileName: idDoc.doc.fileName });
   })
 );
 
@@ -178,6 +206,7 @@ artistRouter.get(
     const application = await prisma.artistApplication.findFirst({
       where: { userId: req.user!.id },
       orderBy: { createdAt: 'desc' },
+      include: { idDocument: { select: { fileName: true, size: true, createdAt: true } } },
     });
     res.json({ application });
   })

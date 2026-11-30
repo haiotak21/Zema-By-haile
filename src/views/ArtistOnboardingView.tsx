@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { ApplicationStatus, type MyApplication } from './artist/ApplicationStatus';
 
 interface ArtistOnboardingViewProps {
   onComplete: () => void;
@@ -12,7 +13,18 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
   onCancel,
   onSwitchToLogin,
 }) => {
-  const { registerArtist, loginWithGoogle } = useAuth();
+  const { registerArtist, loginWithGoogle, user } = useAuth();
+
+  // Someone who already applied sees the status of that application instead of the form.
+  const [existing, setExisting] = useState<MyApplication | null>(null);
+  const [reapply, setReapply] = useState(false);
+  useEffect(() => {
+    if (!user || user.role === 'guest') return;
+    fetch('/api/artist/application')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setExisting(d?.application ?? null))
+      .catch(() => {});
+  }, [user?.id]);
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
 
@@ -36,6 +48,7 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
   const [facebook, setFacebook] = useState('');
   const [portfolioLink, setPortfolioLink] = useState('');
   const [idDocumentName, setIdDocumentName] = useState<string | null>(null);
+  const [idDocument, setIdDocument] = useState<File | null>(null);
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -108,15 +121,24 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
 
   const handleDocUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      setIdDocumentName(file.name);
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      setErrorMessage('The ID document is too large (max 8 MB). Try a smaller photo or a PDF.');
+      return;
     }
+    setErrorMessage('');
+    setIdDocument(file);
+    setIdDocumentName(file.name);
   };
 
   const handleFinalSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!agreedToTerms) {
       setErrorMessage('You must agree to the Terms & Artist Agreement to complete registration.');
+      return;
+    }
+    if (!idDocument) {
+      setErrorMessage('Please upload proof of identity (passport, ID card or official artist document).');
       return;
     }
 
@@ -133,6 +155,7 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
         genres: selectedGenres,
         socials: { instagram, tiktok, facebook },
         portfolioLink,
+        idDocument,
       });
       onComplete();
     } catch (err: any) {
@@ -145,6 +168,10 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
   // =========================================================================
   // STEP 1: CREATE ARTIST PROFILE (Split Screen)
   // =========================================================================
+  if (existing && !reapply) {
+    return <ApplicationStatus application={existing} onBack={onCancel} onReapply={() => setReapply(true)} onChanged={setExisting} />;
+  }
+
   if (step === 1) {
     return (
       <div className="flex min-h-screen bg-[#131315] text-[#e5e1e4] font-sans overflow-x-hidden selection:bg-[#00ddfa] selection:text-black">
@@ -770,7 +797,7 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
                 <input
                   id="doc-upload"
                   type="file"
-                  accept="image/*,application/pdf"
+                  accept="image/jpeg,image/png,image/webp,application/pdf"
                   onChange={handleDocUpload}
                   className="hidden"
                 />
@@ -787,7 +814,7 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
                   <span className="font-mono text-xs text-[#bac9cd] text-center max-w-sm">
                     {idDocumentName
                       ? 'Click to replace document'
-                      : 'Upload a PDF or Image of your official artist documentation or a government-issued ID (Passport/ID Card).'}
+                      : 'Required. A PDF or photo (JPG, PNG, WebP, max 8 MB) of your passport, Kebele/national ID, or official artist documentation. Only Zema staff can see it, and it is deleted as soon as your application is reviewed.'}
                   </span>
                 </label>
               </div>

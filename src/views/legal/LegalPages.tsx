@@ -193,7 +193,7 @@ export const PrivacyPage: React.FC<{ onNavigate: (tab: string) => void }> = ({ o
         <li><strong>Listening:</strong> which songs are played and when, your likes, follows and playlists, and your settings (language, audio quality, data saver).</li>
         <li><strong>Approximate location:</strong> the country you listen from, when our network provider tells us. We do not store your IP address with your plays; we keep only a scrambled code so the same play isn't counted twice.</li>
         <li><strong>Payments:</strong> the plan, amount, date and Chapa reference. Your card or mobile-money details go directly to Chapa; we never see or store them.</li>
-        <li><strong>Artists:</strong> what you send in your application (stage name, biography, links, and identity documents if we ask for them), and the music, artwork and lyrics you upload.</li>
+        <li><strong>Artists:</strong> what you send in your application (stage name, biography, links, and a proof-of-identity document, which only our staff can see and which we delete as soon as your application is reviewed), and the music, artwork and lyrics you upload.</li>
         <li><strong>Support and reports:</strong> messages you send us, reports you file, and copyright claims (including the claimant's contact details).</li>
         <li><strong>Security logs:</strong> sign-ins, password changes and staff actions, to protect accounts and investigate abuse.</li>
       </Ul>

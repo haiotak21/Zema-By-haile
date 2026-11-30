@@ -104,13 +104,16 @@ model ArtistApplication {
   socialLinks   Json?
   portfolioLink String?
   idDocUrl      String?
+  /// Set when the ID document was deleted after the review (we don't keep ID copies once checked).
+  idDocumentDeletedAt DateTime?
   status        String    @default("pending") // "pending" | "approved" | "rejected"
   reviewNotes   String?
   reviewedBy    String?
   reviewedAt    DateTime?
   createdAt     DateTime  @default(now())
 
-  user User @relation("Applicant", fields: [userId], references: [id], onDelete: Cascade)
+  user       User                @relation("Applicant", fields: [userId], references: [id], onDelete: Cascade)
+  idDocument ArtistIdDocument?
 
   @@index([status, createdAt])
   @@index([userId])
@@ -367,4 +370,19 @@ model CopyrightClaim {
 
   @@index([status, createdAt])
   @@index([songId])
+}
+
+/// Proof of identity uploaded with an artist application. Visible only to staff, and deleted as soon
+/// as the application is approved or rejected.
+model ArtistIdDocument {
+  id            String   @id @default(uuid())
+  applicationId String   @unique
+  fileName      String
+  mimeType      String
+  size          Int
+  sha256        String
+  data          Bytes
+  createdAt     DateTime @default(now())
+
+  application ArtistApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
 }
