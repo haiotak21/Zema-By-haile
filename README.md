@@ -40,6 +40,9 @@ npm run db:migrate:dev -- --name describe_the_change
 
 Never use `prisma db push` against production.
 
+**Naming:** Prisma applies migrations in alphabetical order, so new migrations are named `m0012_…`,
+`m0013_…` (zero-padded, after `m0011_english_default`). Plain numbers would sort wrongly ("10" before "8").
+
 ### One-time step for the existing Neon database
 
 The Neon database was created before migrations existed. `0_init` is exactly that original schema, so
