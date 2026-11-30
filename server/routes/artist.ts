@@ -51,7 +51,12 @@ artistRouter.post(
       media = await transcodeAndUploadTrack(songId, req.file.buffer);
     } catch (err) {
       console.error('❌ Transcode/upload failed:', (err as Error).message);
-      return res.status(500).json({ error: 'Could not process the audio file. Please try another file.' });
+      const storage = /storage|Could not store/i.test((err as Error).message);
+      return res.status(storage ? 503 : 500).json({
+        error: storage
+          ? 'Song uploads are temporarily unavailable. Please try again later.'
+          : 'Could not process the audio file. Please try another file.',
+      });
     }
 
     const lyricsText = str(b.lyricsText, 20000);

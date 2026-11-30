@@ -63,6 +63,7 @@ The following items are mandatory technical prerequisites that must be completed
 - Artist applications require a proof-of-identity document (staff-only, every view audited, deleted after review).
 - Artist royalties: monthly pro-rata share of Pro revenue, closed by a superadmin into payouts; artists see estimates and statements.
 - Users can permanently delete their account (payment records are kept, detached, for accounting).
+- Production-ready container (`Dockerfile`, `render.yaml`): settings check at start-up, migrations on deploy, graceful shutdown, HTTPS-only (HSTS), long-lived caching for built files.
 - 205-check end-to-end test suite: `TEST_DATABASE_URL=… npm test`.
 
 ### 🔴 Still required before launch
@@ -71,6 +72,7 @@ The following items are mandatory technical prerequisites that must be completed
 - **Real Chapa keys** (`CHAPA_SECRET_KEY`, `CHAPA_WEBHOOK_SECRET`) and a live test payment; set the webhook URL in the Chapa dashboard.
 - **Verify your domain in Resend** and set `EMAIL_FROM`; until then emails only reach the Resend account owner.
 - **Remove the demo seed** from any production database (real artist names with invented stats).
+- **Hosting**: create the Render service from `render.yaml` (README → Deploying), connect your domain.
 - **Decide the artist revenue share** and set `ARTIST_REVENUE_SHARE_PERCENT`.
 - **Legal review**: fill in `src/config/legal.ts` (company name, address, contact emails) and have an Ethiopian lawyer review the Terms, Privacy and Copyright pages. Set up the `privacy@` / `copyright@` / `support@` inboxes they mention.
 

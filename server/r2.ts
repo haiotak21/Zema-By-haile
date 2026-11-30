@@ -35,7 +35,9 @@ export async function getPresignedR2StreamUrl(key: string, expiresInSeconds = 36
 
 export async function uploadMediaToR2(key: string, buffer: Buffer, contentType = 'audio/mpeg'): Promise<string> {
   if (!s3Client || !isR2Configured) {
-    console.warn(`[R2 STORAGE]: R2 credentials unconfigured. Returning local stream fallback for key: ${key}`);
+    // In production an upload must really be stored — never swap the artist's song for a placeholder.
+    if (process.env.NODE_ENV === 'production') throw new Error('Media storage (Cloudflare R2) is not configured');
+    console.warn(`[R2 STORAGE]: R2 credentials unconfigured (development). Using the synthesized preview for key: ${key}`);
     return `/api/audio/synthesize/tizita`;
   }
 
@@ -53,7 +55,7 @@ export async function uploadMediaToR2(key: string, buffer: Buffer, contentType =
     return streamRoute;
   } catch (err) {
     console.error(`❌ [R2 STORAGE UPLOAD ERROR]:`, (err as Error).message);
-    return `/api/audio/synthesize/tizita`;
+    throw new Error(`Could not store ${key}: ${(err as Error).message}`);
   }
 }
 

@@ -3,11 +3,12 @@ import 'dotenv/config';
 import express from 'express';
 import http from 'http';
 import path from 'path';
-import { createServer as createViteServer } from 'vite';
 import { connectDatabase } from './server/db';
 import { createApp } from './server/app';
 import { setupWebSocket } from './server/live';
 import { ensureBootstrapSuperadmin } from './server/users';
+import { checkProductionConfig } from './server/config';
+import { prisma } from './server/db';
 
 const PORT = Number(process.env.PORT || 3000);
 
@@ -15,6 +16,7 @@ const app = createApp();
 const server = http.createServer(app);
 
 async function startServer() {
+  checkProductionConfig();
   await connectDatabase();
   try {
     await ensureBootstrapSuperadmin();
@@ -25,12 +27,21 @@ async function startServer() {
   setupWebSocket(server);
 
   if (process.env.NODE_ENV !== 'production') {
+    // Loaded only in development, so production doesn't need Vite installed.
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({ server: { middlewareMode: true }, appType: 'spa' });
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist');
+    // Vite puts content-hashed files in /assets: safe to cache for a year. index.html must never be cached,
+    // or users keep loading an old version after a deploy.
+    app.use('/assets', express.static(path.join(distPath, 'assets'), { immutable: true, maxAge: '365d' }));
+    app.use('/assets', (_req, res) => res.status(404).end()); // a missing build file is a 404, not the app page
     app.use(express.static(distPath, { index: false, maxAge: '1h' }));
-    app.get('*', (_req, res) => res.sendFile(path.join(distPath, 'index.html')));
+    app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
   }
 
   server.listen(PORT, '0.0.0.0', () => {
@@ -38,7 +49,23 @@ async function startServer() {
   });
 }
 
+// Hosts send SIGTERM before replacing the server during a deploy: finish in-flight requests, then exit.
+let shuttingDown = false;
+function shutdown(signal: string) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`${signal} received: closing the server…`);
+  const force = setTimeout(() => process.exit(0), 10_000);
+  force.unref();
+  server.close(async () => {
+    await prisma.$disconnect().catch(() => {});
+    process.exit(0);
+  });
+}
+
 if (process.env.TEST_MODE !== 'true' && process.env.NODE_ENV !== 'test') {
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
   startServer().catch((err) => {
     console.error('❌ FATAL: server failed to start:', err);
     process.exit(1);

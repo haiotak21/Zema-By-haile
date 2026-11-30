@@ -30,6 +30,8 @@ export function createApp() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    // Browsers only ever use https for this site once they've seen it (production only).
+    if (process.env.NODE_ENV === 'production') res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     res.setHeader('X-Media-Storage', isR2Configured ? 'Cloudflare-R2' : 'Synthesizer-Fallback');
     next();
   });

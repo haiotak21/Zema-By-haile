@@ -1,0 +1,42 @@
+# Render Blueprint: New → Blueprint → pick this repo. Render builds the Dockerfile and asks for the
+# values marked `sync: false`. Region "ohio" sits next to the Neon database (AWS us-east-2).
+services:
+  - type: web
+    name: zema
+    runtime: docker
+    region: ohio
+    plan: starter # the free plan sleeps when idle, which breaks the first visit and payment webhooks
+    healthCheckPath: /api/ready
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: BOOTSTRAP_SUPERADMIN_EMAIL
+        sync: false
+      - key: BOOTSTRAP_SUPERADMIN_PASSWORD
+        sync: false
+      - key: CHAPA_SECRET_KEY
+        sync: false
+      - key: CHAPA_WEBHOOK_SECRET
+        sync: false
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_BUCKET_NAME
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: ARTIST_REVENUE_SHARE_PERCENT
+        sync: false

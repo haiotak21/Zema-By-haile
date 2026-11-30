@@ -86,4 +86,26 @@ point the Chapa dashboard webhook at `https://<your-domain>/api/payments/chapa/w
 granted after the server verifies the transaction with Chapa's API and the amount matches the plan.
 Prices: `PRO_MONTHLY_ETB` (default 450) and `PRO_YEARLY_ETB` (default 4050).
 
+## Deploying
+
+The app ships as one Docker image (`Dockerfile`): it builds the site, applies database migrations on
+start-up, and serves everything on one port. It refuses to start in production if essential settings
+are missing (it prints exactly which), and finishes in-flight requests before a redeploy.
+
+**Recommended: Render** (supports WebSockets, region Ohio = next to the Neon database):
+
+1. Push the code to GitHub (`main` branch).
+2. Render → **New → Blueprint** → choose the repo. It reads `render.yaml` and asks for the secret values:
+   `DATABASE_URL` (Neon), `APP_URL` (e.g. `https://zema.et`), `RESEND_API_KEY`, `EMAIL_FROM`,
+   `BOOTSTRAP_SUPERADMIN_*`, `CHAPA_*`, `S3_*` (Cloudflare R2), `GEMINI_API_KEY`, `ARTIST_REVENUE_SHARE_PERCENT`.
+   `JWT_SECRET` is generated for you.
+3. When it's live, add your domain in Render → **Settings → Custom domains** and create the DNS records it shows.
+4. Point the Chapa webhook at `https://<your-domain>/api/payments/chapa/webhook`, and add your domain to
+   Firebase → Authentication → **Authorized domains** (for Google sign-in).
+
+Any other Docker host works the same way: build the image, set the same variables, expose port 3000.
+If you put Cloudflare's proxy in front, set `TRUST_PROXY=2` and `GEO_COUNTRY_HEADER=cf-ipcountry`.
+
+Health checks: `/api/health` (process up) and `/api/ready` (database reachable).
+
 See `PRODUCTION_LAUNCH_CHECKLIST.md` for what must be done before launch.
