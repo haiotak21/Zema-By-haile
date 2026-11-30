@@ -11,6 +11,7 @@ import { prisma } from './db';
 import { ensureBootstrapSuperadmin } from './users';
 import { seed } from '../prisma/seed';
 import { testOutbox } from './email';
+import { parseFfmpegDuration } from './transcoder';
 
 const PORT = 3008;
 const CHAPA_PORT = 3018;
@@ -350,6 +351,36 @@ async function run() {
     check(follow.data.following === true && a1.data.followers === 1, 'Follow persisted; follower count is real');
     check((await listener.req('/api/artists/nope/follow', { method: 'POST' })).status === 404, 'Following a missing artist returns 404');
 
+    console.log('\n📊 Artist Studio stats');
+    check(parseFfmpegDuration('  Duration: 00:03:25.52, start: 0.000000') === 206 && parseFfmpegDuration('no duration') === null, 'ffmpeg duration parsed');
+    const uploaded = await prisma.song.findUnique({ where: { id: songId } });
+    check(uploaded?.duration === 1, 'Uploaded song stores its real length (not the 3:30 placeholder)', uploaded?.duration);
+    check((await anon.req('/api/artist/stats')).status === 401, 'Stats require sign-in');
+    check((await escalate.req('/api/artist/stats')).status === 403, 'Listeners cannot read artist stats');
+    process.env.GEO_COUNTRY_HEADER = 'cf-ipcountry';
+    const geoPlay = await adminBrowser.req(`/api/songs/${songId}/play`, { method: 'POST', headers: { 'cf-ipcountry': 'ET' } });
+    const spoof = await prisma.playEvent.findFirst({ where: { songId, userId: { not: null } } });
+    check(geoPlay.data.counted === true && spoof?.country === 'ET', 'Play stores the CDN-reported country', spoof?.country);
+    delete process.env.GEO_COUNTRY_HEADER;
+    const st = await listener.req('/api/artist/stats');
+    const tt = st.data.totals;
+    check(
+      st.status === 200 && st.data.artist?.stageName === 'Teddy Test' && st.data.rangeDays === 28 && st.data.series?.length === 28,
+      'Artist sees their own stats (28 days by default)',
+      st.data.artist
+    );
+    check(tt?.plays === 2 && tt?.listeners === 2 && tt?.allTimePlays === 2 && st.data.series[27].plays === 2, 'Plays and unique listeners come from real play events', tt);
+    check(tt?.likes === 1 && tt?.newLikes === 1 && tt?.songs?.live === 1 && tt?.songs?.rejected === 1, 'Likes and song statuses are real', tt);
+    check(st.data.topSongs?.[0]?.id === songId && st.data.topSongs[0].plays === 2, 'Top song is the played one');
+    check(st.data.audience?.signedIn === 1 && st.data.audience?.guests === 1, 'Signed-in vs guest listeners split');
+    check(st.data.countries?.some((c: any) => c.country === 'ET' && c.plays === 1) && st.data.countries?.some((c: any) => c.country === null), 'Plays grouped by country (unknown kept separate)');
+    check(st.data.hourly?.length === 24 && st.data.hourly.reduce((a: number, b: number) => a + b, 0) === 2, 'Plays by hour of day');
+    check((await listener.req('/api/artist/stats?days=7')).data.series?.length === 7 && (await listener.req('/api/artist/stats?days=5')).data.rangeDays === 28, 'Only allowed ranges accepted');
+    const other = await listener.req('/api/artist/stats?artistId=artist-1');
+    check(other.data.artist?.stageName === 'Teddy Test', "An artist can't read another artist's stats via artistId");
+    const staffView = await adminBrowser.req(`/api/artist/stats?artistId=${st.data.artist?.id}`);
+    check(staffView.status === 200 && staffView.data.totals?.plays === 2, 'Staff can view any artist\'s stats');
+
     const onboard = await listener.req('/api/onboarding/save', { method: 'POST', json: { language: 'om', genres: ['Tizita'], artists: [] } });
     check(onboard.status === 200 && onboard.data.user?.settings?.language === 'om', 'Onboarding saved to own account');
     const settings = await listener.req('/api/user/settings', { method: 'PATCH', json: { dataSaver: false, preferredQuality: '192k' } });
@@ -392,9 +423,9 @@ async function run() {
     await superadmin.req('/api/admin/users/role', { method: 'PATCH', json: { email: adminEmail, role: 'admin' } });
 
     const metrics = await adminBrowser.req('/api/admin/metrics');
-    check(metrics.data.totalUsers >= 6 && metrics.data.plays24h === 1 && typeof metrics.data.pending?.songs === 'number', 'Metrics computed from real data', metrics.data);
+    check(metrics.data.totalUsers >= 6 && metrics.data.plays24h === 2 && typeof metrics.data.pending?.songs === 'number', 'Metrics computed from real data', metrics.data);
     const plays = await adminBrowser.req('/api/admin/analytics/plays?days=7');
-    check(plays.data.series?.length === 7 && plays.data.series[6].plays === 1, 'Daily plays series is real', plays.data.series);
+    check(plays.data.series?.length === 7 && plays.data.series[6].plays === 2, 'Daily plays series is real', plays.data.series);
     const health = await adminBrowser.req('/api/admin/system-health');
     check(health.data.database?.ok === true && typeof health.data.database.latencyMs === 'number', 'System health checks the real database');
     check((await adminBrowser.req('/api/admin/audit-logs')).status === 403, 'Audit log is superadmin-only');

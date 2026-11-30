@@ -61,7 +61,7 @@ function NoticeBanner({
 }
 
 function MainApp() {
-  const { user, sessionExpiredNotice, clearSessionExpiredNotice, setSessionUser } = useAuth();
+  const { user, sessionExpiredNotice, clearSessionExpiredNotice, setSessionUser, canPreviewRole } = useAuth();
   const [appNotice, setAppNotice] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState<{ id: string; title: string; body: string } | null>(null);
 
@@ -125,11 +125,15 @@ function MainApp() {
 
   const [urlTab, setCurrentTab] = useUrlTab();
   const isStaff = user?.role === 'admin' || user?.role === 'superadmin';
-  // /admin is only meaningful for staff (every admin API is also checked on the server).
-  const currentTab = urlTab === 'admin-panel' && user && !isStaff ? 'home' : urlTab;
+  // /admin is only for staff and /studio only for artists (and staff). Every API behind them is also
+  // checked on the server; this just keeps other people from seeing an empty shell.
+  const signedIn = Boolean(user && user.role !== 'guest');
+  const blocked =
+    (urlTab === 'admin-panel' && !(signedIn && isStaff)) || (urlTab === 'artist-studio' && !(signedIn && canPreviewRole('artist')));
+  const currentTab = blocked ? (user ? 'home' : 'landing') : urlTab;
   React.useEffect(() => {
-    if (urlTab === 'admin-panel' && user && !isStaff) window.history.replaceState(null, '', '/home');
-  }, [urlTab, user, isStaff]);
+    if (blocked && user) window.history.replaceState(null, '', '/home');
+  }, [blocked, user]);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [showQualityModal, setShowQualityModal] = useState<boolean>(false);
   const [showMusicModal, setShowMusicModal] = useState<boolean>(false);

@@ -5,6 +5,7 @@ import { errorHandler } from './http';
 import { authRouter } from './routes/auth';
 import { catalogRouter } from './routes/catalog';
 import { artistRouter } from './routes/artist';
+import { artistStatsRouter } from './routes/artistStats';
 import { libraryRouter } from './routes/library';
 import { adminRouter } from './routes/admin';
 import { aiRouter } from './routes/ai';
@@ -49,6 +50,7 @@ export function createApp() {
   app.use(paymentsRouter);
   app.use(catalogRouter);
   app.use(artistRouter);
+  app.use(artistStatsRouter);
   app.use(libraryRouter);
   app.use(adminRouter);
   app.use(aiRouter);

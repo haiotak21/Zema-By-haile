@@ -27,7 +27,7 @@ process.env.DATABASE_URL = url;
 
 // Never touch real external services from tests, even though the server loads .env:
 // dotenv does not override variables that already exist, so blanking them here wins.
-for (const key of ['S3_ENDPOINT', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY', 'GEMINI_API_KEY', 'CHAPA_SECRET_KEY', 'CHAPA_WEBHOOK_SECRET']) {
+for (const key of ['S3_ENDPOINT', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY', 'GEMINI_API_KEY', 'CHAPA_SECRET_KEY', 'CHAPA_WEBHOOK_SECRET', 'RESEND_API_KEY', 'GEO_COUNTRY_HEADER']) {
   process.env[key] = '';
 }
 export {};

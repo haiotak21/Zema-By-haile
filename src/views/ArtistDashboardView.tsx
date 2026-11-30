@@ -4,18 +4,14 @@ import { Song, LRCLine } from '../types';
 import { parseLRC } from '../utils/lrcParser';
 import { ArtistUploadView } from './ArtistUploadView';
 import { PreviewBanner } from './admin/live/ui';
-import { PlaysAnalyticsView } from './artist/PlaysAnalyticsView';
-import { TopSongsAnalyticsView } from './artist/TopSongsAnalyticsView';
-import { DemographicsAnalyticsView } from './artist/DemographicsAnalyticsView';
-import { AnalyticsOverviewView } from './artist/AnalyticsOverviewView';
 import { SongsRepositoryView } from './artist/SongsRepositoryView';
 import { AlbumsDiscographyView } from './artist/AlbumsDiscographyView';
 import { LyricsManagementView } from './artist/LyricsManagementView';
-import { DashboardOverviewView } from './artist/DashboardOverviewView';
 import { ArtistSupportView } from './artist/ArtistSupportView';
 import { ArtistSettingsView } from './artist/ArtistSettingsView';
 import { NotificationsModalOverlay } from './artist/NotificationsModalOverlay';
 import { NotificationDetailView } from './artist/NotificationDetailView';
+import { StudioDashboard, StudioAnalytics } from './artist/live/StudioStats';
 
 interface ArtistDashboardViewProps {
   onSwitchToListener?: () => void;
@@ -42,10 +38,6 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [musicFilter, setMusicFilter] = useState<'all' | 'live' | 'pending' | 'rejected'>('all');
   const [genreFilter, setGenreFilter] = useState<string>('all');
-  const [analyticsRange, setAnalyticsRange] = useState<'7D' | '30D' | '90D'>('30D');
-  const [playsCycle, setPlaysCycle] = useState<'Daily' | 'Weekly' | 'Monthly'>('Daily');
-  const [topSongsFilter, setTopSongsFilter] = useState<'7 DAYS' | '28 DAYS' | 'ALL TIME'>('28 DAYS');
-  const [demoViewType, setDemoViewType] = useState<'COUNTRIES' | 'CITIES'>('CITIES');
 
   // Messages State
   const [selectedCategory, setSelectedCategory] = useState<'all' | 'editorial' | 'payouts' | 'sync'>('all');
@@ -419,7 +411,7 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
                     : 'text-[#bac9cd] hover:text-[#00daf6]'
                     }`}
                 >
-                  Demographics
+                  Audience
                 </button>
               </div>
             )}
@@ -515,21 +507,16 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
 
         {/* ==================== DASHBOARD OVERVIEW VIEW ==================== */}
         {activeSection === 'dashboard' && !showUploadModal && (
-          <>
-          <div className="px-8 pt-6 max-w-7xl mx-auto"><PreviewBanner feature="Dashboard statistics" /></div>
-          <DashboardOverviewView
-            onUploadTrack={() => {
+          <StudioDashboard
+            displayName={user?.name}
+            onUpload={() => {
               setActiveSection('upload');
               setShowUploadModal(true);
             }}
-            onManageAllMusic={() => setActiveSection('music')}
-            onPromoteRelease={() => setActiveSection('promotion')}
+            onManageMusic={() => setActiveSection('music')}
+            onAnalytics={() => setActiveSection('analytics')}
             onEditProfile={() => setShowSettingsOverlay(true)}
-            onDeepStats={() => setActiveSection('analytics')}
-            onCampaigns={() => setActiveSection('promotion')}
-            onStartVerification={() => setShowVerificationModal(true)}
           />
-          </>
         )}
 
         {activeSection === 'support' && !showUploadModal && (
@@ -673,31 +660,7 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
             STUDIO ANALYTICS SECTION
            ========================================================================= */}
         {activeSection === 'analytics' && !showUploadModal && (
-          <div className="p-8 max-w-7xl mx-auto space-y-12 animate-fadeIn">
-            <PreviewBanner feature="Artist analytics" />
-            {analyticsTab === 'overview' && (
-              <AnalyticsOverviewView
-                analyticsRange={analyticsRange}
-                setAnalyticsRange={setAnalyticsRange}
-              />
-            )}
-
-            {analyticsTab === 'plays' && (
-              <PlaysAnalyticsView playsCycle={playsCycle} setPlaysCycle={setPlaysCycle} />
-            )}
-
-            {analyticsTab === 'top_songs' && (
-              <TopSongsAnalyticsView topSongsFilter={topSongsFilter} setTopSongsFilter={setTopSongsFilter} />
-            )}
-
-            {analyticsTab === 'demographics' && (
-              <DemographicsAnalyticsView
-                demoViewType={demoViewType}
-                setDemoViewType={setDemoViewType}
-                onReturnToDashboard={() => setActiveSection('dashboard')}
-              />
-            )}
-          </div>
+          <StudioAnalytics tab={analyticsTab} onTab={setAnalyticsTab} />
         )}
 
         {/* =========================================================================

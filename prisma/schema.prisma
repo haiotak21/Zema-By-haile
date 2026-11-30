@@ -225,6 +225,8 @@ model PlayEvent {
   userId      String?
   /// sha256 of the listener (user id or IP) — used for de-duplication without storing raw IPs.
   listenerKey String
+  /// ISO-3166 alpha-2 country from the CDN/proxy header named by GEO_COUNTRY_HEADER (e.g. cf-ipcountry). Null when unknown.
+  country     String?  @db.VarChar(2)
   createdAt   DateTime @default(now())
 
   song Song  @relation(fields: [songId], references: [id], onDelete: Cascade)

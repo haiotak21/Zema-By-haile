@@ -153,6 +153,17 @@ const listenerKeyFor = (req: Request) =>
     .update(req.user?.id ? `u:${req.user.id}` : `ip:${req.ip}`)
     .digest('hex');
 
+/**
+ * Listener country for stats, from a header set by your CDN/proxy (Cloudflare: GEO_COUNTRY_HEADER=cf-ipcountry).
+ * Off unless configured, because without a proxy in front anyone could send that header.
+ */
+function countryFor(req: Request): string | null {
+  const header = process.env.GEO_COUNTRY_HEADER?.trim().toLowerCase();
+  if (!header) return null;
+  const v = String(req.headers[header] || '').trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(v) && v !== 'XX' && v !== 'T1' ? v : null; // XX = unknown, T1 = Tor (Cloudflare)
+}
+
 catalogRouter.post(
   '/api/songs/:id/play',
   optionalAuth,
@@ -168,7 +179,7 @@ catalogRouter.post(
     if (recent) return res.json({ success: true, counted: false, playCount: song.playCount });
 
     const [, updated] = await prisma.$transaction([
-      prisma.playEvent.create({ data: { songId: song.id, userId: req.user?.id ?? null, listenerKey } }),
+      prisma.playEvent.create({ data: { songId: song.id, userId: req.user?.id ?? null, listenerKey, country: countryFor(req) } }),
       prisma.song.update({ where: { id: song.id }, data: { playCount: { increment: 1 } } }),
       prisma.artist.update({ where: { id: song.artistId }, data: { totalPlays: { increment: 1 } } }),
     ]);

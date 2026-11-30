@@ -65,6 +65,13 @@ Sign-up confirmation and password-reset emails are sent through [Resend](https:/
 
 Unconfirmed accounts can listen normally, but can't be approved as artists or buy Pro until they confirm.
 
+## Artist Studio statistics
+
+Artists see real plays, unique listeners, top songs, followers, likes and listening hours (Addis Ababa
+time), computed from the `PlayEvent`, `Like` and `Follow` tables. Listener **countries** appear only when
+the site runs behind Cloudflare (or another CDN that reports the visitor's country): set
+`GEO_COUNTRY_HEADER=cf-ipcountry`. Song lengths are read from the uploaded file.
+
 ## Payments (Chapa)
 
 Set `CHAPA_SECRET_KEY` (test keys start with `CHASECK_TEST-`). Optionally `CHAPA_WEBHOOK_SECRET`, and

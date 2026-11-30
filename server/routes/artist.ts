@@ -64,7 +64,7 @@ artistRouter.post(
         albumTitle: str(b.albumTitle, 200) || 'Single',
         genre: str(b.genre, 60) || 'Ethio-Pop',
         scaleType: SCALES.includes(b.scaleType) ? b.scaleType : 'tizita',
-        duration: 210, // TODO: read real duration from the file during transcoding
+        ...(media.durationSec ? { duration: media.durationSec } : {}), // else the schema default
         hlsMasterUrl: media.hlsMasterUrl,
         fileUrls: media.fileUrls as Prisma.InputJsonValue,
         coverArtUrl: DEFAULT_COVER,
