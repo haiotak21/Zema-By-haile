@@ -9,6 +9,7 @@ import { audit } from '../audit';
 import { artistForUser } from './catalog';
 import { processProfilePhoto, PHOTO_MAX_BYTES } from '../images';
 import { DEFAULT_ARTIST_IMAGE } from '../dto';
+import { invalidateSearchIndex } from '../search';
 
 export const artistProfileRouter = Router();
 
@@ -111,7 +112,10 @@ artistProfileRouter.patch(
       if (stageNameChange) await tx.song.updateMany({ where: { artistId: artist.id }, data: { artistName: stageNameChange.to } });
       return a;
     });
-    if (stageNameChange) await audit(req.user!.id, 'CHANGE_STAGE_NAME', artist.id, stageNameChange);
+    if (stageNameChange) {
+      invalidateSearchIndex();
+      await audit(req.user!.id, 'CHANGE_STAGE_NAME', artist.id, stageNameChange);
+    }
     res.json({ success: true, profile: toProfile(updated) });
   })
 );

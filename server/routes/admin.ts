@@ -7,6 +7,7 @@ import { toSongDTO, toLyricsDTO, timeAgo, DEFAULT_ARTIST_IMAGE } from '../dto';
 import { toPublicUser, revokeAllSessions } from '../users';
 import { audit } from '../audit';
 import { notify, notifyArtist } from '../notifications';
+import { invalidateSearchIndex } from '../search';
 import { isR2Configured } from '../r2';
 import { isChapaConfigured } from '../payments/chapa';
 
@@ -240,6 +241,7 @@ adminRouter.patch(
       });
       return [application, newArtist];
     });
+    invalidateSearchIndex();
     await audit(req.user!.id, 'APPROVE_ARTIST_APPLICATION', app.id, { userId: app.userId, artistId: newArtist.id });
     await notify(app.userId, {
       type: 'application_approved',
@@ -264,6 +266,7 @@ async function moderateSong(songId: string, approve: boolean, actorId: string, r
       : { approved: false, moderationStatus: 'rejected', rejectionReason: reason || null },
     include: { lyric: { select: { id: true } } },
   });
+  invalidateSearchIndex();
   await audit(actorId, approve ? 'APPROVE_SONG' : 'REJECT_SONG', songId, reason ? { reason } : undefined);
   await notifyArtist(song.artistId, approve
     ? { type: 'song_approved', title: `"${song.title}" is live`, body: 'Your song passed review and listeners can now find it on Zema.', link: '/studio' }

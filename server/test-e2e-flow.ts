@@ -19,6 +19,7 @@ import { parseFfmpegDuration } from './transcoder';
 import { splitLargestRemainder, monthBounds, periodOf } from './royalties';
 import { normaliseEthiopianPhone } from './payoutMethods';
 import { metaForPath, injectMeta, isSharePath } from './shareMeta';
+import { phoneticKey, skeleton, invalidateSearchIndex } from './search';
 
 const PORT = 3008;
 const CHAPA_PORT = 3018;
@@ -817,6 +818,27 @@ async function run() {
     await listenerOnly.req(`/api/songs/${liveSong!.id}/like`, { method: 'POST' });
     const likedAfter = await listenerOnly.req(`/api/songs/${liveSong!.id}/liked`);
     check(likedBefore.data.liked === false && likedAfter.data.liked === true, 'Player heart reads the real saved like');
+
+    console.log('\n🔎 Smart search');
+    check(skeleton(phoneticKey('ጥላሁን')) === skeleton(phoneticKey('Tilahun')), 'ጥላሁን and "Tilahun" have the same sound pattern', [phoneticKey('ጥላሁን'), phoneticKey('Tilahun')]);
+    check(phoneticKey('Teddy') === phoneticKey('Tedy') && phoneticKey('Tsegaye') === phoneticKey('Segaye') && phoneticKey('Qal') === phoneticKey('kal'), 'Spelling variants unified (dd/d, ts/s, q/k)');
+    const searchArtist = await prisma.artist.findFirst({ where: { userId: null } });
+    const ge = await prisma.song.create({
+      data: { title: 'ትዝታዬ', artistId: searchArtist!.id, artistName: 'ማህሙድ አህመድ', approved: true, moderationStatus: 'approved', genre: 'Tizita' },
+    });
+    invalidateSearchIndex();
+    const srch1 = await anon.req(`/api/search?q=${encodeURIComponent('tizitaye')}`);
+    check(srch1.data.songs?.some((x: any) => x.id === ge.id), 'Latin query finds a song titled in Ge\'ez (tizitaye → ትዝታዬ)', srch1.data.songs?.map((x: any) => x.title));
+    const srch2 = await anon.req(`/api/search?q=${encodeURIComponent('Mahmud Ahmed')}`);
+    check(srch2.data.songs?.some((x: any) => x.id === ge.id), 'Latin artist name finds the Ge\'ez artist (Mahmud Ahmed → ማህሙድ አህመድ)');
+    const typo = await anon.req(`/api/search?q=${encodeURIComponent('Teddy Renamd')}`);
+    check(typo.data.artists?.some((a: any) => a.stageName === 'Teddy Renamed') || typo.data.songs?.some((x: any) => x.artistName === 'Teddy Renamed'), 'Small typos still find results');
+    const hiddenSearch = await prisma.song.create({ data: { title: 'Secret Pending Song', artistId: searchArtist!.id, artistName: 'x', approved: false } });
+    invalidateSearchIndex();
+    check(!(await anon.req('/api/search?q=Secret%20Pending')).data.songs.some((x: any) => x.id === hiddenSearch.id), 'Unpublished songs never appear in search');
+    check((await anon.req('/api/search?q=zzzzqqqqxxxx')).data.totalMatches === 0, 'Nonsense finds nothing');
+    await prisma.song.deleteMany({ where: { id: { in: [ge.id, hiddenSearch.id] } } });
+    invalidateSearchIndex();
 
     console.log('\n🔔 Notifications');
     const ln = await listener.req('/api/notifications');

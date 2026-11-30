@@ -7,6 +7,7 @@ import { h, str } from '../http';
 import { optionalAuth, isStaff } from '../auth/middleware';
 import { toSongDTO, toArtistDTO, toLyricsDTO } from '../dto';
 import { isR2Configured, getAudioObjectStream, getPresignedR2StreamUrl } from '../r2';
+import { searchCatalog } from '../search';
 
 export const catalogRouter = Router();
 
@@ -231,32 +232,18 @@ catalogRouter.get(
     const query = str(req.query.q, 100);
     if (!query) return res.json({ query, songs: [], artists: [], totalMatches: 0 });
 
-    const [songs, artists] = await Promise.all([
-      prisma.song.findMany({
-        where: {
-          approved: true,
-          OR: [
-            { title: { contains: query, mode: 'insensitive' } },
-            { amharicTitle: { contains: query, mode: 'insensitive' } },
-            { artistName: { contains: query, mode: 'insensitive' } },
-            { genre: { contains: query, mode: 'insensitive' } },
-          ],
-        },
-        include: { lyric: { select: { id: true } } },
-        orderBy: { playCount: 'desc' },
-        take: 20,
-      }),
-      prisma.artist.findMany({
-        where: {
-          OR: [
-            { stageName: { contains: query, mode: 'insensitive' } },
-            { name: { contains: query, mode: 'insensitive' } },
-          ],
-        },
-        include: { _count: { select: { followers: true } } },
-        take: 10,
-      }),
+    // Ranked by the phonetic search (Ge'ez ↔ Latin, spelling variants, small typos), then popularity.
+    const { songIds, artistIds } = await searchCatalog(query);
+    const [songRows, artistRows] = await Promise.all([
+      prisma.song.findMany({ where: { id: { in: songIds }, approved: true }, include: { lyric: { select: { id: true } } } }),
+      prisma.artist.findMany({ where: { id: { in: artistIds } }, include: { _count: { select: { followers: true } } } }),
     ]);
+    const byId = <T extends { id: string }>(rows: T[], ids: string[]) => {
+      const m = new Map(rows.map((r) => [r.id, r]));
+      return ids.map((id) => m.get(id)).filter((r): r is T => Boolean(r));
+    };
+    const songs = byId(songRows, songIds);
+    const artists = byId(artistRows, artistIds);
 
     res.json({
       query,

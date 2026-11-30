@@ -5,6 +5,7 @@ import { h, str, createRateLimiter, publicBaseUrl } from '../http';
 import { optionalAuth, requireRole } from '../auth/middleware';
 import { audit } from '../audit';
 import { notify } from '../notifications';
+import { invalidateSearchIndex } from '../search';
 import { sendEmail, copyrightReceivedEmail, copyrightDecisionEmail, songTakenDownEmail } from '../email';
 
 export const legalRouter = Router();
@@ -147,6 +148,7 @@ legalRouter.post(
     });
     if (result === null) return res.status(409).json({ error: 'Another reviewer decided this claim first.' });
 
+    if (decision === 'upheld') invalidateSearchIndex();
     const ref = claimRef(claim.id);
     const base = publicBaseUrl(req);
     await audit(req.user!.id, decision === 'upheld' ? 'COPYRIGHT_TAKEDOWN' : 'COPYRIGHT_CLAIM_REJECTED', songId ?? claim.id, { claimId: claim.id, ref, note });
