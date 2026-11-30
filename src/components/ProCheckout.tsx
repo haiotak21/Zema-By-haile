@@ -55,7 +55,7 @@ export const ProCheckoutModal: React.FC<{ isOpen: boolean; onClose: () => void; 
 
   return (
     <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md" role="dialog" aria-modal="true" aria-label="Upgrade to Zema Pro">
-      <div className="w-full max-w-md bg-[#1c1b1d] border border-[#00ddfa]/30 rounded-3xl p-6 space-y-5 shadow-2xl">
+      <div className="w-full max-w-md bg-[#1c1b1d] border border-[#00ddfa]/30 rounded-3xl p-5 sm:p-6 space-y-4 shadow-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <div className="flex justify-between items-center">
           <div className="flex items-center gap-2">
             <Crown className="w-5 h-5 text-[#00ddfa]" />

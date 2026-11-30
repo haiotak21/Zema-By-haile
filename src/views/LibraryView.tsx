@@ -344,7 +344,7 @@ export const LibraryView: React.FC = () => {
       {/* Create Modal */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className="w-full max-w-sm bg-[#1c1b1d] border border-white/10 rounded-2xl p-6 space-y-4 shadow-2xl">
+          <div className="w-full max-w-sm bg-[#1c1b1d] border border-white/10 rounded-2xl p-6 space-y-4 shadow-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto">
             <h3 className="text-sm font-bold text-white">Create New Ethiopian Playlist</h3>
             <input
               type="text"

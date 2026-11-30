@@ -67,7 +67,7 @@ export const NotificationsModalOverlay: React.FC<NotificationsModalOverlayProps>
       <div className="absolute inset-0 -z-10 cursor-pointer" onClick={onClose} />
 
       {/* NOTIFICATION MODAL */}
-      <div className="glass-panel w-full max-w-lg rounded-xl overflow-hidden glow-cyan flex flex-col shadow-2xl bg-[#131315]/80 backdrop-blur-xl border border-white/10 animate-fadeIn">
+      <div className="glass-panel w-full max-w-lg rounded-xl glow-cyan flex flex-col shadow-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto bg-[#131315]/80 backdrop-blur-xl border border-white/10 animate-fadeIn">
         {/* Modal Header */}
         <div className="px-6 py-5 border-b border-[#3b494c] flex items-center justify-between">
           <div className="flex items-center gap-3">

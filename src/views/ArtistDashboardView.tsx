@@ -1053,7 +1053,7 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
          ========================================================================= */}
       {showVerificationModal && (
         <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
-          <div className="relative w-full max-w-lg bg-[#1c1b1d] border border-[#3b494c] rounded-2xl p-6 shadow-2xl text-[#e5e1e4]">
+          <div className="relative w-full max-w-lg bg-[#1c1b1d] border border-[#3b494c] rounded-2xl p-5 sm:p-6 shadow-2xl text-[#e5e1e4] max-h-[calc(100dvh-2rem)] overflow-y-auto">
             <div className="flex items-center justify-between pb-4 mb-4 border-b border-[#3b494c]">
               <h3 className="text-lg font-bold text-white flex items-center gap-2">
                 <span className="material-symbols-outlined text-[#00daf6]">verified</span>

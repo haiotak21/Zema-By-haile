@@ -1780,7 +1780,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
       {/* Modal: Create Playlist */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className="w-full max-w-sm bg-[#1c1b1d] border border-white/10 rounded-2xl p-6 space-y-4 shadow-2xl">
+          <div className="w-full max-w-sm bg-[#1c1b1d] border border-white/10 rounded-2xl p-6 space-y-4 shadow-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto">
             <h3 className="text-sm font-bold text-white">Create New Ethiopian Playlist</h3>
             <input
               type="text"
@@ -1816,29 +1816,32 @@ export const LandingView: React.FC<LandingViewProps> = ({
 
       {/* Modal: Login / Sign Up */}
       {showAuthModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#131315]/70 backdrop-blur-md animate-in fade-in duration-300">
-          <div className="w-full max-w-md relative">
-            {/* Close Button */}
-            <button
-              onClick={() => setShowAuthModal(null)}
-              className="absolute -top-12 right-0 md:-right-12 text-[#bac9cd] hover:text-[#00daf6] transition-colors cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[32px]">close</span>
-            </button>
-
-            {/* Glass Authentication Card */}
-            <div className="glass-card rounded-2xl p-8 md:p-10 shadow-2xl animate-in zoom-in-95 slide-in-from-bottom-8 duration-500">
+        <div
+          className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto bg-[#131315]/70 backdrop-blur-md animate-in fade-in duration-300"
+          onClick={(e) => e.target === e.currentTarget && setShowAuthModal(null)}
+        >
+          <div className="w-full max-w-sm relative my-auto">
+            {/* Glass Authentication Card — fits the screen and scrolls inside if it ever has to */}
+            <div className="glass-card relative rounded-2xl p-5 sm:p-6 shadow-2xl max-h-[calc(100dvh-1.5rem)] overflow-y-auto animate-in zoom-in-95 slide-in-from-bottom-8 duration-500">
+              {/* Close Button (inside the card so it's always reachable) */}
+              <button
+                onClick={() => setShowAuthModal(null)}
+                aria-label="Close"
+                className="absolute top-3 right-3 w-8 h-8 flex items-center justify-center rounded-full text-[#bac9cd] hover:text-[#00daf6] hover:bg-white/5 transition-colors cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[22px]">close</span>
+              </button>
               {/* Branding & Heading */}
-              <div className="flex flex-col items-center mb-8 text-center">
+              <div className="flex flex-col items-center mb-4 text-center">
                 <img
                   alt="Zema Brand"
-                  className="h-20 w-auto mb-6 mx-auto"
+                  className="h-11 w-auto mb-3 mx-auto"
                   src="https://lh3.googleusercontent.com/aida-public/AB6AXuA-2c86O9Qeobt607xCOsetHQ5C5QXBiTW9ZJwLvSYj_bNy06hUoE8qQUhIkd5yMN7Jx6WlFD2lzk-tSgZYdDARZlk1JxV4ZFgT2WlwWqP6IO_sd1bavPV1nRA5KXBH59RL0mZ0MwQD-8oKzh6fkJ-TvkmEtydvKkUT-tvjxZfx44rmJSeltH0cXqbmisGOckDMXsuBROUENH3elPYj-frvFF_WbKpmE9Upi0YJiZQ-XHQ-aJNZ9Cf16ojB013nCaxqY8JrQJ584f8"
                 />
-                <h1 className="font-headline-md text-headline-md font-bold text-[#e5e1e4] mb-2 text-center">
+                <h1 className="text-lg font-bold text-[#e5e1e4] mb-1 text-center">
                   {showAuthModal === 'login' ? 'Sign In to Zema' : 'Create your Zema account'}
                 </h1>
-                <p className="font-body-md text-body-md text-[#bac9cd] text-center">
+                <p className="text-sm text-[#bac9cd] text-center">
                   {showAuthModal === 'login'
                     ? 'Enter your details to access your library'
                     : 'Experience music like never before'}
@@ -1846,13 +1849,13 @@ export const LandingView: React.FC<LandingViewProps> = ({
               </div>
 
               {authError && (
-                <div className="bg-red-500/10 border border-red-500/30 text-red-400 p-3 rounded-xl text-xs font-medium mb-6">
+                <div className="bg-red-500/10 border border-red-500/30 text-red-400 p-3 rounded-xl text-xs font-medium mb-3">
                   {authError}
                 </div>
               )}
 
               {/* Form */}
-              <form onSubmit={handleAuthSubmit} className="w-full space-y-4">
+              <form onSubmit={handleAuthSubmit} className="w-full space-y-3">
                 {/* Full Name field - only for Sign Up */}
                 {showAuthModal === 'signup' && (
                   <div className="space-y-1">
@@ -1868,7 +1871,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                         value={authName}
                         onChange={(e) => setAuthName(e.target.value)}
                         placeholder="Abebe Bikila"
-                        className="w-full bg-[#353437] border-none border-b-2 border-transparent focus:border-[#00DDFA] focus:ring-0 rounded-lg pl-12 pr-4 py-3 text-[#e5e1e4] placeholder-[#859397]/50 transition-all text-sm outline-none"
+                        className="w-full bg-[#353437] border-none border-b-2 border-transparent focus:border-[#00DDFA] focus:ring-0 rounded-lg pl-12 pr-4 py-2.5 text-[#e5e1e4] placeholder-[#859397]/50 transition-all text-sm outline-none"
                       />
                     </div>
                   </div>
@@ -1888,7 +1891,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                       value={authEmail}
                       onChange={(e) => setAuthEmail(e.target.value)}
                       placeholder="name@example.com"
-                      className="w-full bg-[#353437] border-none border-b-2 border-transparent focus:border-[#00DDFA] focus:ring-0 rounded-lg pl-12 pr-4 py-3 text-[#e5e1e4] placeholder-[#859397]/50 transition-all text-sm outline-none"
+                      className="w-full bg-[#353437] border-none border-b-2 border-transparent focus:border-[#00DDFA] focus:ring-0 rounded-lg pl-12 pr-4 py-2.5 text-[#e5e1e4] placeholder-[#859397]/50 transition-all text-sm outline-none"
                     />
                   </div>
                 </div>
@@ -1921,7 +1924,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                       value={authPassword}
                       onChange={(e) => setAuthPassword(e.target.value)}
                       placeholder="••••••••"
-                      className="w-full bg-[#353437] border-none border-b-2 border-transparent focus:border-[#00DDFA] focus:ring-0 rounded-lg pl-12 pr-12 py-3 text-[#e5e1e4] placeholder-[#859397]/50 transition-all text-sm outline-none"
+                      className="w-full bg-[#353437] border-none border-b-2 border-transparent focus:border-[#00DDFA] focus:ring-0 rounded-lg pl-12 pr-12 py-2.5 text-[#e5e1e4] placeholder-[#859397]/50 transition-all text-sm outline-none"
                     />
                     <button
                       type="button"
@@ -1939,7 +1942,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 <button
                   type="submit"
                   disabled={isSubmittingAuth}
-                  className="w-full bg-[#00DDFA] text-[#001f25] py-4 rounded-xl font-bold text-lg hover:brightness-110 active:scale-[0.98] transition-all shadow-lg shadow-[#00DDFA]/10 mt-2 cursor-pointer"
+                  className="w-full bg-[#00DDFA] text-[#001f25] py-2.5 rounded-xl font-bold text-base hover:brightness-110 active:scale-[0.98] transition-all shadow-lg shadow-[#00DDFA]/10 mt-2 cursor-pointer"
                 >
                   {isSubmittingAuth
                     ? 'Processing...'
@@ -1951,7 +1954,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
 
               {/* Disclaimer (only for Sign Up) */}
               {showAuthModal === 'signup' && (
-                <p className="font-label-sm text-label-sm text-[#bac9cd] text-center mt-6 leading-relaxed">
+                <p className="font-label-sm text-label-sm text-[#bac9cd] text-center mt-3 leading-relaxed text-xs">
                   By signing up, you agree to our{' '}
                   <a href="/terms" target="_blank" rel="noopener" className="text-[#00DDFA] hover:underline transition-all">
                     Terms
@@ -1965,7 +1968,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
               )}
 
               {/* Divider */}
-              <div className="flex items-center w-full my-6">
+              <div className="flex items-center w-full my-4">
                 <div className="flex-grow h-[1px] bg-[#3b494c]/60"></div>
                 <span className="px-4 font-label-sm text-label-sm text-[#bac9cd] whitespace-nowrap uppercase">
                   {showAuthModal === 'login' ? 'OR CONTINUE WITH' : 'Or sign up with'}
@@ -1974,12 +1977,12 @@ export const LandingView: React.FC<LandingViewProps> = ({
               </div>
 
               {/* Social buttons */}
-              <div className="grid grid-cols-2 gap-4 w-full">
+              <div className="grid grid-cols-2 gap-3 w-full">
                 <button
                   type="button"
                   onClick={handleGoogleSignIn}
                   disabled={isSubmittingAuth}
-                  className="flex items-center justify-center gap-2 py-3 px-4 bg-[#201f22] rounded-xl border border-[#3b494c]/60 hover:bg-[#353437] transition-colors group cursor-pointer"
+                  className="flex items-center justify-center gap-2 py-2.5 px-4 bg-[#201f22] rounded-xl border border-[#3b494c]/60 hover:bg-[#353437] transition-colors group cursor-pointer"
                 >
                   <svg className="w-5 h-5 group-hover:scale-110 transition-transform" viewBox="0 0 24 24">
                     <path
@@ -2006,7 +2009,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   type="button"
                   onClick={handleGuestSignIn}
                   disabled={isSubmittingAuth}
-                  className="flex items-center justify-center gap-2 py-3 px-4 bg-[#201f22] rounded-xl border border-[#3b494c]/60 hover:bg-[#353437] transition-colors group cursor-pointer"
+                  className="flex items-center justify-center gap-2 py-2.5 px-4 bg-[#201f22] rounded-xl border border-[#3b494c]/60 hover:bg-[#353437] transition-colors group cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[#e5e1e4] group-hover:scale-110 transition-transform text-xl">person</span>
                   <span className="font-body-md text-[#e5e1e4] text-sm font-medium">Guest</span>
@@ -2014,8 +2017,8 @@ export const LandingView: React.FC<LandingViewProps> = ({
               </div>
 
               {/* Toggle mode footer */}
-              <div className="mt-8 text-center">
-                <p className="font-body-md text-[#bac9cd]">
+              <div className="mt-4 text-center">
+                <p className="text-sm text-[#bac9cd]">
                   {showAuthModal === 'login' ? "Don't have an account?" : 'Already have an account?'}
                   <button
                     type="button"
@@ -2030,7 +2033,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 </p>
 
                 {/* Register as Artist CTA */}
-                <div className="mt-4 pt-4 border-t border-[#3b494c]/40">
+                <div className="mt-3 pt-3 border-t border-[#3b494c]/40">
                   <button
                     type="button"
                     onClick={() => {
