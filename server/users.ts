@@ -15,7 +15,7 @@ export class EmailTakenError extends Error {
 export const DEFAULT_SETTINGS: UserSettings = {
   dataSaver: true,
   preferredQuality: '64k',
-  language: 'am',
+  language: 'en',
   autoPlayNext: true,
 };
 

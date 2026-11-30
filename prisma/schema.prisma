@@ -29,7 +29,7 @@ model User {
   role                Role      @default(listener)
   status              String    @default("active") // "active" | "suspended"
   avatarUrl           String?
-  settings            Json      @default("{\"dataSaver\":true,\"preferredQuality\":\"64k\",\"language\":\"am\",\"autoPlayNext\":true}")
+  settings            Json      @default("{\"dataSaver\":true,\"preferredQuality\":\"64k\",\"language\":\"en\",\"autoPlayNext\":true}")
   onboardingCompleted Boolean   @default(false)
   savedGenres         String[]  @default([])
   savedArtists        String[]  @default([])

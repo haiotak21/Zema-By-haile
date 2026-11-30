@@ -12,7 +12,7 @@ export const OnboardingModal: React.FC<{ isOpen: boolean; onClose: () => void }>
   const { t, setLanguage } = useLanguage();
 
   const [step, setStep] = useState<number>(1);
-  const [selectedLang, setSelectedLang] = useState<Language>('am');
+  const [selectedLang, setSelectedLang] = useState<Language>('en');
   const [selectedGenres, setSelectedGenres] = useState<string[]>(['Ethio-Pop', 'Tizita']);
   const [selectedArtists, setSelectedArtists] = useState<string[]>(['Teddy Afro', 'Aster Aweke']);
 
@@ -82,8 +82,8 @@ export const OnboardingModal: React.FC<{ isOpen: boolean; onClose: () => void }>
             </label>
             <div className="grid grid-cols-2 gap-3">
               {[
-                { code: 'am', label: 'አማርኛ (Amharic)' },
                 { code: 'en', label: 'English' },
+                { code: 'am', label: 'አማርኛ (Amharic)' },
                 { code: 'om', label: 'Afaan Oromoo' },
                 { code: 'ti', label: 'ትግርኛ (Tigrigna)' },
               ].map((lang) => (

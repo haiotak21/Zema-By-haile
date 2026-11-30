@@ -11,8 +11,15 @@ interface LanguageContextType {
 const LanguageContext = createContext<LanguageContextType | undefined>(undefined);
 
 export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  // English by default. People choose another language in the welcome window or the language menu.
   const [language, setLanguageState] = useState<Language>(() => {
-    return (localStorage.getItem('zema_lang') as Language) || 'am';
+    // One-time reset: Amharic used to be pre-selected for everyone, so earlier visitors may have it
+    // without having chosen it. Start them in English once; their choices are kept from then on.
+    if (!localStorage.getItem('zema_lang_default_en')) {
+      localStorage.setItem('zema_lang_default_en', '1');
+      localStorage.setItem('zema_lang', 'en');
+    }
+    return (localStorage.getItem('zema_lang') as Language) || 'en';
   });
 
   const setLanguage = (lang: Language) => {

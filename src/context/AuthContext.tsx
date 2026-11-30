@@ -71,7 +71,7 @@ const makeGuestUser = (): User => ({
   name: 'Guest Listener',
   email: '',
   role: 'guest',
-  settings: { dataSaver: true, preferredQuality: '64k', language: 'am', autoPlayNext: true },
+  settings: { dataSaver: true, preferredQuality: '64k', language: 'en', autoPlayNext: true },
   onboardingCompleted: true,
   savedGenres: [],
   savedArtists: [],
