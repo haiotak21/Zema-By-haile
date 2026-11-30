@@ -52,6 +52,7 @@ model User {
   payments     Payment[]
   authTokens   AuthToken[]
   notifications Notification[]
+  generatedTracks GeneratedTrack[]
 
   @@index([phone])
 }
@@ -473,4 +474,22 @@ model ProfileImage {
   createdAt DateTime @default(now())
 
   @@index([ownerId])
+}
+
+/// AI-generated music a Pro member chose to keep. Private to its owner.
+model GeneratedTrack {
+  id        String   @id @default(uuid())
+  userId    String
+  title     String
+  prompt    String   @default("")
+  model     String
+  lyrics    String   @default("")
+  mimeType  String
+  size      Int
+  audio     Bytes
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
 }

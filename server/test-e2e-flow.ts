@@ -217,6 +217,24 @@ async function run() {
     check(login.status === 200 && login.data.user?.email === listenerEmail, 'Correct password logs in (email case-insensitive)', login.data);
     const fakeGoogle = await new Browser().req('/api/auth/google', { method: 'POST', json: { idToken: 'forged.token.value' } });
     check(fakeGoogle.status === 401, 'Forged Google ID token rejected', fakeGoogle.status);
+    {
+      // A well-formed token with the right audience/issuer but signed by us (not Google) must be rejected.
+      const { generateKeyPair, SignJWT } = await import('jose');
+      const { privateKey } = await generateKeyPair('RS256');
+      const pid = 'qualified-stronghold-86rpq';
+      const forged = await new SignJWT({ email: 'victim@zema.test', email_verified: true, name: 'Victim' })
+        .setProtectedHeader({ alg: 'RS256', kid: 'not-a-google-key' })
+        .setSubject('attacker')
+        .setAudience(pid)
+        .setIssuer(`https://securetoken.google.com/${pid}`)
+        .setIssuedAt()
+        .setExpirationTime('1h')
+        .sign(privateKey);
+      const forgedRes = await new Browser().req('/api/auth/google', { method: 'POST', json: { idToken: forged } });
+      check(forgedRes.status === 401, 'Google token signed by anyone but Google is rejected', forgedRes.status);
+      const unsigned = `${Buffer.from(JSON.stringify({ alg: 'none' })).toString('base64url')}.${Buffer.from(JSON.stringify({ aud: pid, iss: `https://securetoken.google.com/${pid}`, sub: 'x', email: 'victim@zema.test', email_verified: true })).toString('base64url')}.`;
+      check((await new Browser().req('/api/auth/google', { method: 'POST', json: { idToken: unsigned } })).status === 401, 'Unsigned ("alg: none") Google token rejected');
+    }
 
     console.log('\n3️⃣  Tokens, refresh & revocation');
     const refreshAsAccess = await fetch(`${BASE_URL}/api/auth/me`, { headers: { Cookie: `zema_token=${listener.cookies.zema_refresh_token}` } });
@@ -534,6 +552,27 @@ async function run() {
     check(days > 29.9 && days <= 30, 'Monthly plan grants 30 days', days);
     const gen = await buyer.req('/api/ai/generate-music', { method: 'POST', json: { prompt: 'Tizita ballad' } });
     check(gen.status === 200 && gen.data.track, 'Pro user can use AI music', gen.status);
+    // Saving AI tracks: private to the owner, real audio only.
+    const aiAudio = await fetch(`${BASE_URL}${gen.data.track.fileUrls['128k']}`).then(async (r) => Buffer.from(await r.arrayBuffer())).catch(() => null);
+    const wavBytes = aiAudio && aiAudio.subarray(0, 4).toString('latin1') === 'RIFF' ? aiAudio : Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WAVEfmt '), Buffer.alloc(100)]);
+    const saveForm = new FormData();
+    saveForm.append('audio', new Blob([wavBytes], { type: 'audio/wav' }), 'a.wav');
+    saveForm.append('title', 'My Tizita idea');
+    saveForm.append('prompt', 'tizita with kirar');
+    saveForm.append('model', 'lyria-3-clip-preview');
+    const savedAi = await buyer.req('/api/ai/my-tracks', { method: 'POST', body: saveForm });
+    check(savedAi.status === 201 && savedAi.data.track?.audioUrl, 'Pro user saves an AI track', savedAi.data);
+    const myAi = await buyer.req('/api/ai/my-tracks');
+    check(myAi.data.length === 1 && myAi.data[0].title === 'My Tizita idea' && !('audio' in myAi.data[0]) && !JSON.stringify(myAi.data).includes('@'), 'Library lists only your own tracks, without emails');
+    check((await listener.req('/api/ai/my-tracks')).data.length === 0, "Other users can't see your AI tracks");
+    check((await listener.req(savedAi.data.track.audioUrl)).status === 404 && (await buyer.req(savedAi.data.track.audioUrl)).status === 200, 'Only the owner can play a saved AI track');
+    const notAudio = new FormData();
+    notAudio.append('audio', new Blob([Buffer.from('<html>not audio</html>')], { type: 'audio/wav' }), 'x.wav');
+    check((await buyer.req('/api/ai/my-tracks', { method: 'POST', body: notAudio })).status === 400, 'Non-audio uploads rejected');
+    const freeForm = new FormData();
+    freeForm.append('audio', new Blob([wavBytes], { type: 'audio/wav' }), 'a.wav');
+    check((await listenerOnly.req('/api/ai/my-tracks', { method: 'POST', body: freeForm })).status === 403, 'Saving AI tracks needs Pro');
+    check((await listener.req(`/api/ai/my-tracks/${savedAi.data.track.id}`, { method: 'DELETE' })).status === 404 && (await buyer.req(`/api/ai/my-tracks/${savedAi.data.track.id}`, { method: 'DELETE' })).status === 200, 'Only the owner can delete it');
 
     const cheat = await buyer.req('/api/payments/checkout', { method: 'POST', json: { plan: 'pro_yearly' } });
     chapaTx.get(cheat.data.txRef)!.paidAmount = 1; // paid 1 birr for a 4050 birr plan

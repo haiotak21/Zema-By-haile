@@ -7,20 +7,6 @@ import {
   onAuthStateChanged,
   User as FirebaseUser,
 } from 'firebase/auth';
-import {
-  getFirestore,
-  doc,
-  setDoc,
-  getDoc,
-  collection,
-  query,
-  where,
-  getDocs,
-  addDoc,
-  deleteDoc,
-  onSnapshot,
-  orderBy,
-} from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
@@ -29,10 +15,6 @@ export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-export const db = getFirestore(
-  app,
-  firebaseConfig.firestoreDatabaseId || '(default)'
-);
 
 /** Turns Firebase's error codes into messages people can act on. */
 function googleErrorMessage(error: unknown): string {
@@ -69,18 +51,4 @@ export const logoutFirebase = async () => {
   await signOut(auth);
 };
 
-export {
-  doc,
-  setDoc,
-  getDoc,
-  collection,
-  query,
-  where,
-  getDocs,
-  addDoc,
-  deleteDoc,
-  onSnapshot,
-  orderBy,
-  onAuthStateChanged,
-  type FirebaseUser,
-};
+export { onAuthStateChanged, type FirebaseUser };

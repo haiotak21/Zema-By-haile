@@ -3,6 +3,9 @@ import express, { Router } from 'express';
 import { GoogleGenAI } from '@google/genai';
 import type { Song } from '../../src/types';
 import { authenticateJWT, requireRole, requirePro } from '../auth/middleware';
+import multer from 'multer';
+import { prisma } from '../db';
+import { h, str } from '../http';
 
 export const aiRouter = Router();
 
@@ -314,3 +317,103 @@ aiRouter.post('/api/ai/generate-music', requirePro, checkAIRateLimit, async (req
   }
 });
 
+
+// ---- Saved AI tracks (private to their owner) ----
+
+const TRACK_MAX_BYTES = 15 * 1024 * 1024;
+const MAX_SAVED_TRACKS = 20;
+const trackUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: TRACK_MAX_BYTES, files: 1 } });
+const AUDIO_TYPES = new Set(['audio/wav', 'audio/x-wav', 'audio/wave', 'audio/mpeg', 'audio/mp3', 'audio/ogg', 'audio/webm', 'audio/aac', 'audio/mp4', 'audio/L16', 'audio/pcm']);
+
+/** Light check that the bytes really are audio (WAV, MP3, OGG, WebM/MP4 containers). */
+function looksLikeAudio(b: Buffer): boolean {
+  const ascii = (s: number, e: number) => b.subarray(s, e).toString('latin1');
+  return (
+    (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WAVE') ||
+    ascii(0, 3) === 'ID3' ||
+    (b[0] === 0xff && (b[1] & 0xe0) === 0xe0) ||
+    ascii(0, 4) === 'OggS' ||
+    (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) ||
+    ascii(4, 8) === 'ftyp'
+  );
+}
+
+const toTrackDTO = (t: { id: string; title: string; prompt: string; model: string; lyrics: string; size: number; createdAt: Date }) => ({
+  id: t.id,
+  title: t.title,
+  prompt: t.prompt,
+  model: t.model,
+  lyrics: t.lyrics,
+  size: t.size,
+  createdAt: t.createdAt,
+  audioUrl: `/api/ai/my-tracks/${t.id}/audio`,
+});
+
+aiRouter.post(
+  '/api/ai/my-tracks',
+  requirePro,
+  (req, res, next) =>
+    trackUpload.single('audio')(req, res, (err: any) => {
+      if (!err) return next();
+      if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'This track is too large to save (max 15 MB).' });
+      return res.status(400).json({ error: `Upload failed: ${err.message}` });
+    }),
+  h(async (req, res) => {
+    if (!req.file) return res.status(400).json({ error: 'No audio attached.' });
+    if (!looksLikeAudio(req.file.buffer)) return res.status(400).json({ error: 'That file is not audio.' });
+    const count = await prisma.generatedTrack.count({ where: { userId: req.user!.id } });
+    if (count >= MAX_SAVED_TRACKS) {
+      return res.status(409).json({ error: `You can keep up to ${MAX_SAVED_TRACKS} AI tracks. Delete one from your Library to save this one.` });
+    }
+    const mime = AUDIO_TYPES.has(req.file.mimetype) ? req.file.mimetype : 'audio/wav';
+    const track = await prisma.generatedTrack.create({
+      data: {
+        userId: req.user!.id,
+        title: str(req.body?.title, 120) || 'Zema AI track',
+        prompt: str(req.body?.prompt, 1000),
+        model: str(req.body?.model, 60) || 'lyria',
+        lyrics: str(req.body?.lyrics, 10000),
+        mimeType: mime,
+        size: req.file.buffer.length,
+        audio: req.file.buffer,
+      },
+    });
+    res.status(201).json({ success: true, track: toTrackDTO(track) });
+  })
+);
+
+aiRouter.get(
+  '/api/ai/my-tracks',
+  authenticateJWT,
+  h(async (req, res) => {
+    const rows = await prisma.generatedTrack.findMany({
+      where: { userId: req.user!.id },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, title: true, prompt: true, model: true, lyrics: true, size: true, createdAt: true },
+    });
+    res.json(rows.map(toTrackDTO));
+  })
+);
+
+aiRouter.get(
+  '/api/ai/my-tracks/:id/audio',
+  authenticateJWT,
+  h(async (req, res) => {
+    const t = await prisma.generatedTrack.findFirst({ where: { id: req.params.id, userId: req.user!.id } });
+    if (!t) return res.status(404).json({ error: 'Track not found' });
+    res.setHeader('Content-Type', t.mimeType);
+    res.setHeader('Content-Length', String(t.size));
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.end(Buffer.from(t.audio));
+  })
+);
+
+aiRouter.delete(
+  '/api/ai/my-tracks/:id',
+  authenticateJWT,
+  h(async (req, res) => {
+    const r = await prisma.generatedTrack.deleteMany({ where: { id: req.params.id, userId: req.user!.id } });
+    if (!r.count) return res.status(404).json({ error: 'Track not found' });
+    res.json({ success: true });
+  })
+);

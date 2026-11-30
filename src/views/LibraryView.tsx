@@ -3,7 +3,6 @@ import { Heart, Play, Plus, MoreHorizontal, Sparkles, Disc, User, Wand2 } from '
 import { Playlist, Song } from '../types';
 import { usePlayer } from '../context/PlayerContext';
 import { useLanguage } from '../context/LanguageContext';
-import { db, collection, query, onSnapshot, orderBy, where } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 
 const DEFAULT_FOLLOWED_ARTISTS = [
@@ -46,7 +45,7 @@ export const LibraryView: React.FC = () => {
 
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [songs, setSongs] = useState<Song[]>([]);
-  const [firestoreGeneratedTracks, setFirestoreGeneratedTracks] = useState<Song[]>([]);
+  const [aiTracks, setAiTracks] = useState<Song[]>([]);
   const [activeFilter, setActiveFilter] = useState<'all' | 'playlists' | 'ai' | 'artists'>('all');
   const [showCreateModal, setShowCreateModal] = useState<boolean>(false);
   const [newTitle, setNewTitle] = useState<string>('');
@@ -55,49 +54,37 @@ export const LibraryView: React.FC = () => {
     fetchData();
   }, []);
 
+  // The signed-in user's own saved AI tracks (private; served by the Zema server).
   useEffect(() => {
-    // Listen to Firestore AI Generated Tracks
-    try {
-      const q = query(collection(db, 'generatedMusic'));
-      const unsubscribe = onSnapshot(
-        q,
-        (snapshot) => {
-          const tracks: Song[] = [];
-          snapshot.forEach((docSnap) => {
-            const data = docSnap.data();
-            tracks.push({
-              id: docSnap.id,
-              title: data.title || 'Lyria Generated Track',
-              amharicTitle: 'የአርቲፊሻል ኢንቴሊጀንስ ዜማ',
-              artistId: 'zema-ai',
-              artistName: data.artistName || `Zema AI (${data.model || 'Lyria 3'})`,
-              albumTitle: 'Firestore AI Creations',
-              genre: 'Ethio-Jazz AI',
-              duration: 180,
-              fileUrls: {
-                '32k': data.audioUrl,
-                '64k': data.audioUrl,
-                '128k': data.audioUrl,
-                '192k': data.audioUrl,
-              },
-              coverUrl: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600&auto=format&fit=crop&q=80',
-              playCount: 1,
-              approved: true,
-              releaseDate: data.createdAt ? new Date(data.createdAt).toISOString().split('T')[0] : '2026-07-24',
-              scaleType: 'tizita',
-            });
-          });
-          setFirestoreGeneratedTracks(tracks);
-        },
-        (err) => {
-          console.error('Firestore listener notice:', err);
-        }
-      );
-      return () => unsubscribe();
-    } catch (e) {
-      console.error('Firestore init query error:', e);
-    }
-  }, [user]);
+    if (!user || user.role === 'guest') return setAiTracks([]);
+    let cancelled = false;
+    fetch('/api/ai/my-tracks')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows: { id: string; title: string; model: string; createdAt: string; audioUrl: string }[]) => {
+        if (cancelled || !Array.isArray(rows)) return;
+        setAiTracks(
+          rows.map((t) => ({
+            id: `ai-${t.id}`,
+            title: t.title,
+            amharicTitle: 'የአርቲፊሻል ኢንቴሊጀንስ ዜማ',
+            artistId: 'zema-ai',
+            artistName: `Zema AI (${t.model})`,
+            albumTitle: 'My AI creations',
+            genre: 'AI',
+            duration: 30,
+            fileUrls: { '32k': t.audioUrl, '64k': t.audioUrl, '128k': t.audioUrl, '192k': t.audioUrl },
+            coverUrl: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600&auto=format&fit=crop&q=80',
+            playCount: 0,
+            approved: true,
+            releaseDate: t.createdAt.slice(0, 10),
+          }))
+        );
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
 
   const fetchData = async () => {
     try {
@@ -191,7 +178,7 @@ export const LibraryView: React.FC = () => {
             }`}
           >
             <Wand2 className="w-3.5 h-3.5" />
-            <span>Lyria AI Tracks ({firestoreGeneratedTracks.length})</span>
+            <span>Lyria AI Tracks ({aiTracks.length})</span>
           </button>
           <button
             onClick={() => setActiveFilter('artists')}
@@ -206,24 +193,24 @@ export const LibraryView: React.FC = () => {
         </div>
       </header>
 
-      {/* Firestore AI Generated Tracks Section */}
-      {(activeFilter === 'all' || activeFilter === 'ai') && firestoreGeneratedTracks.length > 0 && (
+      {/* The user's saved AI tracks */}
+      {(activeFilter === 'all' || activeFilter === 'ai') && aiTracks.length > 0 && (
         <section className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-xl font-bold text-white tracking-tight flex items-center gap-2">
               <Wand2 className="w-5 h-5 text-amber-400" />
-              <span>Saved Lyria AI Tracks (Synced via Firestore)</span>
+              <span>My AI tracks</span>
             </h2>
             <span className="text-xs text-amber-400 font-semibold bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 rounded-full">
-              {firestoreGeneratedTracks.length} Saved in Cloud
+              {aiTracks.length} saved
             </span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-            {firestoreGeneratedTracks.map((track) => (
+            {aiTracks.map((track) => (
               <div
                 key={track.id}
-                onClick={() => playSong(track, firestoreGeneratedTracks)}
+                onClick={() => playSong(track, aiTracks)}
                 className="bg-zinc-900/90 border border-amber-500/20 hover:border-amber-500/50 rounded-2xl p-4 flex flex-col justify-between group cursor-pointer transition-all hover:bg-zinc-800 shadow-lg"
               >
                 <div className="flex items-start gap-3">

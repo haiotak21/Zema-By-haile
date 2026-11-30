@@ -157,16 +157,18 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setCurrentSong(song);
     if (newQueue) setQueue(newQueue);
 
-    // Fetch lyrics for song
-    fetchLyricsForSong(song.id);
+    // Private AI tracks and AI previews aren't catalog songs: no lyrics, play counts or stream lookup.
+    const isCatalogSong = !song.id.startsWith('ai-');
 
-    // Notify server of play count
-    fetch(`/api/songs/${song.id}/play`, { method: 'POST' }).catch(() => {});
+    if (isCatalogSong) {
+      fetchLyricsForSong(song.id);
+      fetch(`/api/songs/${song.id}/play`, { method: 'POST' }).catch(() => {});
+    }
 
     // Fetch real streaming manifest & pre-signed URL from Express backend
     let audioUrl = song.fileUrls?.[bitrate !== 'auto' ? bitrate : '128k'] || song.fileUrls?.['128k'] || song.fileUrls?.['64k'] || song.fileUrls?.['32k'];
 
-    try {
+    if (isCatalogSong) try {
       const streamRes = await fetch(`/api/songs/${song.id}/stream?quality=${bitrate !== 'auto' ? bitrate : '128k'}`);
       if (streamRes.ok) {
         const streamData = await streamRes.json();

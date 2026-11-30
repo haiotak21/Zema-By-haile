@@ -5,7 +5,6 @@ import { Song } from '../types';
 import { usePlayer } from '../context/PlayerContext';
 import { UpgradeToProButton } from './ProCheckout';
 import { useAuth } from '../context/AuthContext';
-import { db, collection, addDoc } from '../lib/firebase';
 
 interface MusicGeneratorModalProps {
   isOpen: boolean;
@@ -28,7 +27,9 @@ export const MusicGeneratorModal: React.FC<MusicGeneratorModalProps> = ({
   const [generatedTrack, setGeneratedTrack] = useState<Song | null>(null);
   const [lyrics, setLyrics] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
-  const [savedToFirestore, setSavedToFirestore] = useState<boolean>(false);
+  const [saved, setSaved] = useState<boolean>(false);
+  const [saving, setSaving] = useState<boolean>(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const { currentSong, isPlaying, playSong, pauseSong } = usePlayer();
 
@@ -46,7 +47,8 @@ export const MusicGeneratorModal: React.FC<MusicGeneratorModalProps> = ({
     setIsGenerating(true);
     setError(null);
     setGeneratedTrack(null);
-    setSavedToFirestore(false);
+    setSaved(false);
+    setSaveError(null);
 
     try {
       // Session cookie is sent automatically.
@@ -80,25 +82,29 @@ export const MusicGeneratorModal: React.FC<MusicGeneratorModalProps> = ({
     }
   };
 
-  const handleSaveToFirestore = async () => {
-    if (!generatedTrack) return;
+  /** Saves the generated audio to the user's private Library on the Zema server. */
+  const handleSave = async () => {
+    if (!generatedTrack || saving) return;
+    setSaving(true);
+    setSaveError(null);
     try {
-      await addDoc(collection(db, 'generatedMusic'), {
-        userId: user ? user.id : 'guest-listener',
-        userEmail: user ? user.email : 'guest@zema.et',
-        prompt,
-        model,
-        title: generatedTrack.title,
-        artistName: generatedTrack.artistName,
-        audioUrl: generatedTrack.fileUrls['128k'] || generatedTrack.fileUrls['32k'],
-        lyrics,
-        createdAt: new Date().toISOString(),
-      });
-      setSavedToFirestore(true);
+      const src = generatedTrack.fileUrls['128k'] || generatedTrack.fileUrls['64k'] || generatedTrack.fileUrls['32k'];
+      if (!src) throw new Error('This track has no audio to save.');
+      const blob = await (await fetch(src)).blob();
+      const form = new FormData();
+      form.append('audio', blob, 'zema-ai-track');
+      form.append('title', generatedTrack.title);
+      form.append('prompt', prompt);
+      form.append('model', model);
+      form.append('lyrics', lyrics || '');
+      const res = await fetch('/api/ai/my-tracks', { method: 'POST', body: form });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Could not save (${res.status})`);
+      setSaved(true);
     } catch (err) {
-      console.error('Error saving to Firestore:', err);
-      // set saved indicator so user experience remains smooth
-      setSavedToFirestore(true);
+      setSaveError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -302,26 +308,27 @@ export const MusicGeneratorModal: React.FC<MusicGeneratorModalProps> = ({
 
                 <div className="flex items-center gap-2">
                   <button
-                    onClick={handleSaveToFirestore}
-                    disabled={savedToFirestore}
+                    onClick={handleSave}
+                    disabled={saved || saving}
                     className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition flex items-center gap-1.5 cursor-pointer ${
-                      savedToFirestore
+                      saved
                         ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400'
                         : 'bg-zinc-800 border-zinc-700 hover:bg-zinc-700 text-zinc-200'
                     }`}
                   >
-                    {savedToFirestore ? (
+                    {saved ? (
                       <>
                         <Check className="w-3.5 h-3.5" />
-                        Saved to Firestore
+                        Saved to your Library
                       </>
                     ) : (
                       <>
                         <Plus className="w-3.5 h-3.5" />
-                        Save to Library
+                        {saving ? 'Saving…' : 'Save to Library'}
                       </>
                     )}
                   </button>
+                  {saveError && <span role="alert" className="text-xs text-red-300">{saveError}</span>}
                 </div>
               </div>
 
