@@ -504,6 +504,11 @@ async function run() {
     check(upd.data.status === 'Resolved' && upd.data.messages?.length === 1 && upd.data.internalNotes?.length === 1, 'Staff replied and resolved the ticket');
     const mine = await listener.req('/api/support/tickets');
     check(mine.data[0]?.messages?.[0]?.text === 'Fixed!' && !('internalNotes' in mine.data[0]), 'User sees the reply but not internal notes');
+    const userReply = await listener.req(`/api/support/tickets/${ticket.data.id}/messages`, { method: 'POST', json: { text: 'Still failing on my phone' } });
+    check(userReply.status === 200 && userReply.data.messages.at(-1)?.from === 'user' && userReply.data.status === 'Assigned', 'User replies in their ticket; a resolved ticket reopens', userReply.data.status);
+    check((await escalate.req(`/api/support/tickets/${ticket.data.id}/messages`, { method: 'POST', json: { text: 'x' } })).status === 404, "Can't post in someone else's ticket");
+    check((await listener.req(`/api/support/tickets/${ticket.data.id}/messages`, { method: 'POST', json: { text: '   ' } })).status === 400, 'Empty reply rejected');
+    check(Boolean(await prisma.notification.findFirst({ where: { type: 'support_reply', userId: reg.data.user.id } })), 'User was notified about the staff reply');
 
     const users = await adminBrowser.req(`/api/admin/users?q=${encodeURIComponent('mallory')}`);
     const mallory = users.data[0];

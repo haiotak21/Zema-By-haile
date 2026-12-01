@@ -1,8 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { ArtistUploadView } from './ArtistUploadView';
-import { PreviewBanner } from './admin/live/ui';
-import { ArtistSupportView } from './artist/ArtistSupportView';
+import { SupportCenter } from '../components/SupportCenter';
 import { ArtistSettingsView } from './artist/ArtistSettingsView';
 import { NotificationBell } from '../components/NotificationBell';
 import { StudioDashboard, StudioAnalytics } from './artist/live/StudioStats';
@@ -17,7 +16,7 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
   const { user, logout } = useAuth();
 
   // View Navigation State
-  const [activeSection, setActiveSection] = useState<'dashboard' | 'music' | 'upload' | 'analytics' | 'revenue' | 'promotion' | 'messages' | 'support'>('dashboard');
+  const [activeSection, setActiveSection] = useState<'dashboard' | 'music' | 'upload' | 'analytics' | 'revenue' | 'support'>('dashboard');
   const [myMusicTab, setMyMusicTab] = useState<'main' | 'songs' | 'albums' | 'lyrics'>('main');
   const [analyticsTab, setAnalyticsTab] = useState<'overview' | 'plays' | 'top_songs' | 'demographics'>('overview');
 
@@ -29,13 +28,7 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
 
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [musicFilter, setMusicFilter] = useState<'all' | 'live' | 'pending' | 'rejected'>('all');
-  const [genreFilter, setGenreFilter] = useState<string>('all');
 
-  // Messages State
-  const [selectedCategory, setSelectedCategory] = useState<'all' | 'editorial' | 'payouts' | 'sync'>('all');
-  const [activeThreadId, setActiveThreadId] = useState<string>('t1');
-  const [messageInput, setMessageInput] = useState<string>('');
 
   return (
     <div className="bg-[#131315] text-[#e5e1e4] font-sans antialiased min-h-screen selection:bg-[#00daf6] selection:text-black">
@@ -348,31 +341,6 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
             <span className="flex-1 text-left">Revenue</span>
           </button>
 
-          {/* 12. Promotion (Active Action Enabled!) */}
-          <button
-            type="button"
-            onClick={() => setActiveSection('promotion')}
-            className={`w-full flex items-center px-4 py-3 rounded-xl gap-3 transition-all cursor-pointer ${activeSection === 'promotion'
-              ? 'bg-[#00daf6]/10 text-[#00daf6] font-bold'
-              : 'text-[#bac9cd] hover:text-[#e5e1e4] hover:bg-[#201f22]'
-              }`}
-          >
-            <span className="material-symbols-outlined">campaign</span>
-            <span className="flex-1 text-left">Promotion</span>
-          </button>
-
-          {/* 13. Messages */}
-          <button
-            type="button"
-            onClick={() => setActiveSection('messages')}
-            className={`w-full flex items-center px-4 py-3 rounded-xl gap-3 transition-all cursor-pointer ${activeSection === 'messages'
-              ? 'bg-[#00daf6]/10 text-[#00daf6] font-bold'
-              : 'text-[#bac9cd] hover:text-[#e5e1e4] hover:bg-[#201f22]'
-              }`}
-          >
-            <span className="material-symbols-outlined">mail</span>
-            <span>Messages</span>
-          </button>
         </nav>
 
         {/* Bottom Nav Items: 14. Settings & 15. Help & Support */}
@@ -438,7 +406,13 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
         )}
 
         {activeSection === 'support' && !showUploadModal && (
-          <ArtistSupportView onBackToDashboard={() => setActiveSection('dashboard')} />
+          <div className="p-8 max-w-7xl mx-auto animate-fadeIn">
+            <SupportCenter
+              title="Help & Support"
+              intro="Questions about uploads, reviews, lyrics, earnings or your profile? Ask the Zema team here. You'll get a notification when we reply."
+              defaultCategory="ARTIST"
+            />
+          </div>
         )}
 
         {/* =========================================================================
@@ -468,339 +442,7 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
            ========================================================================= */}
         {activeSection === 'revenue' && !showUploadModal && <StudioEarnings />}
 
-        {/* =========================================================================
-            NEW PAGE UI 2: PROMOTION VIEW
-           ========================================================================= */}
-        {activeSection === 'promotion' && !showUploadModal && (
-          <div className="p-8 max-w-7xl mx-auto space-y-12 animate-fadeIn pb-24">
-            <PreviewBanner feature="Promotion campaigns" />
-            {/* Header Section */}
-            <header className="flex flex-col md:flex-row justify-between items-start md:items-end gap-6 border-b border-[#3b494c]/30 pb-8">
-              <div className="space-y-2">
-                <p className="font-mono text-xs text-[#00daf6] tracking-widest uppercase font-bold">GROWTH ENGINE</p>
-                <h1 className="text-4xl md:text-5xl font-bold text-white tracking-tight">Artist Promotion</h1>
-              </div>
-              <button type="button" className="flex items-center gap-3 bg-[#00daf6] text-[#00363e] px-8 py-4 rounded-xl font-bold transition-all hover:scale-[1.02] active:scale-95 shadow-[0_0_15px_rgba(0,221,250,0.2)] cursor-pointer">
-                <span className="text-lg">Promote a Release</span>
-                <span className="material-symbols-outlined">rocket_launch</span>
-              </button>
-            </header>
 
-            {/* Main Bento Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
-              {/* Optimization Score (4 cols) */}
-              <div className="md:col-span-4 bg-[#1c1b1d] border border-[#3b494c] hover:border-[#00daf6] transition-all rounded-xl p-6 flex flex-col justify-between group">
-                <div className="flex justify-between items-start">
-                  <div className="w-12 h-12 rounded-lg bg-[#2a2a2c] flex items-center justify-center text-[#00daf6]">
-                    <span className="material-symbols-outlined text-2xl">verified</span>
-                  </div>
-                  <span className="font-mono text-xs text-[#bac9cd]">OPTIMIZATION</span>
-                </div>
-                <div className="mt-8">
-                  <div className="flex items-end gap-2">
-                    <span className="text-5xl font-bold text-[#00daf6]">88</span>
-                    <span className="text-xl font-bold text-[#bac9cd] mb-1">/100</span>
-                  </div>
-                  <p className="text-sm text-[#bac9cd] mt-2">Profile Health: <span className="text-white font-bold">Strong</span></p>
-                </div>
-                <div className="mt-6 w-full bg-[#353437] h-1.5 rounded-full overflow-hidden">
-                  <div className="h-full bg-[#00daf6]" style={{ width: '88%' }} />
-                </div>
-                <button type="button" className="mt-6 text-[#00daf6] font-mono text-xs font-bold flex items-center gap-1 hover:gap-2 transition-all cursor-pointer">
-                  COMPLETE PROFILE <span className="material-symbols-outlined text-base">chevron_right</span>
-                </button>
-              </div>
-
-              {/* Active Campaigns (8 cols) */}
-              <div className="md:col-span-8 bg-[#1c1b1d] border border-[#3b494c] rounded-xl p-6 flex flex-col gap-6">
-                <div className="flex justify-between items-center">
-                  <h2 className="font-bold text-xl text-white flex items-center gap-2">
-                    <span className="material-symbols-outlined text-[#00daf6]">dynamic_feed</span>
-                    Active Campaigns
-                  </h2>
-                  <span className="bg-[#2a2a2c] px-3 py-1 rounded-full font-mono text-xs text-[#00daf6] border border-[#00daf6]/30 font-bold">3 RUNNING</span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 border-t border-[#3b494c]/30 pt-6">
-                  <div className="flex flex-col">
-                    <span className="font-mono text-xs text-[#bac9cd] mb-1">TOTAL REACH</span>
-                    <span className="font-bold text-2xl text-white">1.2M</span>
-                    <span className="text-[#00daf6] font-mono text-xs mt-1">↑ 12% vs last week</span>
-                  </div>
-                  <div className="flex flex-col">
-                    <span className="font-mono text-xs text-[#bac9cd] mb-1">AVG. CTR</span>
-                    <span className="font-bold text-2xl text-white">4.82%</span>
-                    <span className="text-[#00daf6] font-mono text-xs mt-1">↑ 0.5% vs average</span>
-                  </div>
-                  <div className="flex flex-col">
-                    <span className="font-mono text-xs text-[#bac9cd] mb-1">CONVERSIONS</span>
-                    <span className="font-bold text-2xl text-white">24.1K</span>
-                    <span className="text-[#00daf6] font-mono text-xs mt-1">↑ 8% this period</span>
-                  </div>
-                </div>
-                <div className="space-y-3 mt-2">
-                  <div className="flex items-center gap-4 p-3 bg-[#201f22] rounded-lg border border-[#3b494c]/30">
-                    <img className="w-12 h-12 bg-[#353437] rounded-lg object-cover" src="https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=150&auto=format&fit=crop&q=80" alt="Neon Horizon" />
-                    <div className="flex-grow">
-                      <p className="font-bold text-white text-sm">Neon Horizon (Radio Edit)</p>
-                      <p className="font-mono text-xs text-[#bac9cd] uppercase">Global Push</p>
-                    </div>
-                    <span className="text-[#00daf6] material-symbols-outlined">query_stats</span>
-                  </div>
-                  <div className="flex items-center gap-4 p-3 bg-[#201f22] rounded-lg border border-[#3b494c]/30">
-                    <img className="w-12 h-12 bg-[#353437] rounded-lg object-cover" src="https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=150&auto=format&fit=crop&q=80" alt="Midnight Protocol" />
-                    <div className="flex-grow">
-                      <p className="font-bold text-white text-sm">Midnight Protocol</p>
-                      <p className="font-mono text-xs text-[#bac9cd] uppercase">TikTok Viral Ad</p>
-                    </div>
-                    <span className="text-[#00daf6] material-symbols-outlined">query_stats</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Audience Growth Tools (7 cols) */}
-              <div className="md:col-span-7 bg-[#1c1b1d] border border-[#3b494c] rounded-xl p-6 flex flex-col gap-6">
-                <h2 className="font-bold text-xl text-white flex items-center gap-2">
-                  <span className="material-symbols-outlined text-[#00daf6]">group_add</span>
-                  Growth Tools
-                </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="p-5 bg-[#201f22] rounded-xl border border-[#3b494c]/30 hover:border-[#00daf6] transition-all cursor-pointer group">
-                    <div className="flex justify-between items-start mb-4">
-                      <span className="material-symbols-outlined text-[#bac9cd] group-hover:text-[#00daf6] transition-colors">link</span>
-                      <span className="bg-[#00daf6]/10 text-[#00daf6] px-2 py-0.5 rounded text-[10px] font-mono font-bold">PRO</span>
-                    </div>
-                    <h3 className="font-bold text-base text-white">Smart Links</h3>
-                    <p className="font-mono text-xs text-[#bac9cd] mt-1">Multi-platform routing with pixel tracking.</p>
-                  </div>
-                  <div className="p-5 bg-[#201f22] rounded-xl border border-[#3b494c]/30 hover:border-[#00daf6] transition-all cursor-pointer group">
-                    <div className="flex justify-between items-start mb-4">
-                      <span className="material-symbols-outlined text-[#bac9cd] group-hover:text-[#00daf6] transition-colors">calendar_today</span>
-                    </div>
-                    <h3 className="font-bold text-base text-white">Pre-save Manager</h3>
-                    <p className="font-mono text-xs text-[#bac9cd] mt-1">Automate Spotify &amp; Apple Music pre-saves.</p>
-                  </div>
-                  <div className="p-5 bg-[#201f22] rounded-xl border border-[#3b494c]/30 hover:border-[#00daf6] transition-all cursor-pointer group">
-                    <div className="flex justify-between items-start mb-4">
-                      <span className="material-symbols-outlined text-[#bac9cd] group-hover:text-[#00daf6] transition-colors">mail</span>
-                    </div>
-                    <h3 className="font-bold text-base text-white">Fan Collector</h3>
-                    <p className="font-mono text-xs text-[#bac9cd] mt-1">Email capture gated content links.</p>
-                  </div>
-                  <div className="p-5 bg-[#201f22] rounded-xl border border-[#3b494c]/30 hover:border-[#00daf6] transition-all cursor-pointer group">
-                    <div className="flex justify-between items-start mb-4">
-                      <span className="material-symbols-outlined text-[#bac9cd] group-hover:text-[#00daf6] transition-colors">ads_click</span>
-                    </div>
-                    <h3 className="font-bold text-base text-white">Ad Automator</h3>
-                    <p className="font-mono text-xs text-[#bac9cd] mt-1">AI-driven Meta &amp; YouTube ad placements.</p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Discovery Insights (5 cols) */}
-              <div className="md:col-span-5 bg-[#1c1b1d] border border-[#3b494c] rounded-xl p-6 flex flex-col gap-6">
-                <h2 className="font-bold text-xl text-white flex items-center gap-2">
-                  <span className="material-symbols-outlined text-[#00daf6]">insights</span>
-                  Discovery Insights
-                </h2>
-                <div className="space-y-6">
-                  <div>
-                    <p className="font-mono text-xs text-[#bac9cd] mb-3 uppercase tracking-wider">Top Playlists</p>
-                    <div className="space-y-3 font-mono text-xs">
-                      <div className="flex justify-between items-center">
-                        <span className="text-white">Techno Bunker</span>
-                        <span className="text-[#00daf6] font-bold">+12k streams</span>
-                      </div>
-                      <div className="flex justify-between items-center">
-                        <span className="text-white">Mint Japan</span>
-                        <span className="text-[#00daf6] font-bold">+8.4k streams</span>
-                      </div>
-                      <div className="flex justify-between items-center">
-                        <span className="text-white">Fresh Electronic</span>
-                        <span className="text-[#00daf6] font-bold">+5.1k streams</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="pt-6 border-t border-[#3b494c]/30">
-                    <p className="font-mono text-xs text-[#bac9cd] mb-3 uppercase tracking-wider">Trending Regions</p>
-                    <div className="flex justify-between mt-2 font-mono text-xs">
-                      <div className="text-center bg-[#201f22] p-3 rounded-lg flex-1 mr-2 border border-[#3b494c]/40">
-                        <p className="font-bold text-white">Berlin</p>
-                        <p className="text-[#00daf6] font-bold">#1</p>
-                      </div>
-                      <div className="text-center bg-[#201f22] p-3 rounded-lg flex-1 mr-2 border border-[#3b494c]/40">
-                        <p className="font-bold text-white">Tokyo</p>
-                        <p className="text-[#00daf6] font-bold">#2</p>
-                      </div>
-                      <div className="text-center bg-[#201f22] p-3 rounded-lg flex-1 border border-[#3b494c]/40">
-                        <p className="font-bold text-white">London</p>
-                        <p className="text-[#00daf6] font-bold">#3</p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* =========================================================================
-            NEW PAGE UI 3: COMMUNICATION CENTER / MESSAGES VIEW
-           ========================================================================= */}
-        {activeSection === 'messages' && !showUploadModal && (
-          <>
-          <div className="px-8 pt-6 max-w-7xl mx-auto"><PreviewBanner feature="Artist messages" /></div>
-          <div className="h-[calc(100vh-64px)] flex overflow-hidden animate-fadeIn">
-            {/* Messages Sidebar (Category & List) */}
-            <aside className="w-80 md:w-96 bg-[#1c1b1d] border-r border-[#3b494c] flex flex-col z-20">
-              <div className="p-6 border-b border-[#3b494c]">
-                <div className="flex items-center justify-between mb-4">
-                  <h1 className="font-bold text-xl text-[#00daf6] tracking-tight">COMM. CENTER</h1>
-                  <button type="button" className="w-9 h-9 flex items-center justify-center rounded-full bg-[#201f22] hover:bg-[#353437] text-white cursor-pointer border border-[#3b494c]">
-                    <span className="material-symbols-outlined text-[18px]">edit_square</span>
-                  </button>
-                </div>
-                <div className="relative">
-                  <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-[#bac9cd] text-sm">search</span>
-                  <input
-                    type="text"
-                    placeholder="Search conversations..."
-                    className="w-full bg-[#201f22] border border-[#3b494c] rounded-full pl-9 pr-4 py-2 text-xs text-white outline-none focus:border-[#00daf6]"
-                  />
-                </div>
-              </div>
-
-              {/* Filter Pills */}
-              <div className="flex gap-2 px-6 py-3 border-b border-[#3b494c]/30 overflow-x-auto font-mono text-[10px]">
-                {[
-                  { id: 'all', label: 'All (12)' },
-                  { id: 'editorial', label: 'Editorial (4)' },
-                  { id: 'payouts', label: 'Payouts (2)' },
-                  { id: 'sync', label: 'Sync (6)' },
-                ].map((cat) => (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => setSelectedCategory(cat.id as any)}
-                    className={`px-3 py-1 rounded-full whitespace-nowrap cursor-pointer transition-colors ${selectedCategory === cat.id ? 'bg-[#00daf6]/20 text-[#00daf6] font-bold border border-[#00daf6]/30' : 'bg-[#201f22] text-[#bac9cd] hover:text-white'
-                      }`}
-                  >
-                    {cat.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* Conversation Threads */}
-              <div className="flex-1 overflow-y-auto divide-y divide-[#3b494c]/20">
-                {[
-                  { id: 't1', name: 'Zema Editorial Team', badge: 'Verified Curator', msg: "Your track 'Neon Horizon' has been added to Ethio-Jazz & Future Beats...", time: '10:42 AM', unread: 2 },
-                  { id: 't2', name: 'A&R Licensing Dept.', badge: 'Sync Dept', msg: "Sync Opportunity: Global Commercial License request for 'Quiet Echoes'...", time: 'Yesterday', unread: 0 },
-                  { id: 't3', name: 'Finance & Payouts', badge: 'Official', msg: "Your payout request #ZM-98210-A ($12,450.00) has been processed...", time: 'Oct 10', unread: 0 },
-                  { id: 't4', name: 'Community & Fan Direct', badge: 'Listeners', msg: 'Fan message from Addis Ababa listener group regarding upcoming tour...', time: 'Oct 08', unread: 0 },
-                ].map((th) => (
-                  <div
-                    key={th.id}
-                    onClick={() => setActiveThreadId(th.id)}
-                    className={`p-4 cursor-pointer transition-all flex gap-3 ${activeThreadId === th.id ? 'bg-[#00daf6]/10 border-l-4 border-l-[#00daf6]' : 'hover:bg-[#201f22]'
-                      }`}
-                  >
-                    <div className="w-10 h-10 rounded-full bg-[#353437] flex items-center justify-center text-[#00daf6] font-bold flex-shrink-0 border border-[#3b494c]">
-                      {th.name.charAt(0)}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="font-bold text-white text-sm truncate">{th.name}</span>
-                        <span className="font-mono text-[10px] text-[#bac9cd]">{th.time}</span>
-                      </div>
-                      <p className="text-xs text-[#bac9cd] truncate">{th.msg}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </aside>
-
-            {/* Active Thread Workspace */}
-            <section className="flex-1 flex flex-col bg-[#131315]">
-              {/* Thread Header */}
-              <div className="p-4 border-b border-[#3b494c] flex items-center justify-between bg-[#1c1b1d]">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-[#00daf6]/20 flex items-center justify-center text-[#00daf6] font-bold">
-                    Z
-                  </div>
-                  <div>
-                    <h2 className="font-bold text-white text-sm flex items-center gap-2">
-                      Zema Editorial Team
-                      <span className="material-symbols-outlined text-[#00daf6] text-base">verified</span>
-                    </h2>
-                    <p className="font-mono text-[10px] text-[#00daf6]">Active Official Curator • Responds in ~15m</p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3 text-[#bac9cd]">
-                  <button type="button" className="p-2 hover:text-[#00daf6] cursor-pointer"><span className="material-symbols-outlined">call</span></button>
-                  <button type="button" className="p-2 hover:text-[#00daf6] cursor-pointer"><span className="material-symbols-outlined">star</span></button>
-                  <button type="button" className="p-2 hover:text-[#00daf6] cursor-pointer"><span className="material-symbols-outlined">more_vert</span></button>
-                </div>
-              </div>
-
-              {/* Chat Message History */}
-              <div className="flex-1 p-6 overflow-y-auto space-y-6">
-                <div className="flex justify-center">
-                  <span className="font-mono text-[10px] bg-[#201f22] text-[#bac9cd] px-3 py-1 rounded-full border border-[#3b494c]">
-                    OCTOBER 24, 2024
-                  </span>
-                </div>
-
-                {/* Receiver Message */}
-                <div className="flex gap-3 max-w-xl">
-                  <div className="w-8 h-8 rounded-full bg-[#353437] flex items-center justify-center text-[#00daf6] text-xs font-bold flex-shrink-0">
-                    Z
-                  </div>
-                  <div className="bg-[#1c1b1d] border border-[#3b494c] rounded-2xl p-4 text-xs text-[#e5e1e4] space-y-2">
-                    <p className="font-bold text-[#00daf6]">Zema Editorial Team</p>
-                    <p>
-                      Greetings Zephyr! We loved your latest release <strong>"Neon Horizon"</strong>. Our curation team has placed it on the top slot of <em>Ethio-Jazz &amp; Future Beats</em>.
-                    </p>
-                    <span className="block font-mono text-[9px] text-[#bac9cd] text-right">10:42 AM</span>
-                  </div>
-                </div>
-
-                {/* Sender Message (Artist) */}
-                <div className="flex gap-3 max-w-xl ml-auto justify-end">
-                  <div className="bg-[#00daf6]/10 border border-[#00daf6]/30 rounded-2xl p-4 text-xs text-white space-y-2">
-                    <p className="font-bold text-[#00daf6]">You (Zephyr)</p>
-                    <p>
-                      Thank you so much! We put a lot of effort into blending the traditional Kirar melodies with ambient electronic synths.
-                    </p>
-                    <span className="block font-mono text-[9px] text-[#00daf6] text-right">10:45 AM</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Message Input Box */}
-              <div className="p-4 border-t border-[#3b494c] bg-[#1c1b1d]">
-                <div className="flex items-center gap-3 bg-[#201f22] border border-[#3b494c] rounded-2xl p-3">
-                  <button type="button" className="text-[#bac9cd] hover:text-[#00daf6] cursor-pointer"><span className="material-symbols-outlined">attach_file</span></button>
-                  <input
-                    type="text"
-                    value={messageInput}
-                    onChange={(e) => setMessageInput(e.target.value)}
-                    placeholder="Type your message to Zema Editorial..."
-                    className="flex-1 bg-transparent text-xs text-white outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setMessageInput('')}
-                    className="bg-[#00daf6] text-[#00363e] p-2 rounded-xl font-bold hover:brightness-110 cursor-pointer flex items-center justify-center"
-                  >
-                    <span className="material-symbols-outlined text-[18px]">send</span>
-                  </button>
-                </div>
-              </div>
-            </section>
-          </div>
-          </>
-        )}
       </main>
 
       {/* =========================================================================

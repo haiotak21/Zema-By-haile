@@ -1348,6 +1348,15 @@ export const SettingsView: React.FC = () => {
       </div>
       <div className="mt-10 flex items-center justify-between gap-4 bg-[#1c1b1d] border border-white/10 rounded-2xl p-5">
         <div>
+          <p className="font-bold text-white text-sm">Help & support</p>
+          <p className="text-xs text-[#bac9cd] mt-0.5">Questions about your account, Pro or downloads? Ask the Zema team.</p>
+        </div>
+        <a href="/support" onClick={(e) => { e.preventDefault(); window.history.pushState(null, '', '/support'); window.dispatchEvent(new PopStateEvent('popstate')); }} className="px-4 py-2.5 rounded-full border border-[#00ddfa]/50 text-[#00ddfa] text-sm font-bold hover:bg-[#00ddfa]/10 whitespace-nowrap">
+          Contact support
+        </a>
+      </div>
+      <div className="mt-4 flex items-center justify-between gap-4 bg-[#1c1b1d] border border-white/10 rounded-2xl p-5">
+        <div>
           <p className="font-bold text-white text-sm">Zema app</p>
           <p className="text-xs text-[#bac9cd] mt-0.5">Install Zema on your phone or computer: it opens like an app and works offline with your downloads.</p>
         </div>

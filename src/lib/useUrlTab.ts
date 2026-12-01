@@ -11,6 +11,7 @@ const TAB_TO_PATH: Record<string, string> = {
   playlists: '/playlists',
   offline: '/offline',
   settings: '/settings',
+  support: '/support',
   'artist-studio': '/studio',
   'artist-onboarding': '/become-an-artist',
   'admin-panel': '/admin',

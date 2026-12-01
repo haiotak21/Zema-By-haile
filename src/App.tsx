@@ -3,6 +3,7 @@ import { api } from './lib/api';
 import { artistPath, useUrlTab } from './lib/useUrlTab';
 import { TermsPage, PrivacyPage, CopyrightPage } from './views/legal/LegalPages';
 import { SongPage, ArtistPage } from './views/SharePages';
+import { SupportCenter } from './components/SupportCenter';
 import { VerifyEmailPage, ForgotPasswordPage, ResetPasswordPage } from './views/auth/AccountPages';
 import type { User } from './types';
 import { LanguageProvider } from './context/LanguageContext';
@@ -181,6 +182,8 @@ function MainApp() {
         return <AdminDashboardView />;
       case 'settings':
         return <SettingsView />;
+      case 'support':
+        return <SupportCenter />;
       default:
         return <HomeView onNavigateToArtist={(id) => setCurrentTab(artistPath(id))} />;
     }

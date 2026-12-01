@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../db';
-import { h, str } from '../http';
+import { h, str, createRateLimiter } from '../http';
 import { authenticateJWT, requireRole } from '../auth/middleware';
 import { toSongDTO, toLyricsDTO, timeAgo, DEFAULT_ARTIST_IMAGE } from '../dto';
 import { toPublicUser, revokeAllSessions } from '../users';
@@ -580,6 +580,33 @@ adminRouter.get(
   h(async (req, res) => {
     const rows = await prisma.supportTicket.findMany({ where: { userId: req.user!.id }, orderBy: { createdAt: 'desc' } });
     res.json(rows.map((t) => toTicketDTO(t, false)));
+  })
+);
+
+// The ticket owner adds a message (e.g. answers staff). Reopens a resolved ticket.
+const ticketReplyLimiter = createRateLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 30,
+  key: (req) => `ticket|${req.user?.id || req.ip}`,
+  message: 'Too many messages. Please wait a little and try again.',
+});
+adminRouter.post(
+  '/api/support/tickets/:id/messages',
+  authenticateJWT,
+  ticketReplyLimiter,
+  h(async (req, res) => {
+    const text = str(req.body?.text, 5000);
+    if (!text) return res.status(400).json({ error: 'Write a message first.' });
+    const t = await prisma.supportTicket.findFirst({ where: { id: req.params.id, userId: req.user!.id } });
+    if (!t) return res.status(404).json({ error: 'Ticket not found' });
+    const updated = await prisma.supportTicket.update({
+      where: { id: t.id },
+      data: {
+        messages: [...((t.messages as any[]) || []), { from: 'user', author: req.user!.name || 'You', text, at: new Date().toISOString() }],
+        ...(t.status === 'Resolved' ? { status: 'Assigned' } : {}),
+      },
+    });
+    res.json(toTicketDTO(updated, false));
   })
 );
 
