@@ -400,6 +400,19 @@ authRouter.patch(
   })
 );
 
+// The signed-in user's display name (shown on playlists, support requests, etc.).
+authRouter.patch(
+  '/api/user/profile',
+  authenticateJWT,
+  loadUser,
+  h(async (req, res) => {
+    const name = str(req.body?.name, 80).replace(/\s+/g, ' ');
+    if (name.length < 2) return res.status(400).json({ error: 'Your name must be at least 2 characters.' });
+    const updated = await updateUser(req.dbUser!.id, { name });
+    res.json({ user: toPublicUser(updated!) });
+  })
+);
+
 // Superadmin-only: change a user's role (e.g. create staff admins).
 authRouter.patch(
   '/api/admin/users/role',

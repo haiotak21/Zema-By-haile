@@ -13,6 +13,8 @@ interface PlayerContextType {
   isMuted: boolean;
   isShuffle: boolean;
   isRepeat: boolean;
+  autoPlayNext: boolean;
+  setAutoPlayNext: (on: boolean) => void;
   bitrate: Bitrate;
   dataSaver: boolean;
   network: NetworkCondition;
@@ -89,6 +91,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [isShuffle, setIsShuffle] = useState<boolean>(false);
   const [isRepeat, setIsRepeat] = useState<boolean>(false);
+  // Play the next song in the queue when one ends (remembered on this device).
+  const [autoPlayNext, setAutoPlayNextState] = useState<boolean>(() => localStorage.getItem('zema_autoplay') !== '0');
+  const setAutoPlayNext = (on: boolean) => {
+    setAutoPlayNextState(on);
+    localStorage.setItem('zema_autoplay', on ? '1' : '0');
+  };
+  const endedRef = useRef<() => void>(() => {});
 
   const [bitrate, setBitrateState] = useState<Bitrate>('auto');
   const [dataSaver, setDataSaverState] = useState<boolean>(true);
@@ -136,14 +145,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     };
 
+    // Calls the latest handler (this listener is registered once, so it must not capture old state).
     const onEnded = () => {
       if (audio.src.startsWith('data:audio/wav;base64,UklGRiQAAAB')) return; // the silent unlock clip
-      if (isRepeat) {
-        audio.currentTime = 0;
-        audio.play();
-      } else {
-        nextTrack();
-      }
+      endedRef.current();
     };
 
     audio.addEventListener('timeupdate', onTimeUpdate);
@@ -401,6 +406,18 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const toggleShuffle = () => setIsShuffle(!isShuffle);
   const toggleRepeat = () => setIsRepeat(!isRepeat);
 
+  endedRef.current = () => {
+    const audio = audioRef.current;
+    if (isRepeat && audio) {
+      audio.currentTime = 0;
+      audio.play().catch(() => {});
+      return;
+    }
+    const atEnd = queue.length === 0 || !currentSong || (!isShuffle && queue.findIndex((x) => x.id === currentSong.id) === queue.length - 1);
+    if (autoPlayNext && !atEnd) nextTrack();
+    else setIsPlaying(false);
+  };
+
   const nextTrack = () => {
     if (queue.length === 0 || !currentSong) return;
     const currentIndex = queue.findIndex((s) => s.id === currentSong.id);
@@ -524,6 +541,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         isMuted,
         isShuffle,
         isRepeat,
+        autoPlayNext,
+        setAutoPlayNext,
         bitrate,
         dataSaver,
         network,

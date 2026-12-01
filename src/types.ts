@@ -20,6 +20,8 @@ export interface User {
   phone?: string;
   role: UserRole;
   isPro?: boolean;
+  /** When paid Pro access ends (null/absent = none; staff have Pro without an end date). */
+  proExpiresAt?: string | null;
   /** False until the user confirms their email address (phone-only accounts can't). */
   emailVerified?: boolean;
   avatarUrl?: string;

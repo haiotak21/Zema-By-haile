@@ -481,6 +481,11 @@ async function run() {
     check(onboard.status === 200 && onboard.data.user?.settings?.language === 'om', 'Onboarding saved to own account');
     const settings = await listener.req('/api/user/settings', { method: 'PATCH', json: { dataSaver: false, preferredQuality: '192k' } });
     check(settings.data.user?.settings?.dataSaver === false && settings.data.user?.settings?.preferredQuality === '192k', 'Playback settings persisted');
+    const renamedUser = await listener.req('/api/user/profile', { method: 'PATCH', json: { name: '  Tewodros   K.  ' } });
+    check(renamedUser.status === 200 && renamedUser.data.user?.name === 'Tewodros K.', 'User changes their display name');
+    check((await listener.req('/api/user/profile', { method: 'PATCH', json: { name: 'x' } })).status === 400, 'Too-short names rejected');
+    const autoplayOff = await listener.req('/api/user/settings', { method: 'PATCH', json: { autoPlayNext: false } });
+    check(autoplayOff.data.user?.settings?.autoPlayNext === false, 'Autoplay setting saved');
 
     const search = await anon.req(`/api/search?q=${encodeURIComponent('ጥቁር')}`);
     check(search.status === 200 && search.data.songs.some((s: any) => s.id === songId), 'Amharic search finds the song');
