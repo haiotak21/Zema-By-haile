@@ -22,6 +22,7 @@ import {
 import { usePlayer } from '../context/PlayerContext';
 import { useAuth } from '../context/AuthContext';
 import { shareLink } from '../lib/share';
+import { AddToPlaylistButton } from './AddToPlaylist';
 import { songPath } from '../lib/useUrlTab';
 import { formatTime } from '../utils/lrcParser';
 
@@ -187,6 +188,7 @@ export const FloatingPlayer: React.FC<FloatingPlayerProps> = ({ openLyrics }) =>
             <button onClick={share} className="text-[#bac9cd] hover:text-[#00ddfa] cursor-pointer shrink-0" title="Share" aria-label="Share this song">
               <Share2 className="w-5 h-5" />
             </button>
+            {signedIn && <AddToPlaylistButton songId={currentSong.id} onMessage={flash} />}
           </>
         )}
         {shareMsg && (
