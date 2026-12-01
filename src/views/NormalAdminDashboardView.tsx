@@ -1,19 +1,11 @@
+import { ExportPanel } from './admin/live/ExportPanel';
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { Song, Lyrics, SystemMetrics } from '../types';
 import { OverviewPanel, HealthPanel, RevenuePanel, AuditPanel } from './admin/live/InsightsPanels';
 import { ApplicationsPanel, ModerationPanel } from './admin/live/ModerationPanels';
 import { TicketsPanel, AnnouncementsPanel, StaffPanel, AccountSecurityPanel } from './admin/live/PeoplePanels';
-import { PreviewBanner } from './admin/live/ui';
 import { loadRoster, setUserStatus, type RosterUser } from './admin/live/roster';
-import { AnalyticsDashboardView } from './admin/AnalyticsDashboardView';
-import { NormalAdminAnalyticsDashboardView } from './admin/NormalAdminAnalyticsDashboardView';
-import { ReportsDashboardView } from './admin/ReportsDashboardView';
-import { NormalAdminLiveChatDashboardView } from './admin/NormalAdminLiveChatDashboardView';
-import { SettingsDashboardView } from './admin/SettingsDashboardView';
-import { NormalAdminSettingsView } from './admin/NormalAdminSettingsView';
-import { NotificationsDashboardView } from './admin/NotificationsDashboardView';
-import { CdnSyncDashboardView } from './admin/CdnSyncDashboardView';
 
 interface NormalAdminDashboardViewProps {
   onSwitchToListener?: () => void;
@@ -247,8 +239,8 @@ export const NormalAdminDashboardView: React.FC<NormalAdminDashboardViewProps> =
               : 'text-[#bac9cd] hover:bg-[#2a2a2a]'
               }`}
           >
-            <span className="material-symbols-outlined">trending_up</span>
-            <span>Analytics</span>
+            <span className="material-symbols-outlined">download</span>
+            <span>Data export</span>
           </button>
 
           <div className="pt-4 pb-2 px-3">
@@ -265,18 +257,6 @@ export const NormalAdminDashboardView: React.FC<NormalAdminDashboardViewProps> =
           >
             <span className="material-symbols-outlined">campaign</span>
             <span>Support</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('live-chat')}
-            className={`w-full flex items-center gap-3 px-3 py-3 rounded-lg font-medium transition-colors cursor-pointer text-left ${activeTab === 'live-chat'
-              ? 'text-[#00daf6] font-bold border-r-2 border-[#00daf6] bg-[#2a2a2a]'
-              : 'text-[#bac9cd] hover:bg-[#2a2a2a]'
-              }`}
-          >
-            <span className="material-symbols-outlined">forum</span>
-            <span>Live Chat</span>
           </button>
 
           <button
@@ -356,27 +336,6 @@ export const NormalAdminDashboardView: React.FC<NormalAdminDashboardViewProps> =
 
             <button
               type="button"
-              onClick={() => setActiveTab('cdn')}
-              className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer ${activeTab === 'cdn' ? 'text-[#00daf6] bg-[#2a2a2a]' : 'text-[#bac9cd] hover:text-[#00daf6]'
-                }`}
-              title="CDN Sync Status"
-            >
-              <span className="material-symbols-outlined">cloud_done</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('notifications')}
-              className={`relative w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer ${activeTab === 'notifications' ? 'text-[#00daf6] bg-[#2a2a2a]' : 'text-[#bac9cd] hover:text-[#00daf6]'
-                }`}
-              title="Notifications"
-            >
-              <span className="material-symbols-outlined">notifications</span>
-              <span className="absolute top-2 right-2 w-2 h-2 bg-[#ffb4ab] rounded-full"></span>
-            </button>
-
-            <button
-              type="button"
               onClick={logout}
               className="w-10 h-10 rounded-full flex items-center justify-center text-[#bac9cd] hover:text-[#ffb4ab] transition-colors cursor-pointer"
               title="Log Out"
@@ -391,16 +350,13 @@ export const NormalAdminDashboardView: React.FC<NormalAdminDashboardViewProps> =
           {activeTab === 'overview' && (
             <OverviewPanel onNavigate={(tab) => setActiveTab((tab === 'support' ? 'announcements' : tab) as any)} />
           )}
-          {activeTab === 'analytics' && (<><PreviewBanner feature="Detailed analytics" /><NormalAdminAnalyticsDashboardView onBack={() => setActiveTab('users')} /></>)}
+          {activeTab === 'analytics' && <ExportPanel />}
           {activeTab === 'artists' && <ApplicationsPanel />}
           {activeTab === 'reports' && <ModerationPanel initialTab="reports" />}
           {activeTab === 'content' && <ModerationPanel />}
           {activeTab === 'announcements' && <TicketsPanel />}
-          {activeTab === 'live-chat' && (<><PreviewBanner feature="Live chat" /><NormalAdminLiveChatDashboardView onBack={() => setActiveTab('users')} /></>)}
-          {activeTab === 'settings' && (<div className="space-y-10"><AccountSecurityPanel /><div><PreviewBanner feature="The remaining settings" /><NormalAdminSettingsView onBack={() => setActiveTab('users')} /></div></div>)}
+          {activeTab === 'settings' && <AccountSecurityPanel />}
           {activeTab === 'status' && <HealthPanel />}
-          {activeTab === 'notifications' && (<><PreviewBanner feature="Notifications" /><NotificationsDashboardView /></>)}
-          {activeTab === 'cdn' && (<><PreviewBanner feature="CDN sync" /><CdnSyncDashboardView /></>)}
 
           {(activeTab === 'users' ||
             (activeTab !== 'overview' &&

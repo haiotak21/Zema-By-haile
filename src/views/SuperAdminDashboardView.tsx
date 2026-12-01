@@ -1,18 +1,11 @@
+import { ExportPanel } from './admin/live/ExportPanel';
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { Song, Lyrics, SystemMetrics } from '../types';
 import { OverviewPanel, HealthPanel, RevenuePanel, AuditPanel } from './admin/live/InsightsPanels';
 import { ApplicationsPanel, ModerationPanel } from './admin/live/ModerationPanels';
 import { TicketsPanel, AnnouncementsPanel, StaffPanel, AccountSecurityPanel } from './admin/live/PeoplePanels';
-import { PreviewBanner } from './admin/live/ui';
 import { loadRoster, setUserStatus, type RosterUser } from './admin/live/roster';
-import { AnalyticsDashboardView } from './admin/AnalyticsDashboardView';
-import { AdDashboardView } from './admin/AdDashboardView';
-import { ReportsDashboardView } from './admin/ReportsDashboardView';
-import { SecurityDashboardView } from './admin/SecurityDashboardView';
-import { SettingsDashboardView } from './admin/SettingsDashboardView';
-import { CdnSyncDashboardView } from './admin/CdnSyncDashboardView';
-import { NotificationsDashboardView } from './admin/NotificationsDashboardView';
 
 interface SuperAdminDashboardViewProps {
   onSwitchToListener?: () => void;
@@ -229,26 +222,14 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
 
           <button
             type="button"
-            onClick={() => setActiveTab('reports')}
-            className={`w-full flex items-center gap-3 px-3 py-3 rounded-lg font-medium transition-colors cursor-pointer text-left ${activeTab === 'reports'
-                ? 'text-[#00daf6] font-bold border-r-2 border-[#00daf6] bg-[#2a2a2a]'
-                : 'text-[#bac9cd] hover:bg-[#2a2a2a]'
-              }`}
-          >
-            <span className="material-symbols-outlined">assessment</span>
-            <span>Reports</span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => setActiveTab('analytics')}
             className={`w-full flex items-center gap-3 px-3 py-3 rounded-lg font-medium transition-colors cursor-pointer text-left ${activeTab === 'analytics'
                 ? 'text-[#00daf6] font-bold border-r-2 border-[#00daf6] bg-[#2a2a2a]'
                 : 'text-[#bac9cd] hover:bg-[#2a2a2a]'
               }`}
           >
-            <span className="material-symbols-outlined">analytics</span>
-            <span>Analytics</span>
+            <span className="material-symbols-outlined">download</span>
+            <span>Data export</span>
           </button>
 
           <button
@@ -273,18 +254,6 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
           >
             <span className="material-symbols-outlined">payments</span>
             <span>Revenue</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('ad')}
-            className={`w-full flex items-center gap-3 px-3 py-3 rounded-lg font-medium transition-colors cursor-pointer text-left ${activeTab === 'ad'
-                ? 'text-[#00daf6] font-bold border-r-2 border-[#00daf6] bg-[#2a2a2a]'
-                : 'text-[#bac9cd] hover:bg-[#2a2a2a]'
-              }`}
-          >
-            <span className="material-symbols-outlined">campaign</span>
-            <span>AD</span>
           </button>
 
           <button
@@ -325,18 +294,6 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
           >
             <span className="material-symbols-outlined">campaign</span>
             <span>Announcements</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('settings')}
-            className={`w-full flex items-center gap-3 px-3 py-3 rounded-lg font-medium transition-colors cursor-pointer text-left ${activeTab === 'settings'
-                ? 'text-[#00daf6] font-bold border-r-2 border-[#00daf6] bg-[#2a2a2a]'
-                : 'text-[#bac9cd] hover:bg-[#2a2a2a]'
-              }`}
-          >
-            <span className="material-symbols-outlined">settings</span>
-            <span>Settings</span>
           </button>
 
           <button
@@ -431,22 +388,13 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('cdn-sync')}
-              className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer ${activeTab === 'cdn-sync' ? 'text-[#00daf6] bg-[#00daf6]/10' : 'text-[#bac9cd] hover:text-[#00daf6]'
+              onClick={() => setActiveTab('announcements')}
+              className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer ${activeTab === 'announcements' ? 'text-[#00daf6] bg-[#00daf6]/10' : 'text-[#bac9cd] hover:text-[#00daf6]'
                 }`}
-              title="CDN Sync Status"
+              title="Announcements"
+              aria-label="Announcements"
             >
-              <span className="material-symbols-outlined">cloud_done</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('notifications')}
-              className={`relative w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer ${activeTab === 'notifications' ? 'text-[#00daf6] bg-[#00daf6]/10' : 'text-[#bac9cd] hover:text-[#00daf6]'
-                }`}
-              title="Notifications"
-            >
-              <span className="material-symbols-outlined">notifications</span>
-              <span className="absolute top-2 right-2 w-2 h-2 bg-[#ffb4ab] rounded-full"></span>
+              <span className="material-symbols-outlined">campaign</span>
             </button>
           </div>
         </header>
@@ -454,21 +402,16 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
         {/* Content Canvas */}
         <div className="pt-20 p-6">
           {activeTab === 'overview' && <OverviewPanel showRevenue onNavigate={(tab) => setActiveTab(tab as any)} />}
-          {activeTab === 'analytics' && (<><PreviewBanner feature="Detailed analytics" /><AnalyticsDashboardView onBack={() => setActiveTab('users')} /></>)}
+          {activeTab === 'analytics' && <ExportPanel isSuperAdmin />}
           {activeTab === 'artists' && <ApplicationsPanel />}
           {activeTab === 'admins' && <StaffPanel />}
           {activeTab === 'revenue' && <RevenuePanel />}
-          {activeTab === 'ad' && (<><PreviewBanner feature="Advertising" /><AdDashboardView /></>)}
           {activeTab === 'lyrics' && <ModerationPanel initialTab="lyrics" />}
           {activeTab === 'audit-log' && <AuditPanel />}
-          {activeTab === 'reports' && (<><PreviewBanner feature="Report generation" /><ReportsDashboardView onBack={() => setActiveTab('users')} /></>)}
           {activeTab === 'content' && <ModerationPanel />}
           {activeTab === 'support' && <TicketsPanel />}
           {activeTab === 'announcements' && <AnnouncementsPanel />}
-          {activeTab === 'security' && (<div className="space-y-10"><AccountSecurityPanel /><div><PreviewBanner feature="IP allow/deny lists and threat monitoring" /><SecurityDashboardView onBack={() => setActiveTab('users')} /></div></div>)}
-          {activeTab === 'settings' && (<><PreviewBanner feature="Platform settings" /><SettingsDashboardView /></>)}
-          {activeTab === 'cdn-sync' && (<><PreviewBanner feature="CDN sync" /><CdnSyncDashboardView /></>)}
-          {activeTab === 'notifications' && (<><PreviewBanner feature="Notifications" /><NotificationsDashboardView onBack={() => setActiveTab('users')} /></>)}
+          {activeTab === 'security' && <AccountSecurityPanel />}
           {activeTab === 'system-status' && <HealthPanel />}
 
           {/* Super Admin Main Users View */}

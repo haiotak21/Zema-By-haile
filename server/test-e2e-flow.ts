@@ -914,6 +914,22 @@ async function run() {
     await listener.req('/api/notifications/read', { method: 'POST', json: { all: true } });
     check((await listener.req('/api/notifications/unread-count')).data.unread === 0, 'Mark all as read');
 
+    console.log('\n📤 CSV exports');
+    const today = new Date().toISOString().slice(0, 10);
+    const playsCsv = await adminBrowser.req(`/api/admin/export/plays?from=${today}&to=${today}`);
+    const playLines = String(playsCsv.data).replace(/^﻿/, '').trim().split('\r\n');
+    check(playsCsv.status === 200 && playLines[0] === 'date,plays,unique_listeners' && playLines.length === 2 && playLines[1].startsWith(today) && Number(playLines[1].split(',')[1]) > 0, 'Admin exports plays per day as CSV', playLines);
+    const songsCsv = await adminBrowser.req('/api/admin/export/songs');
+    check(songsCsv.status === 200 && String(songsCsv.data).includes('plays_in_range'), 'Admin exports songs as CSV');
+    check((await adminBrowser.req('/api/admin/export/payments')).status === 403, 'Only the superadmin can export payments');
+    const payCsv = await superadmin.req('/api/admin/export/payments');
+    check(payCsv.status === 200 && String(payCsv.data).includes('tx_ref'), 'Superadmin exports payments as CSV');
+    check((await superadmin.req('/api/admin/export/users?from=2026-02-01&to=2025-01-01')).status === 400, 'Export rejects a backwards date range');
+    check((await superadmin.req('/api/admin/export/secrets')).status === 404, 'Unknown export kind is a 404');
+    check((await listener.req('/api/admin/export/users')).status === 403, 'Listeners cannot export');
+    const { csvCell } = await import('./routes/adminExport');
+    check(csvCell('=HYPERLINK("x")') === `"'=HYPERLINK(""x"")"` && csvCell(-5) === '-5' && csvCell('a,b') === '"a,b"', 'CSV cells are quoted and formulas defused');
+
     console.log('\n🚪 Logout');
     await listener.req('/api/auth/logout', { method: 'POST' });
     check((await listener.req('/api/auth/me')).status === 401, 'Session cleared after logout');

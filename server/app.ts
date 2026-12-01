@@ -8,6 +8,7 @@ import { artistRouter } from './routes/artist';
 import { artistStatsRouter } from './routes/artistStats';
 import { libraryRouter } from './routes/library';
 import { adminRouter } from './routes/admin';
+import { adminExportRouter } from './routes/adminExport';
 import { aiRouter } from './routes/ai';
 import { paymentsRouter } from './routes/payments';
 import { legalRouter } from './routes/legal';
@@ -60,6 +61,7 @@ export function createApp() {
   app.use(artistStatsRouter);
   app.use(libraryRouter);
   app.use(adminRouter);
+  app.use(adminExportRouter);
   app.use(aiRouter);
   app.use(legalRouter);
   app.use(royaltiesRouter);
