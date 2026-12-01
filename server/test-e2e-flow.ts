@@ -677,6 +677,29 @@ async function run() {
     check((await adminBrowser.req(`/api/admin/copyright-claims/${c1.id}/decision`, { method: 'POST', json: { decision: 'rejected', note: 'x' } })).status === 409, 'A claim can only be decided once');
     check((await adminBrowser.req(`/api/admin/copyright-claims/${c2.id}/decision`, { method: 'POST', json: { decision: 'rejected', note: 'No such song on Zema' } })).status === 200, 'Claim rejected with a reason');
 
+    console.log('\n🎵 My Music');
+    const cat = await listener.req('/api/artist/catalog');
+    const catSong = cat.data.songs?.find((x: any) => x.id === songId);
+    const catRejected = cat.data.songs?.find((x: any) => x.id === up2.data.song?.id);
+    check(cat.status === 200 && catSong?.status === 'rejected' && /copyright claim/i.test(catSong.rejectionReason || '') && catSong.canResubmit === false, 'Artist sees the takedown and its reason; it cannot be resubmitted', catSong);
+    check(catRejected?.status === 'rejected' && catRejected.rejectionReason === 'Poor audio' && catRejected.canResubmit === true, 'Artist sees why a song was rejected');
+    check(cat.data.songs.every((x: any) => x.artistId === undefined || x.artistId === artistId), "Only the artist's own songs");
+    check((await listener.req(`/api/artist/songs/${songId}/resubmit`, { method: 'POST' })).status === 403, "A copyright takedown can't be undone by the artist");
+    const edited = await listener.req(`/api/artist/songs/${up2.data.song.id}`, { method: 'PATCH', json: { title: 'Rejected One (remastered)', albumTitle: 'Debut', genre: 'Tizita' } });
+    check(edited.status === 200 && edited.data.song.title === 'Rejected One (remastered)' && edited.data.song.albumTitle === 'Debut', 'Artist edits song details');
+    check((await listener.req(`/api/artist/songs/${up2.data.song.id}`, { method: 'PATCH', json: { title: '' } })).status === 400, 'Empty title rejected');
+    check((await escalate.req(`/api/artist/songs/${up2.data.song.id}`, { method: 'PATCH', json: { title: 'hijack' } })).status >= 401, "Others can't edit an artist's song");
+    const resub = await listener.req(`/api/artist/songs/${up2.data.song.id}/resubmit`, { method: 'POST' });
+    check(resub.status === 200 && resub.data.song.status === 'pending' && !resub.data.song.rejectionReason, 'Fixed song sent back for review');
+    check((await adminBrowser.req('/api/admin/pending-approvals')).data.pendingSongs.some((x: any) => x.id === up2.data.song.id), 'Resubmitted song appears in the admin queue');
+    await adminBrowser.req(`/api/admin/songs/${up2.data.song.id}/approve`, { method: 'PATCH' });
+    check((await anon.req(`/api/songs/${up2.data.song.id}/stream`)).status === 200, 'Approved after resubmission: streams publicly');
+    const wd = await listener.req(`/api/artist/songs/${up2.data.song.id}/withdraw`, { method: 'POST' });
+    check(wd.status === 200 && wd.data.song.status === 'withdrawn', 'Artist takes a live song off Zema');
+    check((await anon.req(`/api/songs/${up2.data.song.id}/stream`)).status === 403 && !(await anon.req('/api/songs')).data.some((x: any) => x.id === up2.data.song.id), 'Taken-down song is hidden from listeners');
+    check((await listener.req(`/api/artist/songs/${up2.data.song.id}/withdraw`, { method: 'POST' })).status === 409, "Can't take down twice");
+    check((await listener.req(`/api/artist/songs/${up2.data.song.id}/resubmit`, { method: 'POST' })).data.song?.status === 'pending', 'Taken-down song can be submitted again');
+
     console.log('\n🗑️  Account deletion');
     const buyerId = (await buyer.req('/api/auth/me')).data.user.id;
     check((await buyer.req('/api/auth/delete-account', { method: 'POST', json: { password: 'buyer-pass-123' } })).status === 400, 'Deletion needs typed confirmation');

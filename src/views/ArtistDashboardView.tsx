@@ -1,17 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Song, LRCLine } from '../types';
-import { parseLRC } from '../utils/lrcParser';
 import { ArtistUploadView } from './ArtistUploadView';
 import { PreviewBanner } from './admin/live/ui';
-import { SongsRepositoryView } from './artist/SongsRepositoryView';
-import { AlbumsDiscographyView } from './artist/AlbumsDiscographyView';
-import { LyricsManagementView } from './artist/LyricsManagementView';
 import { ArtistSupportView } from './artist/ArtistSupportView';
 import { ArtistSettingsView } from './artist/ArtistSettingsView';
 import { NotificationBell } from '../components/NotificationBell';
 import { StudioDashboard, StudioAnalytics } from './artist/live/StudioStats';
 import { StudioEarnings } from './artist/live/Earnings';
+import { MyMusic } from './artist/live/MyMusic';
 
 interface ArtistDashboardViewProps {
   onSwitchToListener?: () => void;
@@ -40,62 +36,6 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
   const [selectedCategory, setSelectedCategory] = useState<'all' | 'editorial' | 'payouts' | 'sync'>('all');
   const [activeThreadId, setActiveThreadId] = useState<string>('t1');
   const [messageInput, setMessageInput] = useState<string>('');
-
-  // Real Data State
-  const [artistSongs, setArtistSongs] = useState<Song[]>([]);
-  const [selectedSongForLyrics, setSelectedSongForLyrics] = useState<Song | null>(null);
-  const [showLyricsModal, setShowLyricsModal] = useState<boolean>(false);
-
-  // Lyrics Editor State
-  const [lrcLines, setLrcLines] = useState<LRCLine[]>([]);
-  const [lyricsSaved, setLyricsSaved] = useState<boolean>(false);
-  const [lyricsRawText, setLyricsRawText] = useState<string>(
-    `[00:12.40] በእርጋታ የወረደው የዜማ ማዕበል\n[00:18.10] የእናት አገር ትዝታ በልብ ይንሸራሸራል\n[00:24.50] የኪራሩ ድምፅ የነፍስ ጸሎት ይሆናል\n[00:30.20] በአዲስ አበባ ምሽት ብርሃን ያበራል`
-  );
-
-
-  useEffect(() => {
-    fetchArtistSongs();
-  }, []);
-
-  const fetchArtistSongs = async () => {
-    try {
-      // Only this artist's own songs (all moderation states).
-      const res = await fetch('/api/artist/songs');
-      const json = await res.json();
-      const data: Song[] = Array.isArray(json) ? json : [];
-      setArtistSongs(data);
-      if (data.length > 0 && !selectedSongForLyrics) {
-        setSelectedSongForLyrics(data[0]);
-      }
-    } catch {
-      // fallback
-    }
-  };
-
-  const handleOpenLyricsEditor = (song: Song) => {
-    setSelectedSongForLyrics(song);
-    setShowLyricsModal(true);
-    fetchLyricsForSong(song.id);
-  };
-
-  const fetchLyricsForSong = async (songId: string) => {
-    try {
-      const res = await fetch(`/api/lyrics/${songId}`);
-      if (res.ok) {
-        const data = await res.json();
-        if (data.lrcLines && data.lrcLines.length > 0) {
-          setLrcLines(data.lrcLines);
-          setLyricsRawText(data.plainText || '');
-        } else {
-          setLrcLines(parseLRC(data.plainText || ''));
-          setLyricsRawText(data.plainText || '');
-        }
-      }
-    } catch {
-      setLrcLines([]);
-    }
-  };
 
   return (
     <div className="bg-[#131315] text-[#e5e1e4] font-sans antialiased min-h-screen selection:bg-[#00daf6] selection:text-black">
@@ -474,8 +414,8 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
               setShowUploadModal(false);
               setActiveSection('dashboard');
             }}
-            onSuccess={(newTrack) => {
-              setArtistSongs([newTrack, ...artistSongs]);
+            onSuccess={() => {
+              // My Music reloads the catalog, so the new song shows up there as "In review".
               setShowUploadModal(false);
               setActiveSection('music');
               setMyMusicTab('songs');
@@ -505,133 +445,15 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
             MY MUSIC SECTION
            ========================================================================= */}
         {activeSection === 'music' && !showUploadModal && (
-          <div className="p-8 max-w-7xl mx-auto space-y-8 animate-fadeIn">
-            {myMusicTab === 'main' && (
-              <div className="space-y-8">
-                <div className="flex justify-between items-end mb-8">
-                  <div>
-                    <nav className="flex items-center gap-2 font-mono text-xs text-[#859397] mb-2 uppercase tracking-tighter">
-                      <span>Library</span>
-                      <span className="material-symbols-outlined text-xs">chevron_right</span>
-                      <span className="text-[#00daf6] font-bold">My Music</span>
-                    </nav>
-                    <h2 className="text-4xl font-bold text-white tracking-tight">My Music</h2>
-                    <p className="text-[#bac9cd] mt-1 max-w-xl text-sm">
-                      Manage your artist discography, monitor performance across platforms, and update release metadata.
-                    </p>
-                  </div>
-                  <div className="flex gap-3">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveSection('upload');
-                        setShowUploadModal(true);
-                      }}
-                      className="px-6 py-2.5 border border-[#00daf6] text-[#00daf6] hover:bg-[#00daf6]/10 transition-all font-bold flex items-center gap-2 rounded-xl cursor-pointer"
-                    >
-                      <span className="material-symbols-outlined">cloud_upload</span>
-                      Upload Track
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
-                  <div className="bg-[#201f22]/70 backdrop-blur-xl p-6 rounded-xl border border-[#3b494c]/40 relative overflow-hidden group">
-                    <p className="text-xs text-[#bac9cd] uppercase tracking-widest mb-1">Total Tracks</p>
-                    <p className="text-3xl font-bold text-[#00daf6]">124</p>
-                  </div>
-                  <div className="bg-[#201f22]/70 backdrop-blur-xl p-6 rounded-xl border border-[#3b494c]/40 relative overflow-hidden group">
-                    <p className="text-xs text-[#bac9cd] uppercase tracking-widest mb-1">Total Plays</p>
-                    <p className="text-3xl font-bold text-[#e5e1e4]">2.4M</p>
-                  </div>
-                  <div className="bg-[#201f22]/70 backdrop-blur-xl p-6 rounded-xl border border-[#3b494c]/40 relative overflow-hidden group">
-                    <p className="text-xs text-[#bac9cd] uppercase tracking-widest mb-1">Live Status</p>
-                    <p className="text-3xl font-bold text-[#e5e1e4]">98</p>
-                  </div>
-                  <div className="bg-[#201f22]/70 backdrop-blur-xl p-6 rounded-xl border border-[#3b494c]/40 relative overflow-hidden group">
-                    <p className="text-xs text-[#bac9cd] uppercase tracking-widest mb-1">Revenue Forecast</p>
-                    <p className="text-3xl font-bold text-[#ffafd3]">$14,204</p>
-                  </div>
-                </div>
-
-                <div className="bg-[#201f22]/70 backdrop-blur-xl border border-[#3b494c]/40 overflow-hidden">
-                  <table className="w-full text-left border-collapse">
-                    <thead className="bg-[#1c1b1d] text-[#859397] text-xs font-mono uppercase tracking-widest border-b border-[#3b494c]">
-                      <tr>
-                        <th className="px-6 py-4 font-semibold">Title &amp; Artist</th>
-                        <th className="px-6 py-4 font-semibold">Album</th>
-                        <th className="px-6 py-4 font-semibold">Status</th>
-                        <th className="px-6 py-4 font-semibold">Plays</th>
-                        <th className="px-6 py-4 font-semibold">Upload Date</th>
-                        <th className="px-6 py-4 font-semibold text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#3b494c]/30">
-                      {[
-                        { title: 'Neon Horizon', artist: 'Viper 77', album: 'Cybernetic Dreams', status: 'Live', plays: '1,240,512', date: 'May 12, 2024', cover: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=300&auto=format&fit=crop&q=80' },
-                        { title: 'Static Motion', artist: 'Viper 77', album: 'Singles 2024', status: 'Pending', plays: '--', date: 'Jun 02, 2024', cover: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=300&auto=format&fit=crop&q=80' },
-                        { title: 'System Overload', artist: 'Viper 77', album: 'The Glitch EP', status: 'Rejected', plays: '12,400', date: 'Apr 28, 2024', cover: 'https://images.unsplash.com/photo-1511379938547-c1f69419868d?w=300&auto=format&fit=crop&q=80' },
-                        { title: 'Quiet Echoes', artist: 'Viper 77', album: 'Ambient Sessions', status: 'Live', plays: '842,900', date: 'Mar 15, 2024', cover: 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=300&auto=format&fit=crop&q=80' },
-                      ].map((t, i) => (
-                        <tr key={i} className="group hover:bg-[#00daf6]/5 transition-colors cursor-pointer">
-                          <td className="px-6 py-4">
-                            <div className="flex items-center gap-4">
-                              <img className="w-12 h-12 rounded overflow-hidden bg-[#353437] object-cover border border-[#3b494c]" src={t.cover} alt={t.title} />
-                              <div>
-                                <p className="font-bold text-[#e5e1e4] text-sm">{t.title}</p>
-                                <p className="text-xs text-[#bac9cd]">{t.artist}</p>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="px-6 py-4 text-sm text-[#bac9cd]">{t.album}</td>
-                          <td className="px-6 py-4">
-                            <span className="font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-[#00daf6]/20 text-[#00daf6] border border-[#00daf6]/30">{t.status}</span>
-                          </td>
-                          <td className="px-6 py-4 text-sm font-mono text-[#e5e1e4]">{t.plays}</td>
-                          <td className="px-6 py-4 text-sm text-[#bac9cd]">{t.date}</td>
-                          <td className="px-6 py-4 text-right">
-                            <div className="flex justify-end gap-2 text-[#bac9cd]">
-                              <button className="p-2 hover:text-[#00daf6] cursor-pointer"><span className="material-symbols-outlined text-xl">edit_note</span></button>
-                              <button className="p-2 hover:text-[#00daf6] cursor-pointer"><span className="material-symbols-outlined text-xl">lyrics</span></button>
-                              <button className="p-2 hover:text-[#00daf6] cursor-pointer"><span className="material-symbols-outlined text-xl">bar_chart</span></button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-
-            {myMusicTab === 'songs' && (
-              <SongsRepositoryView
-                onUploadClick={() => {
-                  setActiveSection('upload');
-                  setShowUploadModal(true);
-                }}
-                searchQuery={searchQuery}
-                setSearchQuery={setSearchQuery}
-              />
-            )}
-
-            {myMusicTab === 'albums' && (
-              <AlbumsDiscographyView
-                onCreateAlbumClick={() => {
-                  setActiveSection('upload');
-                  setShowUploadModal(true);
-                }}
-              />
-            )}
-
-            {myMusicTab === 'lyrics' && (
-              <LyricsManagementView
-                onSyncNewLyricsClick={() => setShowLyricsModal(true)}
-                lyricsRawText={lyricsRawText}
-                setLyricsRawText={setLyricsRawText}
-              />
-            )}
-          </div>
+          <MyMusic
+            tab={myMusicTab}
+            onTab={setMyMusicTab}
+            searchQuery={searchQuery}
+            onUpload={() => {
+              setActiveSection('upload');
+              setShowUploadModal(true);
+            }}
+          />
         )}
 
         {/* =========================================================================
