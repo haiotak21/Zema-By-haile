@@ -9,6 +9,7 @@ const EXPORTS = [
   { kind: 'songs', title: 'Songs', text: 'Every song with plays in the period, all-time plays, likes and status.', superOnly: false },
   { kind: 'users', title: 'New users', text: 'Accounts created in the period: name, email, role, Pro status.', superOnly: false },
   { kind: 'payments', title: 'Payments', text: 'Every Pro payment in the period, with amount, status and Chapa reference.', superOnly: true },
+  { kind: 'tips', title: 'Tips', text: 'Every tip to an artist in the period, and whether it was sent on to them.', superOnly: true },
 ] as const;
 
 const field = 'bg-[#131315] border border-[#3b494c] rounded-lg py-2 px-3 text-sm text-white focus:border-[#00daf6] outline-none [color-scheme:dark]';

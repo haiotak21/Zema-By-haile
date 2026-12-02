@@ -38,6 +38,7 @@ const KINDS = {
   songs: { roles: ['admin', 'superadmin'] },
   users: { roles: ['admin', 'superadmin'] },
   payments: { roles: ['superadmin'] },
+  tips: { roles: ['superadmin'] },
 } as const;
 type Kind = keyof typeof KINDS;
 
@@ -47,7 +48,7 @@ adminExportRouter.get(
   h(async (req, res) => {
     const kind = req.params.kind as Kind;
     if (!(kind in KINDS)) return res.status(404).json({ error: 'Unknown export' });
-    if (!(KINDS[kind].roles as readonly string[]).includes(req.user!.role)) return res.status(403).json({ error: 'Only the super admin can export payments.' });
+    if (!(KINDS[kind].roles as readonly string[]).includes(req.user!.role)) return res.status(403).json({ error: 'Only the super admin can export money records.' });
     const range = parseRange(req.query as Record<string, unknown>);
     if ('error' in range) return res.status(400).json({ error: range.error });
     const { from, to } = range;
@@ -89,6 +90,12 @@ adminExportRouter.get(
       csv = toCsv(
         ['user_id', 'name', 'email', 'role', 'status', 'email_verified', 'pro_until', 'joined_at'],
         users.map((u) => [u.id, u.name, u.email, u.role, u.status, u.emailVerified ? 'yes' : 'no', u.proExpiresAt, u.createdAt]),
+      );
+    } else if (kind === 'tips') {
+      const tips = await prisma.tip.findMany({ where: { createdAt: inRange }, include: { artist: { select: { stageName: true } } }, orderBy: { createdAt: 'asc' } });
+      csv = toCsv(
+        ['created_at', 'tx_ref', 'artist', 'amount', 'currency', 'status', 'verified_at', 'paid_out_at', 'payout_reference'],
+        tips.map((t) => [t.createdAt, t.txRef, t.artist.stageName, t.amount, t.currency, t.status, t.verifiedAt, t.paidOutAt, t.payoutReference]),
       );
     } else {
       const payments = await prisma.payment.findMany({

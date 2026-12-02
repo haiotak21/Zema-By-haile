@@ -10,6 +10,7 @@ import { artistForUser } from './catalog';
 import { processProfilePhoto } from '../images';
 import { invalidateSearchIndex } from '../search';
 import { DEFAULT_COVER } from '../dto';
+import { cleanOccasions } from '../../src/lib/collections';
 
 export const artistMusicRouter = Router();
 const artistOrStaff = requireRole('artist', 'admin', 'superadmin');
@@ -35,6 +36,8 @@ const toItem = (s: {
   amharicTitle: string | null;
   albumTitle: string;
   genre: string;
+  scaleType: string | null;
+  occasions: string[];
   duration: number;
   coverArtUrl: string | null;
   playCount: number;
@@ -50,6 +53,8 @@ const toItem = (s: {
   amharicTitle: s.amharicTitle,
   albumTitle: s.albumTitle,
   genre: s.genre,
+  scaleType: s.scaleType,
+  occasions: s.occasions,
   duration: s.duration,
   coverUrl: s.coverArtUrl || DEFAULT_COVER,
   plays: s.playCount,
@@ -85,7 +90,7 @@ artistMusicRouter.patch(
     const song = await ownSong(req);
     if (!song) return res.status(404).json({ error: 'Song not found' });
     const b = req.body || {};
-    const data: Record<string, string | null> = {};
+    const data: Record<string, string | string[] | null> = {};
     if (b.title !== undefined) {
       const title = str(b.title, 200);
       if (!title) return res.status(400).json({ error: 'The title cannot be empty.' });
@@ -98,6 +103,11 @@ artistMusicRouter.patch(
       if (!genre) return res.status(400).json({ error: 'Choose a genre.' });
       data.genre = genre;
     }
+    if (b.scaleType !== undefined) {
+      if (!['tizita', 'bati', 'ambassel', 'anchihoye', 'modern'].includes(b.scaleType)) return res.status(400).json({ error: 'Choose a scale.' });
+      data.scaleType = b.scaleType;
+    }
+    if (b.occasions !== undefined) data.occasions = cleanOccasions(b.occasions);
     if (!Object.keys(data).length) return res.status(400).json({ error: 'Nothing to change.' });
     const updated = await prisma.song.update({ where: { id: song.id }, data, include });
     await audit(req.user!.id, 'EDIT_SONG_DETAILS', song.id, { before: { title: song.title, albumTitle: song.albumTitle, genre: song.genre }, after: data });

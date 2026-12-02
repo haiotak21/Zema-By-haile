@@ -9,6 +9,7 @@ import { transcodeAndUploadTrack } from '../transcoder';
 import { artistForUser, canManageSong } from './catalog';
 import { idDocUpload, prepareIdDocument, parseJsonField } from '../idDocuments';
 import { processProfilePhoto } from '../images';
+import { cleanOccasions } from '../../src/lib/collections';
 
 export const artistRouter = Router();
 
@@ -92,7 +93,9 @@ artistRouter.post(
         artistName: artist.stageName,
         albumTitle: str(b.albumTitle, 200) || 'Single',
         genre: str(b.genre, 60) || 'Ethio-Pop',
-        scaleType: SCALES.includes(b.scaleType) ? b.scaleType : 'tizita',
+        // Not guessed: a song only joins the Tizita collection if the artist says so.
+        scaleType: SCALES.includes(b.scaleType) ? b.scaleType : 'modern',
+        occasions: cleanOccasions(parseJsonField(b.occasions)),
         ...(media.durationSec ? { duration: media.durationSec } : {}), // else the schema default
         hlsMasterUrl: media.hlsMasterUrl,
         fileUrls: media.fileUrls as Prisma.InputJsonValue,

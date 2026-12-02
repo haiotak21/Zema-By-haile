@@ -6,6 +6,7 @@ import { authenticateJWT, loadUser, requireVerifiedEmail } from '../auth/middlew
 import { toPublicUser } from '../users';
 import { audit } from '../audit';
 import { notify } from '../notifications';
+import { settleTip, TIP_PREFIX } from '../tips';
 import { isChapaConfigured, initializeChapaPayment, verifyChapaPayment, isValidChapaSignature } from '../payments/chapa';
 
 export const paymentsRouter = Router();
@@ -27,6 +28,7 @@ export type PlanId = keyof ReturnType<typeof getPlans>;
  * Idempotent: calling it again (webhook + callback + client poll) never extends Pro twice.
  */
 export async function settlePayment(txRef: string): Promise<{ status: string; reason?: string }> {
+  if (txRef.startsWith(TIP_PREFIX)) return settleTip(txRef); // same callback and webhook, separate records
   const payment = await prisma.payment.findUnique({ where: { txRef } });
   if (!payment) return { status: 'not_found' };
   if (payment.status === 'success') return { status: 'success' };
@@ -62,7 +64,7 @@ export async function settlePayment(txRef: string): Promise<{ status: string; re
     await notify(payment.userId, {
       type: 'pro_activated',
       title: 'Welcome to Zema Pro!',
-      body: `Your ${plan?.name || 'Pro plan'} payment of ${payment.amount} ETB was confirmed. Enjoy high-quality, ad-free listening.`,
+      body: `Your ${plan?.name || 'Pro plan'} payment of ${payment.amount} ETB was confirmed. Thank you for supporting Ethiopian artists.`,
       link: '/settings',
       refId: payment.id,
     });

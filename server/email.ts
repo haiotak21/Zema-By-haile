@@ -155,6 +155,20 @@ export function songTakenDownEmail(to: string, name: string, songTitle: string, 
   };
 }
 
+export function errorAlertEmail(to: string, name: string, source: 'server' | 'app', message: string, link: string): OutgoingEmail {
+  return {
+    to,
+    subject: source === 'server' ? 'Zema: server error' : 'Zema: app error',
+    ...layout({
+      name,
+      intro: `Zema recorded a problem in the ${source}: ${message}`,
+      buttonLabel: 'Open the admin panel',
+      link,
+      outro: 'The same problem is emailed at most once a day. Close it under Admin → Errors when it is fixed.',
+    }),
+  };
+}
+
 export function payoutDetailsChangedEmail(to: string, name: string, summary: string, link: string): OutgoingEmail {
   return {
     to,

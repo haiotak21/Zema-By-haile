@@ -1,5 +1,6 @@
 // Small HTTP helpers shared by all routers.
 import type express from 'express';
+import { reportError } from './errorAlerts';
 
 type AsyncHandler = (req: express.Request, res: express.Response, next: express.NextFunction) => Promise<unknown>;
 
@@ -25,6 +26,8 @@ export const errorHandler: express.ErrorRequestHandler = (err, req, res, _next) 
   if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON body' });
   if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'Request body too large' });
   console.error(`❌ [${req.method} ${req.path}]`, err);
+  // The route pattern, not the real path: it has no ids or tokens in it.
+  void reportError('server', `${req.method} ${req.route?.path ?? '(unmatched)'}`, err);
   if (res.headersSent) return;
   res.status(500).json({ error: 'Something went wrong. Please try again.' });
 };

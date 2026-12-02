@@ -6,7 +6,7 @@ import { authenticateJWT, requireRole } from '../auth/middleware';
 import { toSongDTO, toLyricsDTO, timeAgo, DEFAULT_ARTIST_IMAGE } from '../dto';
 import { toPublicUser, revokeAllSessions } from '../users';
 import { audit } from '../audit';
-import { notify, notifyArtist } from '../notifications';
+import { notify, notifyArtist, announceRelease } from '../notifications';
 import { invalidateSearchIndex } from '../search';
 import { isR2Configured } from '../r2';
 import { isChapaConfigured } from '../payments/chapa';
@@ -268,6 +268,7 @@ async function moderateSong(songId: string, approve: boolean, actorId: string, r
   });
   invalidateSearchIndex();
   await audit(actorId, approve ? 'APPROVE_SONG' : 'REJECT_SONG', songId, reason ? { reason } : undefined);
+  if (approve) await announceRelease(song);
   await notifyArtist(song.artistId, approve
     ? { type: 'song_approved', title: `"${song.title}" is live`, body: 'Your song passed review and listeners can now find it on Zema.', link: '/studio' }
     : { type: 'song_rejected', title: `"${song.title}" was not approved`, body: reason ? `Reason: ${reason}` : 'Open Artist Studio for details.', link: '/studio' });

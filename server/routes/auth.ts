@@ -21,6 +21,7 @@ import {
 import { verifyFirebaseIdToken } from '../firebaseAuth';
 import { audit } from '../audit';
 import { prisma } from '../db';
+import { checkSecondStep } from '../totp';
 
 export const authRouter = Router();
 
@@ -42,6 +43,20 @@ const emailLimiter = createRateLimiter({
   key: (req) => `${req.ip}|${String(req.body?.email || req.user?.email || '').trim().toLowerCase()}`,
   message: 'Too many emails requested. Please wait an hour and try again.',
 });
+
+/** Accounts with two-step login on also need a code. Answers the request and returns false if it's missing or wrong. */
+async function passSecondStep(req: express.Request, res: express.Response, user: DbUser): Promise<boolean> {
+  const r = await checkSecondStep(user, req.body?.code);
+  if (r === 'ok') return true;
+  if (r === 'locked') res.status(429).json({ error: 'Too many wrong codes. Please wait 15 minutes and try again.', code: 'TWO_STEP_LOCKED' });
+  else {
+    res.status(401).json({
+      error: r === 'required' ? 'Enter the 6-digit code from your authenticator app.' : "That code isn't right or was already used. Try the newest one.",
+      code: r === 'required' ? 'TWO_STEP_REQUIRED' : 'TWO_STEP_WRONG',
+    });
+  }
+  return false;
+}
 
 async function sendVerificationEmail(req: express.Request, user: DbUser): Promise<boolean> {
   if (user.emailVerified || isPlaceholderEmail(user.email)) return false;
@@ -119,6 +134,7 @@ authRouter.post(
       return res.status(403).json({ error: 'This account has been suspended. Please contact support.' });
     }
 
+    if (!(await passSecondStep(req, res, user))) return;
     loginLimiter.reset(req);
     issueSession(res, user);
     res.json({ user: toPublicUser(user) });
@@ -164,6 +180,7 @@ authRouter.post(
     if (user.status !== 'active') {
       return res.status(403).json({ error: 'This account has been suspended. Please contact support.' });
     }
+    if (!(await passSecondStep(req, res, user))) return;
     issueSession(res, user);
     res.json({ user: toPublicUser(user) });
   })
@@ -357,6 +374,8 @@ authRouter.post(
     if (!user) return res.status(400).json({ error: 'Account not found', code: 'INVALID_TOKEN' });
     if (user.status !== 'active') return res.status(403).json({ error: 'This account has been suspended. Please contact support.' });
     await audit(user.id, 'RESET_PASSWORD', user.id);
+    // An email link alone must not skip the second step: they sign in with the new password and a code.
+    if (user.totpEnabledAt) return res.json({ success: true, signInRequired: true });
     issueSession(res, user);
     res.json({ success: true, user: toPublicUser(user) });
   })

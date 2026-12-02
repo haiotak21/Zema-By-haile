@@ -12,6 +12,7 @@ import { prisma } from './server/db';
 import fs from 'fs';
 import { metaForPath, injectMeta, isSharePath } from './server/shareMeta';
 import { publicBaseUrl } from './server/http';
+import { reportError } from './server/errorAlerts';
 
 const PORT = Number(process.env.PORT || 3000);
 
@@ -34,7 +35,7 @@ async function startServer() {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({ server: { middlewareMode: true }, appType: 'spa' });
     // Song/artist pages get link-preview tags (so sharing can be tested locally too).
-    app.get(['/song/:id', '/artist/:id'], async (req, res, next) => {
+    app.get(['/song/:id', '/artist/:id', '/album/:id', '/playlist/:id'], async (req, res, next) => {
       try {
         const raw = fs.readFileSync(path.join(process.cwd(), 'index.html'), 'utf8');
         const html = await vite.transformIndexHtml(req.originalUrl, raw);
@@ -90,6 +91,15 @@ function shutdown(signal: string) {
 if (process.env.TEST_MODE !== 'true' && process.env.NODE_ENV !== 'test') {
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));
+  // A crash: tell the superadmin, then exit so the host restarts a clean server.
+  const crash = (err: unknown) => {
+    console.error('❌ FATAL:', err);
+    const force = setTimeout(() => process.exit(1), 5_000);
+    force.unref();
+    reportError('server', 'crash', err).finally(() => process.exit(1));
+  };
+  process.on('uncaughtException', crash);
+  process.on('unhandledRejection', crash);
   startServer().catch((err) => {
     console.error('❌ FATAL: server failed to start:', err);
     process.exit(1);

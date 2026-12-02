@@ -20,8 +20,11 @@ const absolute = (base: string, url: string | null | undefined) => (!url ? '' : 
 const SONG_PATH = /^\/song\/([A-Za-z0-9_-]{1,64})\/?$/;
 const ARTIST_PATH = /^\/artist\/([A-Za-z0-9_-]{1,64})\/?$/;
 
+const ALBUM_PATH = /^\/album\/([A-Za-z0-9_-]{1,64})\/?$/;
+const PLAYLIST_PATH = /^\/playlist\/([A-Za-z0-9_-]{1,64})\/?$/;
+
 /** Is this one of the shareable page paths? */
-export const isSharePath = (path: string) => SONG_PATH.test(path) || ARTIST_PATH.test(path);
+export const isSharePath = (path: string) => [SONG_PATH, ARTIST_PATH, ALBUM_PATH, PLAYLIST_PATH].some((r) => r.test(path));
 
 /** Meta tags for a page path (falls back to the site defaults). Never throws. */
 export async function metaForPath(path: string, base: string): Promise<PageMeta> {
@@ -38,6 +41,31 @@ export async function metaForPath(path: string, base: string): Promise<PageMeta>
         image: absolute(base, song.coverArtUrl) || fallback.image,
         url: `${base}/song/${song.id}`,
         type: 'music.song',
+      };
+    }
+    const al = ALBUM_PATH.exec(path);
+    if (al) {
+      const song = await prisma.song.findFirst({ where: { id: al[1], approved: true } });
+      if (!song) return fallback;
+      return {
+        title: clip(`${song.albumTitle} — ${song.artistName}`, 90),
+        description: clip(`Listen to the album "${song.albumTitle}" by ${song.artistName} on Zema.`, 200),
+        image: absolute(base, song.coverArtUrl) || fallback.image,
+        url: `${base}/album/${song.id}`,
+        type: 'website',
+      };
+    }
+    const pl = PLAYLIST_PATH.exec(path);
+    if (pl) {
+      const list = await prisma.playlist.findFirst({ where: { id: pl[1], isPublic: true } });
+      if (!list) return fallback;
+      const first = await prisma.song.findFirst({ where: { id: { in: list.songIds }, approved: true }, select: { coverArtUrl: true } });
+      return {
+        title: clip(`${list.title} — playlist on Zema`, 90),
+        description: clip(list.description?.trim() || `${list.songIds.length} songs on Zema.`, 200),
+        image: absolute(base, first?.coverArtUrl) || fallback.image,
+        url: `${base}/playlist/${list.id}`,
+        type: 'website',
       };
     }
     const a = ARTIST_PATH.exec(path);

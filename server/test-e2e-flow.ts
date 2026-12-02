@@ -435,7 +435,7 @@ async function run() {
     check(pl.status === 201 && pl.data.songIds?.length === 1, 'Playlist created; unknown song ids dropped', pl.data);
     check((await listener.req(`/api/playlists/${pl.data.id}/songs`, { method: 'POST', json: { songId: 'song-1' } })).data.songIds?.length === 2, 'Song added to own playlist');
     check((await escalate.req(`/api/playlists/${pl.data.id}/songs`, { method: 'POST', json: { songId: 'song-3' } })).status === 403, "Cannot add to someone else's playlist");
-    check((await anon.req(`/api/playlists/${pl.data.id}`)).status === 404, 'Private playlist hidden from others');
+    check((await new Browser().req(`/api/playlists/${pl.data.id}`)).status === 404, 'Private playlist hidden from others');
     const myLists = await listener.req('/api/playlists');
     check(Array.isArray(myLists.data) && myLists.data.length === 1, 'Playlists persisted and listed for the owner');
 
@@ -929,6 +929,153 @@ async function run() {
     check((await listener.req('/api/admin/export/users')).status === 403, 'Listeners cannot export');
     const { csvCell } = await import('./routes/adminExport');
     check(csvCell('=HYPERLINK("x")') === `"'=HYPERLINK(""x"")"` && csvCell(-5) === '-5' && csvCell('a,b') === '"a,b"', 'CSV cells are quoted and formulas defused');
+
+    console.log('\n🔔 New-release alerts, albums, collections, history');
+    {
+      // Created directly: this run has already used the sign-up limit for one address.
+      const { createUser } = await import('./users');
+      const { hashPassword } = await import('./passwords');
+      const join = async (b: Browser, name: string, email: string, password: string) => {
+        const u = await createUser({ name, email, passwordHash: await hashPassword(password) });
+        await b.signIn(email, password);
+        return { data: { user: u } };
+      };
+      const fan = new Browser();
+      const fanEmail = `fan_${RUN}@zema.test`;
+      const fanReg = await join(fan, 'Fan One', fanEmail, 'fan-pass-12345');
+      const fanId = fanReg.data.user.id;
+      const art = await prisma.artist.findFirstOrThrow({ where: { userId: reg.data.user.id } });
+      await fan.req(`/api/artists/${art.id}/follow`, { method: 'POST' });
+      const mk = (title: string, albumTitle: string, extra = {}) =>
+        prisma.song.create({ data: { title, albumTitle, artistId: art.id, artistName: art.stageName, genre: 'E2E-Genre', scaleType: 'bati', moderationStatus: 'pending', ...extra } });
+      const a1 = await mk('Album One', 'E2E Album', { occasions: ['wedding'] });
+      const a2 = await mk('Album Two', 'E2E Album');
+      const single = await mk('Lone Single', 'Single');
+      const approveSong = (id: string) => adminBrowser.req(`/api/admin/songs/${id}/approve`, { method: 'PATCH' });
+      const approveAny = async (id: string) => {
+        const r = await approveSong(id);
+        return r.status === 200 ? r : adminBrowser.req('/api/admin/moderate-song', { method: 'POST', json: { songId: id, approve: true } });
+      };
+      const alerts = () => prisma.notification.findMany({ where: { userId: fanId, type: 'new_release' } });
+      check((await approveAny(a1.id)).status === 200 && (await alerts()).length === 1, 'Follower is told when a song goes live', await alerts());
+      await approveAny(a2.id);
+      check((await alerts()).length === 1, 'Second song of the same album does not send another alert');
+      await approveAny(single.id);
+      check((await alerts()).length === 2, 'A separate single sends its own alert');
+      await adminBrowser.req('/api/admin/moderate-song', { method: 'POST', json: { songId: single.id, approve: false, reason: 'x' } });
+      await approveAny(single.id);
+      check((await alerts()).length === 2, 'Approving a song again does not repeat the alert');
+
+      const album = await anon.req(`/api/albums/${a2.id}`);
+      check(album.status === 200 && album.data.title === 'E2E Album' && album.data.songs.length === 2, 'Album page groups the songs of one album', album.data);
+      check((await anon.req(`/api/albums/${single.id}`)).status === 404, '"Single" is not treated as an album');
+      const weddings = await anon.req('/api/collections/wedding');
+      check(weddings.data.songs?.some((x: any) => x.id === a1.id) && !weddings.data.songs.some((x: any) => x.id === a2.id), 'Wedding collection only has songs tagged for weddings');
+      check((await anon.req('/api/collections')).data.some((c: any) => c.slug === 'bati' && c.count >= 3), 'Scale collections count real songs');
+      check((await anon.req('/api/collections/nope')).status === 404, 'Unknown collection is a 404');
+
+      check((await fan.req('/api/user/for-you')).data.personal === true, 'Follows are enough for "Made for you"');
+      const fy = await fan.req('/api/user/for-you');
+      check(fy.data.songs.some((x: any) => x.id === a1.id), '"Made for you" suggests songs by a followed artist');
+      await fan.req(`/api/songs/${a1.id}/like`, { method: 'POST' });
+      check(!(await fan.req('/api/user/for-you')).data.songs.some((x: any) => x.id === a1.id), 'Songs already liked are not suggested');
+      await fan.req(`/api/songs/${a1.id}/play`, { method: 'POST' });
+      await fan.req(`/api/songs/${single.id}/play`, { method: 'POST' });
+      const recent = await fan.req('/api/user/recent');
+      check(recent.data[0]?.id === single.id && recent.data[1]?.id === a1.id, 'Recently played is newest first', recent.data.map((x: any) => x.title));
+      check((await new Browser().req('/api/user/recent')).status === 401, 'History needs sign-in');
+      check((await fan.req('/api/user/following')).data[0]?.id === art.id, 'Library gets the real followed artists');
+      const none = new Browser();
+      await join(none, 'Nobody', `none_${RUN}@zema.test`, 'none-pass-12345');
+      check((await none.req('/api/user/for-you')).data.personal === false, 'No taste data = no pretend recommendations');
+
+      const pl = await fan.req('/api/playlists', { method: 'POST', json: { title: 'Shared', songIds: [a1.id] } });
+      check((await new Browser().req(`/api/playlists/${pl.data.id}`)).status === 404, 'A private playlist link shows nothing to others');
+      await fan.req(`/api/playlists/${pl.data.id}`, { method: 'PATCH', json: { isPublic: true } });
+      check((await new Browser().req(`/api/playlists/${pl.data.id}`)).data.songs?.length === 1, 'A public playlist opens for everyone');
+
+      console.log('\n💝 Tips');
+      const tipUrl = `/api/artists/${art.id}/tip`;
+      check((await new Browser().req(tipUrl, { method: 'POST', json: { amount: 50 } })).status === 401, 'Tipping needs sign-in');
+      check((await fan.req(tipUrl, { method: 'POST', json: { amount: 50 } })).status === 403, 'Tipping needs a confirmed email');
+      await prisma.user.update({ where: { id: fanId }, data: { emailVerified: true } });
+      for (const bad of [0, 5, 10.5, -20, 10001, 'abc']) {
+        const r = await fan.req(tipUrl, { method: 'POST', json: { amount: bad } });
+        if (r.status !== 400) check(false, `Tip amount ${bad} is rejected`, r.status);
+      }
+      check((await fan.req('/api/artists/artist-1/tip', { method: 'POST', json: { amount: 50 } })).status === 409, 'An artist without an account cannot be tipped');
+      check((await listener.req(tipUrl, { method: 'POST', json: { amount: 50 } })).status === 400, "Artists can't tip themselves");
+      const t1 = await fan.req(tipUrl, { method: 'POST', json: { amount: 50, message: 'Love it' } });
+      check(t1.status === 201 && /^zematip-/.test(t1.data.txRef), 'Tip checkout started', t1.data);
+      check((await fan.req(`/api/tips/verify/${t1.data.txRef}`, { method: 'POST' })).data.status === 'pending', 'Unpaid tip stays pending');
+      check((await none.req(`/api/tips/verify/${t1.data.txRef}`, { method: 'POST' })).status === 404, "Other people's tips are not visible");
+      const periodNow = periodOf(Date.now());
+      const revBefore = (await superadmin.req(`/api/admin/royalties?period=${periodNow}`)).data.statement.revenueSantim;
+      chapaTx.get(t1.data.txRef)!.paidAmount = 50;
+      await Promise.all([anon.req(`/api/payments/chapa/callback?trx_ref=${t1.data.txRef}`), fan.req(`/api/tips/verify/${t1.data.txRef}`, { method: 'POST' })]);
+      const tipRow = await prisma.tip.findUniqueOrThrow({ where: { txRef: t1.data.txRef } });
+      check(tipRow.status === 'success' && (await prisma.notification.count({ where: { type: 'tip_received', refId: tipRow.id } })) === 1, 'A paid tip is counted once, even when confirmed twice at the same moment');
+      check((await superadmin.req(`/api/admin/royalties?period=${periodNow}`)).data.statement.revenueSantim === revBefore, 'Tips do not enter Pro revenue');
+      check(!(await prisma.user.findUniqueOrThrow({ where: { id: fanId } })).proExpiresAt, 'A tip does not give Pro');
+      const t2 = await fan.req(tipUrl, { method: 'POST', json: { amount: 500 } });
+      chapaTx.get(t2.data.txRef)!.paidAmount = 1;
+      check((await fan.req(`/api/tips/verify/${t2.data.txRef}`, { method: 'POST' })).data.status === 'failed', 'Underpaid tip is refused');
+      const mine = await listener.req('/api/artist/tips');
+      check(mine.data.totalEtb === 50 && mine.data.waitingEtb === 50 && mine.data.tips[0].message === 'Love it' && !('userId' in mine.data.tips[0]), 'Artist sees tips, not who sent them', mine.data);
+      check((await adminBrowser.req('/api/admin/tips')).status === 403, 'Only the superadmin handles tip money');
+      const owed = (await superadmin.req('/api/admin/tips')).data.find((g: any) => g.artistId === art.id);
+      check(owed?.totalEtb === 50, 'Superadmin sees what is owed to each artist', owed);
+      const pay = () => superadmin.req(`/api/admin/tips/${art.id}/paid`, { method: 'POST', json: { reference: 'TB-1', tipIds: owed.tipIds } });
+      check((await pay()).data.amount === 50 && (await pay()).status === 409, 'Tips are marked as sent only once');
+
+      console.log('\n🔐 Two-step login');
+      const { totpCode, currentStep } = await import('./totp');
+      // RFC 6238 test vector (SHA-1, time 59 s → 94287082; last six digits).
+      check(totpCode('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 1) === '287082', 'Codes match the official RFC 6238 test value');
+      check((await fan.req('/api/auth/two-step')).status === 403, 'Two-step settings are for staff');
+      const stEmail = `twostep_${RUN}@zema.test`;
+      const stPass = 'two-step-pass-123';
+      const st = new Browser();
+      const stReg = await join(st, 'Two Step', stEmail, stPass);
+      await superadmin.req('/api/admin/users/role', { method: 'PATCH', json: { email: stEmail, role: 'admin' } });
+      await st.signIn(stEmail, stPass);
+      check((await st.req('/api/auth/two-step/setup', { method: 'POST', json: { password: 'wrong' } })).status === 401, 'Setup needs the password');
+      const setup = await st.req('/api/auth/two-step/setup', { method: 'POST', json: { password: stPass } });
+      const secret = setup.data.secret as string;
+      check(/^[A-Z2-7]{32}$/.test(secret) && !(await prisma.user.findUniqueOrThrow({ where: { id: stReg.data.user.id } })).totpSecret!.includes(secret), 'The secret is stored encrypted');
+      check((await new Browser().signIn(stEmail, stPass)).status === 200, 'An unfinished setup does not lock anyone out');
+      check((await st.req('/api/auth/two-step/enable', { method: 'POST', json: { code: '000000' } })).status === 400, 'A wrong code does not turn it on');
+      const on = await st.req('/api/auth/two-step/enable', { method: 'POST', json: { code: totpCode(secret, currentStep() - 1) } });
+      check(on.status === 200 && on.data.recoveryCodes.length === 10, 'Turned on, with recovery codes', on.data);
+      const tryLogin = (code?: string) => new Browser().req('/api/auth/login', { method: 'POST', json: { emailOrPhone: stEmail, password: stPass, code } });
+      const noCode = await tryLogin();
+      check(noCode.status === 401 && noCode.data.code === 'TWO_STEP_REQUIRED' && !noCode.setCookie.some((c) => c.startsWith('zema_token=') && !/Max-Age=0/.test(c)), 'Password alone no longer signs in');
+      check((await new Browser().req('/api/auth/login', { method: 'POST', json: { emailOrPhone: stEmail, password: 'bad', code: '1' } })).data.code === undefined, 'A wrong password does not reveal that two-step is on');
+      const good = totpCode(secret, currentStep());
+      const both = await Promise.all([tryLogin(good), tryLogin(good)]);
+      check(both.filter((r) => r.status === 200).length === 1, 'A code signs in exactly once', both.map((r) => r.status));
+      const rec = on.data.recoveryCodes[0];
+      check((await tryLogin(rec.toLowerCase())).status === 200 && (await tryLogin(rec)).status === 401, 'A recovery code works once');
+      await new Browser().req('/api/auth/forgot-password', { method: 'POST', json: { email: stEmail } });
+      const reset = await new Browser().req('/api/auth/reset-password', { method: 'POST', json: { token: lastLink(stEmail, 'reset-password'), newPassword: stPass } });
+      check(reset.data.signInRequired === true && !reset.data.user, 'Resetting the password does not skip the second step', reset.data);
+      check((await adminBrowser.req(`/api/admin/users/${stReg.data.user.id}/reset-two-step`, { method: 'POST' })).status === 403, 'Only the superadmin can reset it for someone');
+      check((await superadmin.req(`/api/admin/users/${stReg.data.user.id}/reset-two-step`, { method: 'POST' })).status === 200 && (await tryLogin()).status === 200, 'Superadmin reset lets a locked-out colleague in');
+
+      console.log('\n🚨 Error alerts');
+      const { reportError } = await import('./errorAlerts');
+      const boom = () => reportError('server', 'GET /api/boom', new Error('Broken for abc@example.com 123'));
+      await boom();
+      await boom();
+      const ev = await prisma.errorEvent.findFirst({ where: { message: { contains: '/api/boom' } } });
+      check(ev?.count === 2 && !ev.message.includes('abc@example.com'), 'Same error is grouped, and emails are removed from it', ev);
+      check((await prisma.notification.count({ where: { type: 'error_alert', refId: ev!.id } })) === 1, 'Superadmin is alerted once, not for every repeat');
+      for (let i = 0; i < 2; i++) await anon.req('/api/client-errors', { method: 'POST', json: { message: 'App crash', page: '/home' } });
+      const appEv = await prisma.errorEvent.findFirst({ where: { source: 'app' } });
+      check(appEv?.count === 2 && appEv.alertedAt === null, 'A rare app error is recorded without an alert');
+      check((await adminBrowser.req('/api/admin/errors')).status === 403, 'Error list is for the superadmin');
+      check((await superadmin.req(`/api/admin/errors/${ev!.id}/resolve`, { method: 'POST' })).status === 200 && !(await superadmin.req('/api/admin/errors')).data.some((x: any) => x.id === ev!.id), 'An error can be closed');
+    }
 
     console.log('\n🚪 Logout');
     await listener.req('/api/auth/logout', { method: 'POST' });
