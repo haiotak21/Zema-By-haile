@@ -84,7 +84,7 @@ approved or rejected. Approval also requires a confirmed email.
 
 ## Payments (Chapa)
 
-Set `CHAPA_SECRET_KEY` (test keys start with `CHASECK_TEST-`). Optionally `CHAPA_WEBHOOK_SECRET`, and
+Set `CHAPA_SECRET_KEY` to the private key (test keys start with `CHAPA_TEST_`, or `CHASECK_TEST-` on older accounts; the API version follows the key). Optionally `CHAPA_WEBHOOK_SECRET`, and
 point the Chapa dashboard webhook at `https://<your-domain>/api/payments/chapa/webhook`. Pro is only
 granted after the server verifies the transaction with Chapa's API and the amount matches the plan.
 Prices: `PRO_MONTHLY_ETB` (default 450) and `PRO_YEARLY_ETB` (default 4050).

@@ -28,8 +28,8 @@ const RUN = Date.now();
 
 process.env.BOOTSTRAP_SUPERADMIN_EMAIL = `e2e_super_${RUN}@zema.test`;
 process.env.BOOTSTRAP_SUPERADMIN_PASSWORD = 'e2e-super-password-123';
-process.env.CHAPA_SECRET_KEY = 'CHASECK_TEST-fake';
-process.env.CHAPA_API_BASE = `http://localhost:${CHAPA_PORT}/v1`;
+process.env.CHAPA_SECRET_KEY = 'CHAPA_TEST_fake';
+process.env.CHAPA_API_BASE = `http://localhost:${CHAPA_PORT}/v2`;
 process.env.APP_URL = BASE_URL;
 
 let failures = 0;
@@ -119,10 +119,33 @@ function startFakeChapa() {
         res.writeHead(code, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(body));
       };
-      if (req.headers.authorization !== 'Bearer CHASECK_TEST-fake') return send(401, { message: 'bad key' });
+      const key = req.url?.startsWith('/v2/') ? 'CHAPA_TEST_fake' : 'CHASECK_TEST-fake';
+      if (req.headers.authorization !== `Bearer ${key}`) return send(401, { message: 'bad key' });
       let raw = '';
       req.on('data', (c) => (raw += c));
       req.on('end', () => {
+        // v2: cents, short references, Idempotency-Key, HTTPS addresses only, capital-letter statuses.
+        const fail = (code: number, error: string) => send(code, { status: 'error', message: error, error: { code: error, details: null } });
+        if (req.method === 'POST' && req.url === '/v2/payments/hosted') {
+          const b = JSON.parse(raw);
+          if (!req.headers['idempotency-key']) return fail(400, 'MISSING_REQUIRED_FIELD');
+          if (!Number.isInteger(b.amount) || b.amount < 100 || !b.merchant_reference || b.merchant_reference.length > 20) return fail(400, 'INVALID_VALUE');
+          if ([b.callback_url, b.return_url].some((u) => u !== undefined && !u.startsWith('https://'))) return fail(400, 'INVALID_FORMAT');
+          if (chapaTx.has(b.merchant_reference)) return fail(409, 'INVALID_STATE');
+          chapaTx.set(b.merchant_reference, { amount: b.amount / 100, currency: b.currency });
+          return send(200, { status: 'success', data: { checkout_url: `https://checkout.chapa.test/${b.merchant_reference}` } });
+        }
+        const m2 = /^\/v2\/payments\/([^/]+)\/verify$/.exec(req.url || '');
+        if (req.method === 'GET' && m2) {
+          const ref = decodeURIComponent(m2[1]);
+          const tx = chapaTx.get(ref);
+          if (!tx) return fail(404, 'NOT_FOUND');
+          const paid = tx.paidAmount !== undefined;
+          return send(200, {
+            status: 'success',
+            data: { status: paid ? 'SUCCESS' : 'PENDING', merchant_reference: ref, chapa_reference: 'CHREF', amount: (tx.paidAmount ?? tx.amount) * 100, currency: tx.currency },
+          });
+        }
         if (req.method === 'POST' && req.url === '/v1/transaction/initialize') {
           const b = JSON.parse(raw);
           chapaTx.set(b.tx_ref, { amount: Number(b.amount), currency: b.currency });
@@ -571,7 +594,7 @@ async function run() {
     check(paid.data.status === 'success' && paid.data.user?.isPro === true, 'Verified payment grants Pro', paid.data);
     const expiry1 = paid.data.user?.proExpiresAt;
     await anon.req(`/api/payments/chapa/callback?trx_ref=${txRef}`);
-    await anon.req('/api/payments/chapa/webhook', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tx_ref: txRef }) });
+    await anon.req('/api/payments/chapa/webhook', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event: 'payment.success', merchant_reference: txRef }) });
     const again = await buyer.req(`/api/payments/verify/${txRef}`, { method: 'POST' });
     check(again.data.user?.proExpiresAt === expiry1, 'Callback + webhook + re-verify do not extend Pro twice');
     const days = (new Date(expiry1).getTime() - Date.now()) / 86400_000;
@@ -606,6 +629,35 @@ async function run() {
     check(cheatRes.data.status === 'failed' && cheatRes.data.user?.proExpiresAt === expiry1, 'Underpayment rejected; Pro not extended', cheatRes.data);
     const revenue = await superadmin.req('/api/admin/revenue-payouts');
     check(revenue.data.totalPlatformRevenueEtb === 450 && revenue.data.successfulPayments === 1, 'Revenue report uses real payments', revenue.data);
+
+    // Webhook alone (the buyer closed the browser), signed the way Chapa v2 signs it.
+    const hookBuy = await buyer.req('/api/payments/checkout', { method: 'POST', json: { plan: 'pro_monthly' } });
+    const hookRef = hookBuy.data.txRef;
+    check(hookRef.length === 20 && /^zema-[a-z0-9]{15}$/.test(hookRef), 'Payment reference fits the 20-character limit', hookRef);
+    chapaTx.get(hookRef)!.paidAmount = 450;
+    const { createHmac } = await import('node:crypto');
+    const hookBody = JSON.stringify({ event: 'payment.success', status: 'success', amount: '45000', merchant_reference: hookRef });
+    const sendHook = (sig: string) =>
+      anon.req('/api/payments/chapa/webhook', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-chapa-signature': sig }, body: hookBody });
+    process.env.CHAPA_WEBHOOK_SECRET = 'hook-secret';
+    check((await sendHook('0'.repeat(64))).status === 401, 'Webhook with a wrong signature refused');
+    const hooked = await sendHook(createHmac('sha256', 'hook-secret').update(hookBody).digest('hex'));
+    delete process.env.CHAPA_WEBHOOK_SECRET;
+    check(hooked.data.status === 'success', 'Signed v2 webhook settles the payment by itself', hooked.data);
+
+    // Older accounts (CHASECK keys) keep using Chapa v1.
+    const chapaApi = await import('./payments/chapa');
+    check((await chapaApi.verifyChapaPayment('zema-unknown')).paid === false, 'A payment Chapa does not know counts as unpaid');
+    const v2Env = { key: process.env.CHAPA_SECRET_KEY, base: process.env.CHAPA_API_BASE };
+    process.env.CHAPA_SECRET_KEY = 'CHASECK_TEST-fake';
+    process.env.CHAPA_API_BASE = `http://localhost:${CHAPA_PORT}/v1`;
+    const oldRef = chapaApi.newTxRef('zema-');
+    await chapaApi.initializeChapaPayment({ amount: 450, currency: 'ETB', email: 'a@zema.test', firstName: 'A', lastName: 'B', txRef: oldRef, callbackUrl: BASE_URL, returnUrl: BASE_URL, title: 'Zema Pro', description: 'Pro' });
+    chapaTx.get(oldRef)!.paidAmount = 450;
+    const oldPaid = await chapaApi.verifyChapaPayment(oldRef);
+    process.env.CHAPA_SECRET_KEY = v2Env.key;
+    process.env.CHAPA_API_BASE = v2Env.base;
+    check(oldPaid.paid && oldPaid.amount === 450, 'Older v1 keys still work', oldPaid);
 
     console.log('\n📧 Email verification & password reset');
     const v = new Browser();

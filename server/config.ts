@@ -1,7 +1,7 @@
 // Production settings check, run once at startup. Missing essentials stop the server with a clear
 // message (better than a site that half-works); missing optional services are listed as warnings.
 import { isR2Configured } from './r2';
-import { isChapaConfigured } from './payments/chapa';
+import { isChapaConfigured, isChapaTestKey } from './payments/chapa';
 import { getSharePercent } from './royalties';
 
 export function checkProductionConfig(): void {
@@ -20,7 +20,7 @@ export function checkProductionConfig(): void {
   else if (!process.env.EMAIL_FROM) errors.push('EMAIL_FROM is missing, e.g. "Zema <no-reply@zema.et>" (on a domain verified in Resend).');
 
   if (!isChapaConfigured()) warnings.push('CHAPA_SECRET_KEY is not set: Zema Pro cannot be bought.');
-  else if (/^CHASECK_TEST-/.test(process.env.CHAPA_SECRET_KEY || '')) warnings.push('CHAPA_SECRET_KEY is a TEST key: payments are not real.');
+  else if (isChapaTestKey()) warnings.push('CHAPA_SECRET_KEY is a TEST key: payments are not real.');
   if (!isR2Configured) warnings.push('Cloudflare R2 (S3_*) is not set: uploaded songs cannot be stored or streamed.');
   if (!process.env.GEMINI_API_KEY) warnings.push('GEMINI_API_KEY is not set: AI features use simple fallbacks.');
   if (getSharePercent() === null) warnings.push('ARTIST_REVENUE_SHARE_PERCENT is not set: artist earnings stay at 0.');

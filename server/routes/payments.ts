@@ -1,5 +1,4 @@
 import express, { Router } from 'express';
-import nodeCrypto from 'node:crypto';
 import { prisma } from '../db';
 import { h, publicBaseUrl } from '../http';
 import { authenticateJWT, loadUser, requireVerifiedEmail } from '../auth/middleware';
@@ -7,7 +6,7 @@ import { toPublicUser } from '../users';
 import { audit } from '../audit';
 import { notify } from '../notifications';
 import { settleTip, TIP_PREFIX } from '../tips';
-import { isChapaConfigured, initializeChapaPayment, verifyChapaPayment, isValidChapaSignature } from '../payments/chapa';
+import { isChapaConfigured, newTxRef, initializeChapaPayment, verifyChapaPayment, isValidChapaSignature } from '../payments/chapa';
 
 export const paymentsRouter = Router();
 
@@ -92,7 +91,7 @@ paymentsRouter.post(
     // Chapa needs a real email; phone-only accounts get a stable placeholder on our domain.
     const email = user.email.endsWith('@phone.zema.et') ? `user-${user.id.slice(0, 8)}@zema.et` : user.email;
     const [firstName, ...rest] = user.name.trim().split(/\s+/);
-    const txRef = `zema-${nodeCrypto.randomUUID()}`;
+    const txRef = newTxRef('zema-');
     const base = publicBaseUrl(req);
 
     const payment = await prisma.payment.create({
@@ -156,7 +155,7 @@ paymentsRouter.get(
 paymentsRouter.get(
   '/api/payments/chapa/callback',
   h(async (req, res) => {
-    const txRef = String(req.query.trx_ref || req.query.tx_ref || '');
+    const txRef = String(req.query.merchant_reference || req.query.trx_ref || req.query.tx_ref || '');
     if (!txRef || !isChapaConfigured()) return res.status(400).json({ error: 'Invalid callback' });
     const result = await settlePayment(txRef);
     res.json({ received: true, status: result.status });
@@ -180,7 +179,7 @@ paymentsRouter.post(
     } catch {
       return res.status(400).json({ error: 'Invalid JSON' });
     }
-    const txRef = String(body.tx_ref || body.trx_ref || '');
+    const txRef = String(body.merchant_reference || body.tx_ref || body.trx_ref || '');
     if (!txRef || !isChapaConfigured()) return res.status(400).json({ error: 'Missing tx_ref' });
     const result = await settlePayment(txRef);
     res.json({ received: true, status: result.status });

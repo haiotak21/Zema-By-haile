@@ -1,12 +1,11 @@
 // Tip an artist: listeners pay through Chapa; the superadmin sends the collected tips on to the artist.
 import { Router } from 'express';
-import nodeCrypto from 'node:crypto';
 import { prisma } from '../db';
 import { h, str, createRateLimiter, publicBaseUrl, isStringList } from '../http';
 import { authenticateJWT, loadUser, requireRole, requireVerifiedEmail } from '../auth/middleware';
 import { audit } from '../audit';
 import { notifyArtist } from '../notifications';
-import { isChapaConfigured, initializeChapaPayment } from '../payments/chapa';
+import { isChapaConfigured, newTxRef, initializeChapaPayment } from '../payments/chapa';
 import { settleTip, TIP_MAX, TIP_MIN, TIP_PREFIX } from '../tips';
 import { artistForUser } from './catalog';
 
@@ -47,7 +46,7 @@ tipsRouter.post(
     if (artist.userId === req.user!.id) return res.status(400).json({ error: "You can't tip yourself." });
 
     const user = req.dbUser!;
-    const txRef = `${TIP_PREFIX}${nodeCrypto.randomUUID()}`;
+    const txRef = newTxRef(TIP_PREFIX);
     const base = publicBaseUrl(req);
     const [firstName, ...rest] = user.name.trim().split(/\s+/);
     const tip = await prisma.tip.create({ data: { artistId: artist.id, userId: user.id, txRef, amount, message: str(req.body?.message, 200) } });
