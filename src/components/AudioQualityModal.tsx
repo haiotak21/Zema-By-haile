@@ -1,3 +1,4 @@
+import { tr } from '../utils/tr';
 import React from 'react';
 import { X, Zap, Check } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
@@ -15,11 +16,11 @@ export const AudioQualityModal: React.FC<AudioQualityModalProps> = ({ isOpen, on
 
   // Data use ≈ kbps × 3600 / 8 / 1024 MB per hour.
   const bitrates: { id: Bitrate; label: string; desc: string }[] = [
-    { id: 'auto', label: 'Auto (recommended)', desc: '32 kbps on 2G or Data Saver, 64 kbps on 3G, 128 kbps on 4G / Wi-Fi. Drops a level if music keeps stopping to load.' },
-    { id: '32k', label: '32 kbps · about 14 MB per hour', desc: 'Lowest data use; fine for slow 2G connections' },
-    { id: '64k', label: '64 kbps · about 28 MB per hour', desc: 'Good for 3G' },
-    { id: '128k', label: '128 kbps · about 56 MB per hour', desc: 'Clear sound on 4G / Wi-Fi' },
-    { id: '192k', label: '192 kbps · about 84 MB per hour', desc: 'Highest quality' },
+    { id: 'auto', label: tr('Auto (recommended)'), desc: '32 kbps on 2G or Data Saver, 64 kbps on 3G, 128 kbps on 4G / Wi-Fi. Drops a level if music keeps stopping to load.' },
+    { id: '32k', label: tr('32 kbps · about 14 MB per hour'), desc: tr('Lowest data use; fine for slow 2G connections') },
+    { id: '64k', label: tr('64 kbps · about 28 MB per hour'), desc: tr('Good for 3G') },
+    { id: '128k', label: tr('128 kbps · about 56 MB per hour'), desc: tr('Clear sound on 4G / Wi-Fi') },
+    { id: '192k', label: tr('192 kbps · about 84 MB per hour'), desc: tr('Highest quality') },
   ];
 
   return (
@@ -29,7 +30,7 @@ export const AudioQualityModal: React.FC<AudioQualityModalProps> = ({ isOpen, on
         <div className="flex items-center justify-between pb-3 border-b border-white/5">
           <div className="flex items-center gap-2">
             <Zap className="w-5 h-5 text-yellow-500" />
-            <h3 className="text-base font-bold text-white">Audio Stream & Data Saver Settings</h3>
+            <h3 className="text-base font-bold text-white">{tr('Audio Stream & Data Saver Settings')}</h3>
           </div>
           <button onClick={onClose} className="text-white/40 hover:text-white cursor-pointer">
             <X className="w-5 h-5" />
@@ -41,10 +42,10 @@ export const AudioQualityModal: React.FC<AudioQualityModalProps> = ({ isOpen, on
           <div>
             <div className="flex items-center gap-1.5 font-bold text-yellow-500 text-sm">
               <Zap className="w-4 h-4 fill-yellow-500" />
-              <span>Data Saver Mode</span>
+              <span>{tr('Data Saver Mode')}</span>
             </div>
             <p className="text-[11px] text-white/50 mt-1">
-              Always streams and downloads at 32 kbps (about 14 MB per hour), whatever your connection.
+              {tr('Always streams and downloads at 32 kbps (about 14 MB per hour), whatever your connection.')}
             </p>
           </div>
           <button
@@ -64,20 +65,20 @@ export const AudioQualityModal: React.FC<AudioQualityModalProps> = ({ isOpen, on
         {/* The real connection, detected by the browser */}
         <div className="p-3 rounded-xl border border-white/10 bg-[#121212] text-xs flex items-center justify-between gap-3" role="status">
           <span className="text-white/60">
-            Your connection:{' '}
+            {tr('Your connection:')}{' '}
             <strong className={network === 'good' ? 'text-emerald-400' : network === 'slow' ? 'text-yellow-500' : 'text-red-400'}>
               {network === 'good' ? 'good' : network === 'slow' ? 'slow' : 'offline'}
             </strong>
           </span>
           <span className="text-white/60">
-            Streaming now: <strong className="text-white">{network === 'offline' ? 'downloads only' : effectiveQuality.replace('k', ' kbps')}</strong>
+            {tr('Streaming now:')} <strong className="text-white">{network === 'offline' ? 'downloads only' : effectiveQuality.replace('k', ' kbps')}</strong>
           </span>
         </div>
 
         {/* Bitrate Manual Selector */}
         <div className="space-y-2">
           <label className="text-xs font-semibold text-white/40 uppercase tracking-wider block">
-            Manual Stream Quality
+            {tr('Manual Stream Quality')}
           </label>
           <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1 custom-scrollbar">
             {bitrates.map((b) => {
@@ -109,7 +110,7 @@ export const AudioQualityModal: React.FC<AudioQualityModalProps> = ({ isOpen, on
           onClick={onClose}
           className="w-full py-3 bg-white/10 hover:bg-white/20 text-white text-xs font-bold rounded-xl transition-all cursor-pointer"
         >
-          Done
+          {tr('Done')}
         </button>
       </div>
     </div>

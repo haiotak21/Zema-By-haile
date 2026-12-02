@@ -1,5 +1,6 @@
 // "Install Zema" — adds the app to the home screen. Chrome/Android/desktop show the browser's install
 // prompt; iPhone/iPad (Safari has no prompt) get short instructions instead.
+import { tr } from '../utils/tr';
 import React, { useEffect, useState } from 'react';
 
 interface InstallPromptEvent extends Event {
@@ -62,11 +63,11 @@ export const InstallAppButton: React.FC<{ className?: string }> = ({ className =
         className="flex items-center gap-2 px-4 py-2.5 rounded-full border border-[#00ddfa]/50 text-[#00ddfa] text-sm font-bold hover:bg-[#00ddfa]/10 cursor-pointer"
       >
         <span className="material-symbols-outlined text-[18px]" aria-hidden>install_mobile</span>
-        Install app
+        {tr('Install app')}
       </button>
       {showIosHelp && (
         <span role="status" className="absolute right-0 mt-2 w-64 z-50 bg-[#1c1b1d] border border-white/10 rounded-xl p-3 text-xs text-[#bac9cd] shadow-2xl">
-          In Safari, tap the <strong className="text-white">Share</strong> button, then <strong className="text-white">Add to Home Screen</strong>.
+          In Safari, tap the <strong className="text-white">{tr('Share')}</strong> button, then <strong className="text-white">Add to Home Screen</strong>.
         </span>
       )}
     </span>

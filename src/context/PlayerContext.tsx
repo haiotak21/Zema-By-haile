@@ -33,6 +33,18 @@ interface PlayerContextType {
   downloadQuality: '32k' | '64k' | '128k';
   setDownloadQuality: (q: '32k' | '64k' | '128k') => void;
 
+  /** Why the current song couldn't play (shown to the user), or null. */
+  playError: string | null;
+  /** Sleep timer: when music stops (ms since 1970), 'song' = after this song, null = off. */
+  sleepAt: number | 'song' | null;
+  setSleepTimer: (v: { minutes: number } | 'song' | null) => void;
+
+  // Queue
+  playNext: (song: Song) => void;
+  addToQueue: (song: Song) => void;
+  removeFromQueue: (songId: string) => void;
+  moveInQueue: (songId: string, by: -1 | 1) => void;
+
   // Actions
   playSong: (song: Song, newQueue?: Song[]) => void;
   pauseSong: () => void;
@@ -98,6 +110,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     localStorage.setItem('zema_autoplay', on ? '1' : '0');
   };
   const endedRef = useRef<() => void>(() => {});
+  const [playError, setPlayError] = useState<string | null>(null);
+  // Each playSong call gets a number; a slow answer for a song that was already skipped is ignored.
+  const playRequest = useRef(0);
+  const [sleepAt, setSleepAt] = useState<number | 'song' | null>(null);
+  const setSleepTimer = (v: { minutes: number } | 'song' | null) => setSleepAt(v !== null && typeof v === 'object' ? Date.now() + v.minutes * 60_000 : (v as 'song' | null));
 
   const [bitrate, setBitrateState] = useState<Bitrate>('auto');
   const [dataSaver, setDataSaverState] = useState<boolean>(true);
@@ -148,6 +165,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     // Calls the latest handler (this listener is registered once, so it must not capture old state).
     const onEnded = () => {
       if (audio.src.startsWith('data:audio/wav;base64,UklGRiQAAAB')) return; // the silent unlock clip
+      // The clip's "ended" can arrive late: after its src was removed, or after a real song was loaded.
+      if (!audio.ended || !audio.getAttribute('src')) return;
       endedRef.current();
     };
 
@@ -164,7 +183,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       document.removeEventListener('pointerdown', unlock);
       if (audio.src) return; // something is already playing
       audio.src = SILENT_WAV;
-      audio.play().then(() => audio.pause()).catch(() => {}).finally(() => {
+      // Only pause the clip itself, never a song that was chosen meanwhile.
+      audio.play().then(() => audio.src === SILENT_WAV && audio.pause()).catch(() => {}).finally(() => {
         if (audio.src === SILENT_WAV) audio.removeAttribute('src');
       });
     };
@@ -281,12 +301,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // Handle Play Song
   const playSong = async (song: Song, newQueue?: Song[]) => {
+    const request = ++playRequest.current;
+    setPlayError(null);
     // A downloaded copy always wins: it plays instantly and uses no data.
     const downloaded = await getOfflineTrack(song.id).catch(() => undefined);
     if (!downloaded && network === 'offline') {
       alert("You're offline and this song isn't downloaded. Download songs while you're online to listen without internet.");
       return;
     }
+
+    if (request !== playRequest.current) return;
 
     setCurrentSong(song);
     if (newQueue) setQueue(newQueue);
@@ -321,19 +345,20 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       ? await streamUrlFor(song, quality)
       : song.fileUrls?.['128k'] || song.fileUrls?.['64k'] || song.fileUrls?.['32k'];
 
+    if (request !== playRequest.current) return;
+
+    // Only the demo songs have no recording; they get a generated tune. A real song never does.
     if (!audioUrl || audioUrl.includes('/api/audio/synthesize')) {
       audioUrl = generatePentatonicBuffer(song.scaleType || 'tizita', song.duration || 210);
     }
 
     if (audioRef.current) {
       audioRef.current.src = audioUrl;
-      audioRef.current.play().then(() => setIsPlaying(true)).catch((err) => {
-        console.warn('Audio play error, falling back to synthesized pentatonic buffer:', err);
-        if (audioRef.current) {
-          const fallbackUrl = generatePentatonicBuffer(song.scaleType || 'tizita', song.duration || 210);
-          audioRef.current.src = fallbackUrl;
-          audioRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
-        }
+      audioRef.current.play().then(() => setIsPlaying(true)).catch((err: DOMException) => {
+        if (request !== playRequest.current || err?.name === 'AbortError') return; // another song was chosen
+        setIsPlaying(false);
+        // NotAllowedError: the browser wants a tap first, so the play button is simply shown.
+        if (err?.name !== 'NotAllowedError') setPlayError("This song couldn't be played. Check your connection and try again.");
       });
     }
   };
@@ -408,6 +433,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   endedRef.current = () => {
     const audio = audioRef.current;
+    if (sleepAt === 'song') {
+      setSleepAt(null);
+      setIsPlaying(false);
+      return;
+    }
     if (isRepeat && audio) {
       audio.currentTime = 0;
       audio.play().catch(() => {});
@@ -436,6 +466,104 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const prevIndex = (currentIndex - 1 + queue.length) % queue.length;
     playSong(queue[prevIndex]);
   };
+
+  // ---- Queue (a song is in it at most once) ----
+  const insertAfterCurrent = (q: Song[], song: Song) => {
+    const rest = q.filter((s) => s.id !== song.id);
+    const at = rest.findIndex((s) => s.id === currentSong?.id);
+    return [...rest.slice(0, at + 1), song, ...rest.slice(at + 1)];
+  };
+  const withCurrent = (q: Song[]) => (currentSong && !q.some((s) => s.id === currentSong.id) ? [currentSong, ...q] : q);
+  const playNext = (song: Song) => {
+    if (!currentSong) return void playSong(song, [song]);
+    if (song.id !== currentSong.id) setQueue((q) => insertAfterCurrent(withCurrent(q), song));
+  };
+  const addToQueue = (song: Song) => {
+    if (!currentSong) return void playSong(song, [song]);
+    if (song.id !== currentSong.id) setQueue((q) => [...withCurrent(q).filter((s) => s.id !== song.id), song]);
+  };
+  const removeFromQueue = (songId: string) => setQueue((q) => (songId === currentSong?.id ? q : q.filter((s) => s.id !== songId)));
+  const moveInQueue = (songId: string, by: -1 | 1) =>
+    setQueue((q) => {
+      const i = q.findIndex((s) => s.id === songId);
+      const j = i + by;
+      if (i < 0 || j < 0 || j >= q.length) return q;
+      const next = [...q];
+      [next[i], next[j]] = [next[j], next[i]];
+      return next;
+    });
+
+  // Sleep timer. Checked against the clock, because phones slow down timers while the screen is off;
+  // `currentTime` changes keep it running while music plays.
+  useEffect(() => {
+    if (typeof sleepAt !== 'number') return;
+    const check = () => {
+      if (Date.now() < sleepAt) return;
+      setSleepAt(null);
+      pauseSong();
+    };
+    check();
+    const t = setInterval(check, 5000);
+    return () => clearInterval(t);
+  }, [sleepAt, Math.floor(currentTime / 5)]);
+
+  // ---- Lock screen, notification and headset controls ----
+  const controls = useRef({ play: () => {}, pause: () => {}, next: () => {}, prev: () => {}, seek: (_t: number) => {} });
+  controls.current = {
+    play: () => void audioRef.current?.play().then(() => setIsPlaying(true)).catch(() => {}),
+    pause: () => pauseSong(),
+    next: () => nextTrack(),
+    prev: () => prevTrack(),
+    seek: (t) => seek(t),
+  };
+  useEffect(() => {
+    const ms = navigator.mediaSession;
+    if (!ms) return;
+    const on = (action: MediaSessionAction, fn: MediaSessionActionHandler) => {
+      try {
+        ms.setActionHandler(action, fn);
+      } catch {
+        // this browser doesn't know the action
+      }
+    };
+    on('play', () => controls.current.play());
+    on('pause', () => controls.current.pause());
+    on('nexttrack', () => controls.current.next());
+    on('previoustrack', () => controls.current.prev());
+    on('seekto', (d) => d.seekTime !== undefined && controls.current.seek(d.seekTime));
+    // The phone itself can pause music (a call, headphones pulled out): show that in the app too.
+    const audio = audioRef.current;
+    const onPause = () => audio && !audio.ended && setIsPlaying(false);
+    const onPlay = () => audio && !audio.src.startsWith('data:audio/wav;base64,UklGRiQAAAB') && setIsPlaying(true);
+    audio?.addEventListener('pause', onPause);
+    audio?.addEventListener('play', onPlay);
+    return () => {
+      audio?.removeEventListener('pause', onPause);
+      audio?.removeEventListener('play', onPlay);
+    };
+  }, []);
+  useEffect(() => {
+    if (!navigator.mediaSession || typeof MediaMetadata === 'undefined') return;
+    navigator.mediaSession.metadata = currentSong
+      ? new MediaMetadata({
+          title: currentSong.title,
+          artist: currentSong.artistName,
+          album: currentSong.albumTitle && currentSong.albumTitle !== 'Single' ? currentSong.albumTitle : 'Zema',
+          artwork: [{ src: new URL(currentSong.coverUrl, window.location.href).href, sizes: '512x512' }],
+        })
+      : null;
+  }, [currentSong?.id]);
+  useEffect(() => {
+    if (navigator.mediaSession) navigator.mediaSession.playbackState = !currentSong ? 'none' : isPlaying ? 'playing' : 'paused';
+  }, [isPlaying, currentSong?.id]);
+  useEffect(() => {
+    if (!navigator.mediaSession?.setPositionState || !currentSong || !Number.isFinite(duration) || duration <= 0) return;
+    try {
+      navigator.mediaSession.setPositionState({ duration, position: Math.min(currentTime, duration), playbackRate: 1 });
+    } catch {
+      // ignore: only the progress bar on the lock screen
+    }
+  }, [Math.floor(currentTime / 5), duration, currentSong?.id]);
 
   const setBitrate = (b: Bitrate) => setBitrateState(b);
 
@@ -543,6 +671,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         isRepeat,
         autoPlayNext,
         setAutoPlayNext,
+        playError,
+        sleepAt,
+        setSleepTimer,
+        playNext,
+        addToQueue,
+        removeFromQueue,
+        moveInQueue,
         bitrate,
         dataSaver,
         network,

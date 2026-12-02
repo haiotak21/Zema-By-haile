@@ -1,4 +1,5 @@
 // Bell icon with unread count and a dropdown of the user's real notifications (GET /api/notifications).
+import { tr } from '../utils/tr';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -124,7 +125,7 @@ export const NotificationBell: React.FC<{ className?: string }> = ({ className =
       <button
         type="button"
         onClick={toggle}
-        aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'}
+        aria-label={unread ? `Notifications, ${unread} unread` : tr('Notifications')}
         aria-expanded={open}
         className="relative w-9 h-9 flex items-center justify-center rounded-full text-[#bac9cd] hover:text-[#00ddfa] hover:bg-white/5 transition-colors cursor-pointer"
       >
@@ -139,22 +140,22 @@ export const NotificationBell: React.FC<{ className?: string }> = ({ className =
       {open && (
         <div
           role="dialog"
-          aria-label="Notifications"
+          aria-label={tr('Notifications')}
           className="absolute right-0 mt-2 w-[min(22rem,calc(100vw-1.5rem))] max-h-[min(28rem,calc(100dvh-6rem))] flex flex-col bg-[#1c1b1d] border border-white/10 rounded-2xl shadow-2xl z-[130] overflow-hidden"
         >
           <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
-            <p className="font-bold text-sm text-white">Notifications</p>
+            <p className="font-bold text-sm text-white">{tr('Notifications')}</p>
             {unread > 0 && (
               <button type="button" onClick={markAllRead} className="text-xs text-[#00ddfa] hover:underline cursor-pointer">
-                Mark all as read
+                {tr('Mark all as read')}
               </button>
             )}
           </div>
           <div className="overflow-y-auto">
             {error && <p className="p-4 text-sm text-red-300">{error}</p>}
-            {!error && items === null && <p className="p-4 text-sm text-[#859397]">Loading…</p>}
+            {!error && items === null && <p className="p-4 text-sm text-[#859397]">{tr('Loading…')}</p>}
             {items && items.length === 0 && (
-              <p className="p-6 text-sm text-[#859397] text-center">No notifications yet. We'll let you know when something happens.</p>
+              <p className="p-6 text-sm text-[#859397] text-center">{tr("No notifications yet. We'll let you know when something happens.")}</p>
             )}
             {items?.map((n) => (
               <button

@@ -2,10 +2,16 @@ import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import { ErrorBoundary, reportAppError } from './components/ErrorBoundary';
+
+window.addEventListener('error', (e) => e.error && reportAppError(e.message, e.error.stack));
+window.addEventListener('unhandledrejection', (e) => e.reason instanceof Error && e.reason.name !== 'AbortError' && reportAppError(e.reason.message, e.reason.stack));
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </StrictMode>,
 );
 

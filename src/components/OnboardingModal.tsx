@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { api } from '../lib/api';
+import { tr } from '../utils/tr';
 import { Check, ChevronRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
-import { Language } from '../types';
+import type { Artist, Language } from '../types';
 
 export const OnboardingModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
   isOpen,
@@ -13,8 +15,13 @@ export const OnboardingModal: React.FC<{ isOpen: boolean; onClose: () => void }>
 
   const [step, setStep] = useState<number>(1);
   const [selectedLang, setSelectedLang] = useState<Language>('en');
-  const [selectedGenres, setSelectedGenres] = useState<string[]>(['Ethio-Pop', 'Tizita']);
-  const [selectedArtists, setSelectedArtists] = useState<string[]>(['Teddy Afro', 'Aster Aweke']);
+  const [selectedGenres, setSelectedGenres] = useState<string[]>([]);
+  const [selectedArtists, setSelectedArtists] = useState<string[]>([]); // artist ids
+  const [artistsList, setArtistsList] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => {
+    if (!isOpen) return;
+    api.get<Artist[]>('/api/artists').then((a) => setArtistsList(a.slice(0, 8).map((x) => ({ id: x.id, name: x.stageName })))).catch(() => {});
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -26,14 +33,6 @@ export const OnboardingModal: React.FC<{ isOpen: boolean; onClose: () => void }>
     { id: 'Gospel', name: 'Mezmur & Gospel (መዝሙር)' },
     { id: 'Oromiffa', name: 'Afaan Oromoo Hits' },
     { id: 'Tigrigna', name: 'Tigrigna Beats' },
-  ];
-
-  const artistsList = [
-    { id: 'Teddy Afro', name: 'Teddy Afro (ቴዲ አፍሮ)' },
-    { id: 'Aster Aweke', name: 'Aster Aweke (አስቴር አወቀ)' },
-    { id: 'Rophnan', name: 'Rophnan (ሮፍናን)' },
-    { id: 'Mahmoud Ahmed', name: 'Mahmoud Ahmed (ማህሙድ አህመድ)' },
-    { id: 'Gigi', name: 'Gigi (ጂጂ)' },
   ];
 
   const toggleGenre = (genreId: string) => {
@@ -54,6 +53,9 @@ export const OnboardingModal: React.FC<{ isOpen: boolean; onClose: () => void }>
     } else {
       setLanguage(selectedLang);
       await completeOnboarding(selectedLang, selectedGenres, selectedArtists);
+      // Really follow them, so their new songs reach this person.
+      const already = await api.get<string[]>('/api/user/follows').catch(() => [] as string[]);
+      await Promise.all(selectedArtists.filter((id) => !already.includes(id)).map((id) => api.post(`/api/artists/${id}/follow`).catch(() => {})));
       onClose();
     }
   };
@@ -78,7 +80,7 @@ export const OnboardingModal: React.FC<{ isOpen: boolean; onClose: () => void }>
         {step === 1 && (
           <div className="space-y-3">
             <label className="text-xs font-semibold text-white/40 block uppercase tracking-wider">
-              Step 1: Preferred Interface Language
+              {tr('Step 1: Preferred Interface Language')}
             </label>
             <div className="grid grid-cols-2 gap-3">
               {[
@@ -108,7 +110,7 @@ export const OnboardingModal: React.FC<{ isOpen: boolean; onClose: () => void }>
         {step === 2 && (
           <div className="space-y-3">
             <label className="text-xs font-semibold text-white/40 block uppercase tracking-wider">
-              Step 2: Choose Favorite Ethiopian Genres
+              {tr('Step 2: Choose Favorite Ethiopian Genres')}
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {genresList.map((g) => {
@@ -136,7 +138,7 @@ export const OnboardingModal: React.FC<{ isOpen: boolean; onClose: () => void }>
         {step === 3 && (
           <div className="space-y-3">
             <label className="text-xs font-semibold text-white/40 block uppercase tracking-wider">
-              Step 3: Follow Top Ethiopian Artists
+              {tr('Step 3: Follow Top Ethiopian Artists')}
             </label>
             <div className="space-y-2">
               {artistsList.map((a) => {
@@ -154,11 +156,11 @@ export const OnboardingModal: React.FC<{ isOpen: boolean; onClose: () => void }>
                     <span>{a.name}</span>
                     {isSelected ? (
                       <span className="px-2.5 py-1 rounded-full bg-yellow-500 text-black font-bold text-[10px]">
-                        Following
+                        {tr('Following')}
                       </span>
                     ) : (
                       <span className="px-2.5 py-1 rounded-full bg-white/10 text-white/60 text-[10px]">
-                        + Follow
+                        {tr('+ Follow')}
                       </span>
                     )}
                   </button>
@@ -174,7 +176,7 @@ export const OnboardingModal: React.FC<{ isOpen: boolean; onClose: () => void }>
             onClick={handleNext}
             className="w-full py-3 bg-yellow-500 hover:bg-yellow-400 text-black font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg shadow-yellow-500/20"
           >
-            <span>{step === 3 ? t('saveAndContinue') : 'Next Step'}</span>
+            <span>{step === 3 ? t('saveAndContinue') : tr('Next Step')}</span>
             <ChevronRight className="w-4 h-4" />
           </button>
         </div>

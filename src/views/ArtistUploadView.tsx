@@ -1,3 +1,4 @@
+import { OccasionPicker } from '../components/OccasionPicker';
 import React, { useState, useRef } from 'react';
 import { Song, LRCLine } from '../types';
 import { parseLRC } from '../utils/lrcParser';
@@ -35,7 +36,8 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
   const [amharicTitle, setAmharicTitle] = useState<string>('');
   const [albumTitle, setAlbumTitle] = useState<string>('');
   const [primaryGenre, setPrimaryGenre] = useState<string>('Ethio-Pop');
-  const [scaleType, setScaleType] = useState<'tizita' | 'bati' | 'ambassel' | 'anchihoye'>('tizita');
+  const [scaleType, setScaleType] = useState<'tizita' | 'bati' | 'ambassel' | 'anchihoye' | 'modern'>('modern');
+  const [occasions, setOccasions] = useState<string[]>([]);
   const [releaseDate, setReleaseDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [labelPublisher, setLabelPublisher] = useState<string>('Zema Music Records');
   const [isrcCode, setIsrcCode] = useState<string>('ET-ZMA-24-00189');
@@ -125,6 +127,7 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
       if (coverFile) form.append('coverArt', coverFile, coverFile.name);
       form.append('genre', primaryGenre);
       form.append('scaleType', scaleType);
+      form.append('occasions', JSON.stringify(occasions));
       form.append('albumTitle', albumTitle || 'Single');
       form.append('lyricsText', rawLyricsText);
 
@@ -364,12 +367,17 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
                       onChange={(e) => setScaleType(e.target.value as any)}
                       className="w-full bg-transparent border-b border-[#3b494c] py-2 text-sm text-white focus:border-[#00daf6] outline-none"
                     >
+                      <option value="modern" className="bg-[#201f22]">Modern / not sure</option>
                       <option value="tizita" className="bg-[#201f22]">Tizita (ትዝታ)</option>
                       <option value="bati" className="bg-[#201f22]">Bati (ባቲ)</option>
                       <option value="ambassel" className="bg-[#201f22]">Ambassel (አምባሰል)</option>
                       <option value="anchihoye" className="bg-[#201f22]">Anchihoye (አንቺሆዬ)</option>
                     </select>
                   </div>
+                </div>
+                <div className="pt-4">
+                  <p className="text-xs text-[#bac9cd] mb-2">Good for (optional). Listeners find the song in these collections.</p>
+                  <OccasionPicker value={occasions} onChange={setOccasions} />
                 </div>
               </div>
             </section>

@@ -1,15 +1,27 @@
 import React, { useEffect, useState } from 'react';
-import { Play, Pause, Sparkles, Flame, Radio, Mic2 } from 'lucide-react';
+import { Play, Pause, Sparkles, Flame, Mic2 } from 'lucide-react';
 import { Song, Artist } from '../types';
 import { usePlayer } from '../context/PlayerContext';
 import { useLanguage } from '../context/LanguageContext';
+import { useAuth } from '../context/AuthContext';
+import { api } from '../lib/api';
+import { collectionPath, goTo } from '../lib/useUrlTab';
+import { COLLECTIONS } from '../lib/collections';
+import { SongRows } from '../components/SongRows';
+import { tr } from '../utils/tr';
 
 
 export const HomeView: React.FC<{ onNavigateToArtist?: (artistId: string) => void }> = ({
   onNavigateToArtist,
 }) => {
   const { currentSong, isPlaying, playSong, togglePlay } = usePlayer();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const { user } = useAuth();
+  const signedIn = Boolean(user && user.role !== 'guest');
+  const [recent, setRecent] = useState<Song[]>([]);
+  const [forYou, setForYou] = useState<Song[]>([]);
+  const [collections, setCollections] = useState<{ slug: string; count: number; coverUrl: string | null }[]>([]);
+  const [showAll, setShowAll] = useState(false);
 
   const [songs, setSongs] = useState<Song[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -18,6 +30,17 @@ export const HomeView: React.FC<{ onNavigateToArtist?: (artistId: string) => voi
   useEffect(() => {
     fetchData();
   }, []);
+
+  useEffect(() => {
+    api.get<typeof collections>('/api/collections').then(setCollections).catch(() => {});
+  }, []);
+  useEffect(() => {
+    setRecent([]);
+    setForYou([]);
+    if (!signedIn) return;
+    api.get<Song[]>('/api/user/recent').then(setRecent).catch(() => {});
+    api.get<{ songs: Song[] }>('/api/user/for-you').then((r) => setForYou(r.songs)).catch(() => {});
+  }, [signedIn, user?.id]);
 
   const fetchData = async () => {
     try {
@@ -53,7 +76,7 @@ export const HomeView: React.FC<{ onNavigateToArtist?: (artistId: string) => voi
     <div className="space-y-10 pb-16">
       {loaded && songs.length === 0 && (
         <p className="text-center text-[#bac9cd] py-20 border border-dashed border-white/10 rounded-2xl">
-          No songs have been published yet. Approved songs will appear here.
+          {tr('No songs have been published yet. Approved songs will appear here.')}
         </p>
       )}
 
@@ -69,7 +92,7 @@ export const HomeView: React.FC<{ onNavigateToArtist?: (artistId: string) => voi
         {/* Hero Overlay */}
         <div className="absolute inset-0 bg-gradient-to-t from-[#0b0b0b] via-[#0b0b0b]/60 to-transparent" />
 
-        <div className="absolute bottom-0 left-0 p-8 w-full md:w-2/3 z-10">
+        <div className="absolute bottom-0 left-0 p-5 md:p-8 w-full md:w-2/3 z-10">
           <div className="flex items-center gap-2 mb-4 bg-black/40 backdrop-blur-md w-fit px-3 py-1 rounded-full border border-[#FFD700]/30">
             <Sparkles className="w-4 h-4 text-[#FFD700]" />
             <span className="text-[#FFD700] text-[10px] font-bold uppercase tracking-widest">
@@ -92,7 +115,7 @@ export const HomeView: React.FC<{ onNavigateToArtist?: (artistId: string) => voi
           <div className="flex items-center gap-4">
             <button
               onClick={() => (isHeroPlaying ? togglePlay() : playSong(heroSong, [heroSong, ...songs.filter((x) => x.id !== heroSong.id)]))}
-              className="bg-[#FFD700] hover:bg-[#ffe234] text-black px-10 py-3 rounded-full font-bold flex items-center gap-2 hover:scale-105 active:scale-95 transition-all shadow-lg shadow-[#FFD700]/20 cursor-pointer"
+              className="bg-[#FFD700] hover:bg-[#ffe234] text-black px-6 md:px-10 py-3 whitespace-nowrap rounded-full font-bold flex items-center gap-2 hover:scale-105 active:scale-95 transition-all shadow-lg shadow-[#FFD700]/20 cursor-pointer"
             >
               {isHeroPlaying ? (
                 <Pause className="w-5 h-5 fill-black" />
@@ -104,20 +127,28 @@ export const HomeView: React.FC<{ onNavigateToArtist?: (artistId: string) => voi
 
             <button
               onClick={() => onNavigateToArtist && onNavigateToArtist(heroSong.artistId)}
-              className="border border-white/20 backdrop-blur-md text-white px-8 py-3 rounded-full font-bold hover:bg-white/10 transition-all cursor-pointer"
+              className="border border-white/20 backdrop-blur-md text-white px-5 md:px-8 py-3 whitespace-nowrap rounded-full font-bold hover:bg-white/10 transition-all cursor-pointer"
             >
               {t('viewProfile')}
             </button>
           </div>
         </div>
-
-        {/* Carousel Dots */}
-        <div className="absolute bottom-8 right-8 flex gap-2 z-10">
-          <div className="w-12 h-1 bg-[#FFD700] rounded-full" />
-          <div className="w-3 h-1 bg-white/30 rounded-full" />
-          <div className="w-3 h-1 bg-white/30 rounded-full" />
-        </div>
       </section>
+      )}
+
+      {recent.length > 0 && (
+        <section className="space-y-3">
+          <h3 className="text-xl font-bold text-white">{tr('Recently played')}</h3>
+          <div className="flex gap-4 overflow-x-auto no-scrollbar pb-2">
+            {recent.map((s) => (
+              <button key={s.id} type="button" onClick={() => (currentSong?.id === s.id ? togglePlay() : playSong(s, recent))} className="w-32 shrink-0 text-left cursor-pointer">
+                <img src={s.coverUrl} alt="" loading="lazy" className="w-32 h-32 rounded-xl object-cover" />
+                <span className={`block mt-2 text-sm font-semibold truncate ${currentSong?.id === s.id ? 'text-[#00ddfa]' : 'text-white'}`}>{s.title}</span>
+                <span className="block text-xs text-[#859397] truncate">{s.artistName}</span>
+              </button>
+            ))}
+          </div>
+        </section>
       )}
 
       {/* Trending Section */}
@@ -128,12 +159,13 @@ export const HomeView: React.FC<{ onNavigateToArtist?: (artistId: string) => voi
             <Flame className="w-6 h-6 text-[#FFD700]" />
             <h3 className="text-2xl font-bold text-white">{t('trendingEthiopia')}</h3>
           </div>
-          <button className="text-[#00daf6] text-xs font-mono font-bold hover:underline cursor-pointer">
-            {t('viewAll')}
+          <button type="button" onClick={() => setShowAll(!showAll)} aria-expanded={showAll} className="text-[#00daf6] text-sm font-bold hover:underline cursor-pointer">
+            {showAll ? tr('Show less') : t('viewAll')}
           </button>
         </div>
+        {showAll && <SongRows songs={byPlays.slice(0, 50)} numbered />}
 
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-6">
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 md:gap-6">
           {trending.map((cardSong) => {
             const isCurrent = currentSong?.id === cardSong.id;
             const isThisPlaying = isCurrent && isPlaying;
@@ -176,58 +208,28 @@ export const HomeView: React.FC<{ onNavigateToArtist?: (artistId: string) => voi
       </section>
       )}
 
-      {/* Ethio-Jazz & Classics Section */}
-      {songs.length > 0 && (
-        <section className="space-y-4 pt-4">
-          <div className="flex items-center gap-2">
-            <Radio className="w-5 h-5 text-[#FFD700]" />
-            <h3 className="text-xl font-bold text-white">{t('classicsTizita')}</h3>
-          </div>
+      {forYou.length > 0 && (
+        <section className="space-y-3">
+          <h3 className="text-xl font-bold text-white">{tr('Made for you')}</h3>
+          <SongRows songs={forYou.slice(0, 8)} />
+        </section>
+      )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {songs.slice(0, 4).map((song) => {
-              const isCurrent = currentSong?.id === song.id;
-              const isThisPlaying = isCurrent && isPlaying;
-
+      {collections.length > 0 && (
+        <section className="space-y-3">
+          <h3 className="text-xl font-bold text-white">{tr('Ethiopian collections')}</h3>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+            {collections.map((c) => {
+              const info = COLLECTIONS.find((x) => x.slug === c.slug)!;
               return (
-                <div
-                  key={song.id}
-                  onClick={() => (isCurrent ? togglePlay() : playSong(song, songs))}
-                  className="flex items-center justify-between p-4 rounded-xl bg-[#201f22]/40 border border-white/5 hover:bg-[#201f22] transition-all cursor-pointer group"
-                >
-                  <div className="flex items-center gap-4 min-w-0">
-                    <img
-                      src={song.coverUrl}
-                      alt={song.title}
-                      className="w-12 h-12 rounded-lg object-cover border border-white/10"
-                      referrerPolicy="no-referrer"
-                    />
-                    <div className="min-w-0">
-                      <h4 className="font-bold text-sm text-white group-hover:text-[#FFD700] transition-colors truncate">
-                        {song.title}{' '}
-                        {song.amharicTitle && (
-                          <span className="text-[#00daf6] font-normal text-xs ml-1 font-serif">
-                            ({song.amharicTitle})
-                          </span>
-                        )}
-                      </h4>
-                      <p className="text-xs text-[#bac9cd] truncate">{song.artistName}</p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-3">
-                    <span className="text-xs font-mono text-[#bac9cd]/50 hidden sm:inline">
-                      {song.genre}
-                    </span>
-                    <button className="w-8 h-8 rounded-full bg-white/10 group-hover:bg-[#FFD700] group-hover:text-black flex items-center justify-center transition-colors">
-                      {isThisPlaying ? (
-                        <Pause className="w-4 h-4 fill-current" />
-                      ) : (
-                        <Play className="w-4 h-4 fill-current ml-0.5" />
-                      )}
-                    </button>
-                  </div>
-                </div>
+                <button key={c.slug} type="button" onClick={() => goTo(collectionPath(c.slug))} className="relative h-24 rounded-2xl overflow-hidden text-left cursor-pointer border border-white/10 group">
+                  {c.coverUrl && <img src={c.coverUrl} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover opacity-50 group-hover:opacity-70 transition-opacity" />}
+                  <span className="absolute inset-0 bg-gradient-to-t from-black/80 to-black/10" />
+                  <span className="absolute bottom-3 left-3 right-3">
+                    <span className="block font-bold text-white truncate">{language === 'am' ? info.amharic : info.name}</span>
+                    <span className="block text-xs text-[#bac9cd]">{tr(c.count === 1 ? '1 song' : '{n} songs', { n: c.count })}</span>
+                  </span>
+                </button>
               );
             })}
           </div>

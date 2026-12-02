@@ -172,16 +172,5 @@ export const Empty: React.FC<{ children: React.ReactNode }> = ({ children }) => 
   <p className="text-sm text-[#859397] py-10 text-center border border-dashed border-[#3b494c]/40 rounded-xl">{children}</p>
 );
 
-/** Shown above admin screens that are designs only and not connected to real data yet. */
-export const PreviewBanner: React.FC<{ feature: string }> = ({ feature }) => (
-  <div className="mb-6 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200 flex items-start gap-3">
-    <span className="material-symbols-outlined text-amber-300 text-lg">construction</span>
-    <span>
-      <strong>Preview — sample data.</strong> {feature} is not connected to real data yet. Numbers and actions on this screen
-      are for design only and change nothing.
-    </span>
-  </div>
-);
-
 export const fmt = (n: number | null | undefined) => (n ?? 0).toLocaleString();
 export const date = (d: string | Date | null | undefined) => (d ? new Date(d).toLocaleString() : '—');

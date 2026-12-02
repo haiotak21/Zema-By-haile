@@ -1,4 +1,5 @@
 // Listener settings — only settings that really do something.
+import { tr } from '../utils/tr';
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { usePlayer } from '../context/PlayerContext';
@@ -75,13 +76,13 @@ export const SettingsView: React.FC = () => {
 
   const changePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (pw.next !== pw.repeat) return setPwMsg({ tone: 'error', text: "The new passwords don't match." });
+    if (pw.next !== pw.repeat) return setPwMsg({ tone: 'error', text: tr("The new passwords don't match.") });
     setBusy('pw');
     setPwMsg(null);
     try {
       await api.post('/api/auth/change-password', { currentPassword: pw.current, newPassword: pw.next });
       setPw({ current: '', next: '', repeat: '' });
-      setPwMsg({ tone: 'ok', text: 'Password changed. Your other devices were signed out.' });
+      setPwMsg({ tone: 'ok', text: tr('Password changed. Your other devices were signed out.') });
     } catch (err) {
       setPwMsg({ tone: 'error', text: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -99,7 +100,7 @@ export const SettingsView: React.FC = () => {
   };
 
   const signOutEverywhere = async () => {
-    if (!window.confirm('Sign out on every device, including this one?')) return;
+    if (!window.confirm(tr('Sign out on every device, including this one?'))) return;
     await api.post('/api/auth/logout-all').catch(() => {});
     await logout();
     window.location.assign('/');
@@ -131,33 +132,33 @@ export const SettingsView: React.FC = () => {
 
   return (
     <div className="max-w-3xl space-y-6 pb-28 text-[#e5e1e4]">
-      <h1 className="text-4xl font-extrabold text-white tracking-tight">Settings</h1>
+      <h1 className="text-4xl font-extrabold text-white tracking-tight">{tr('Settings')}</h1>
 
       {signedIn ? (
         <section className={card} aria-labelledby="st-account">
-          <h2 id="st-account" className="font-bold text-white text-lg">Account</h2>
+          <h2 id="st-account" className="font-bold text-white text-lg">{tr('Account')}</h2>
           <form onSubmit={saveName} className="flex flex-col sm:flex-row gap-2 sm:items-end">
             <label className="flex-1 text-sm">
-              <span className="text-[#bac9cd]">Your name</span>
+              <span className="text-[#bac9cd]">{tr('Your name')}</span>
               <input className={`${field} mt-1`} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} autoComplete="name" />
             </label>
             <button type="submit" disabled={busy === 'name' || name.trim() === user?.name} className={`${btn} bg-[#00ddfa] text-[#001f25]`}>
-              Save
+              {tr('Save')}
             </button>
           </form>
           <Msg m={nameMsg} />
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm pt-2 border-t border-white/5">
             <span>
-              <span className="text-[#859397]">{phoneAccount ? 'Phone: ' : 'Email: '}</span>
+              <span className="text-[#859397]">{phoneAccount ? tr('Phone: ') : tr('Email: ')}</span>
               <span className="text-white">{phoneAccount ? user?.phone || 'phone account' : user?.email}</span>
             </span>
             {emailConfirmed ? (
-              <span className="text-xs font-bold text-emerald-300">Confirmed</span>
+              <span className="text-xs font-bold text-emerald-300">{tr('Confirmed')}</span>
             ) : (
               <span className="flex items-center gap-2 text-xs">
-                <span className="font-bold text-amber-300">Not confirmed</span>
-                <button type="button" onClick={resendVerification} className="text-[#00ddfa] hover:underline cursor-pointer">Send link again</button>
+                <span className="font-bold text-amber-300">{tr('Not confirmed')}</span>
+                <button type="button" onClick={resendVerification} className="text-[#00ddfa] hover:underline cursor-pointer">{tr('Send link again')}</button>
               </span>
             )}
           </div>
@@ -165,81 +166,81 @@ export const SettingsView: React.FC = () => {
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/5">
             <div>
-              <p className="text-sm font-semibold text-white">Zema Pro</p>
+              <p className="text-sm font-semibold text-white">{tr('Zema Pro')}</p>
               <p className="text-xs text-[#bac9cd]">
                 {isPro
                   ? isStaff
-                    ? 'Included with your staff account.'
+                    ? tr('Included with your staff account.')
                     : proUntil
                       ? `Active until ${proUntil.toLocaleDateString()}. It doesn't renew automatically — buy again any time to extend.`
                       : 'Active.'
-                  : 'AI music tools and the live voice assistant. Paid in birr with Chapa.'}
+                  : tr('AI music tools and the live voice assistant. Paid in birr with Chapa.')}
               </p>
             </div>
-            {!isStaff && <UpgradeToProButton className={`${btn} bg-[#FFD700] text-black`}>{isPro ? 'Extend Pro' : 'Get Pro'}</UpgradeToProButton>}
+            {!isStaff && <UpgradeToProButton className={`${btn} bg-[#FFD700] text-black`}>{isPro ? tr('Extend Pro') : tr('Get Pro')}</UpgradeToProButton>}
           </div>
 
           <form onSubmit={changePassword} className="space-y-3 pt-2 border-t border-white/5">
-            <p className="text-sm font-semibold text-white pt-2">Change password</p>
+            <p className="text-sm font-semibold text-white pt-2">{tr('Change password')}</p>
             <div className="grid sm:grid-cols-3 gap-2">
-              <input className={field} type="password" autoComplete="current-password" placeholder="Current password" aria-label="Current password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} />
-              <input className={field} type="password" autoComplete="new-password" placeholder="New (8+ characters)" aria-label="New password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} />
-              <input className={field} type="password" autoComplete="new-password" placeholder="Repeat new password" aria-label="Repeat new password" value={pw.repeat} onChange={(e) => setPw({ ...pw, repeat: e.target.value })} />
+              <input className={field} type="password" autoComplete="current-password" placeholder={tr('Current password')} aria-label={tr('Current password')} value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} />
+              <input className={field} type="password" autoComplete="new-password" placeholder={tr('New (8+ characters)')} aria-label={tr('New password')} value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} />
+              <input className={field} type="password" autoComplete="new-password" placeholder={tr('Repeat new password')} aria-label={tr('Repeat new password')} value={pw.repeat} onChange={(e) => setPw({ ...pw, repeat: e.target.value })} />
             </div>
-            <p className="text-[11px] text-[#859397]">Signed up with Google? Leave "Current password" empty to set a password.</p>
+            <p className="text-[11px] text-[#859397]">{tr('Signed up with Google? Leave "Current password" empty to set a password.')}</p>
             <Msg m={pwMsg} />
             <div className="flex justify-end">
               <button type="submit" disabled={busy === 'pw' || pw.next.length < 8} className={`${btn} bg-[#00ddfa] text-[#001f25]`}>
-                Change password
+                {tr('Change password')}
               </button>
             </div>
           </form>
 
           <div className="flex flex-wrap gap-2 justify-end pt-2 border-t border-white/5">
-            <button type="button" onClick={signOutEverywhere} className={`${btn} bg-[#2a2a2c] text-white`}>Sign out on all devices</button>
-            <button type="button" onClick={() => logout()} className={`${btn} bg-[#2a2a2c] text-white`}>Sign out</button>
+            <button type="button" onClick={signOutEverywhere} className={`${btn} bg-[#2a2a2c] text-white`}>{tr('Sign out on all devices')}</button>
+            <button type="button" onClick={() => logout()} className={`${btn} bg-[#2a2a2c] text-white`}>{tr('Sign out')}</button>
           </div>
         </section>
       ) : (
         <section className={card}>
-          <p className="text-sm text-[#bac9cd]">You're browsing as a guest. Create a free account to save playlists, like songs and download music.</p>
-          <button type="button" onClick={() => logout()} className={`${btn} bg-[#00ddfa] text-[#001f25] w-fit`}>Sign up or sign in</button>
+          <p className="text-sm text-[#bac9cd]">{tr("You're browsing as a guest. Create a free account to save playlists, like songs and download music.")}</p>
+          <button type="button" onClick={() => logout()} className={`${btn} bg-[#00ddfa] text-[#001f25] w-fit`}>{tr('Sign up or sign in')}</button>
         </section>
       )}
 
       <section className={card} aria-labelledby="st-play">
-        <h2 id="st-play" className="font-bold text-white text-lg">Playback</h2>
+        <h2 id="st-play" className="font-bold text-white text-lg">{tr('Playback')}</h2>
         <label className="block text-sm">
-          <span className="text-white font-semibold">Streaming quality</span>
-          <span className="block text-xs text-[#bac9cd] mb-1">Now streaming at {effectiveQuality.replace('k', ' kbps')}.</span>
+          <span className="text-white font-semibold">{tr('Streaming quality')}</span>
+          <span className="block text-xs text-[#bac9cd] mb-1">{tr('Now streaming at')} {effectiveQuality.replace('k', ' kbps')}.</span>
           <select className={field} value={bitrate === '96k' ? '64k' : bitrate} onChange={(e) => setQuality(e.target.value as Bitrate)} disabled={dataSaver}>
-            <option value="auto">Auto — matches your connection (recommended)</option>
-            <option value="32k">32 kbps · about 14 MB per hour</option>
-            <option value="64k">64 kbps · about 28 MB per hour</option>
-            <option value="128k">128 kbps · about 56 MB per hour</option>
-            <option value="192k">192 kbps · about 84 MB per hour</option>
+            <option value="auto">{tr('Auto — matches your connection (recommended)')}</option>
+            <option value="32k">{tr('32 kbps · about 14 MB per hour')}</option>
+            <option value="64k">{tr('64 kbps · about 28 MB per hour')}</option>
+            <option value="128k">{tr('128 kbps · about 56 MB per hour')}</option>
+            <option value="192k">{tr('192 kbps · about 84 MB per hour')}</option>
           </select>
         </label>
-        <Toggle on={dataSaver} onChange={setSaver} label="Data Saver" hint="Always stream and download at 32 kbps (about 14 MB per hour)." />
-        <Toggle on={autoPlayNext} onChange={setAutoplay} label="Play the next song automatically" hint="When a song ends, continue with the next one in the list." />
+        <Toggle on={dataSaver} onChange={setSaver} label={tr('Data Saver')} hint={tr('Always stream and download at 32 kbps (about 14 MB per hour).')} />
+        <Toggle on={autoPlayNext} onChange={setAutoplay} label={tr('Play the next song automatically')} hint={tr('When a song ends, continue with the next one in the list.')} />
       </section>
 
       <section className={card} aria-labelledby="st-dl">
-        <h2 id="st-dl" className="font-bold text-white text-lg">Downloads</h2>
+        <h2 id="st-dl" className="font-bold text-white text-lg">{tr('Downloads')}</h2>
         <label className="block text-sm">
-          <span className="text-white font-semibold">Download quality</span>
+          <span className="text-white font-semibold">{tr('Download quality')}</span>
           <select className={`${field} mt-1`} value={dataSaver ? '32k' : downloadQuality} disabled={dataSaver} onChange={(e) => setDownloadQuality(e.target.value as '32k' | '64k' | '128k')}>
-            <option value="32k">Data saver · 32 kbps (about 1 MB per 4-minute song)</option>
-            <option value="64k">Standard · 64 kbps (about 2 MB per song)</option>
-            <option value="128k">High · 128 kbps (about 4 MB per song)</option>
+            <option value="32k">{tr('Data saver · 32 kbps (about 1 MB per 4-minute song)')}</option>
+            <option value="64k">{tr('Standard · 64 kbps (about 2 MB per song)')}</option>
+            <option value="128k">{tr('High · 128 kbps (about 4 MB per song)')}</option>
           </select>
         </label>
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
           <span className="text-[#bac9cd]">
-            {offlineTracks.length} {offlineTracks.length === 1 ? 'song' : 'songs'} downloaded · {downloadsMb.toFixed(1)} MB
+            {offlineTracks.length} {offlineTracks.length === 1 ? tr('song') : tr('songs')} {tr('downloaded')} · {downloadsMb.toFixed(1)} MB
           </span>
           <span className="flex gap-2">
-            <button type="button" onClick={() => goTo('/offline')} className={`${btn} bg-[#2a2a2c] text-white`}>Manage downloads</button>
+            <button type="button" onClick={() => goTo('/offline')} className={`${btn} bg-[#2a2a2c] text-white`}>{tr('Manage downloads')}</button>
             {offlineTracks.length > 0 && (
               <button
                 type="button"
@@ -249,7 +250,7 @@ export const SettingsView: React.FC = () => {
                 }}
                 className={`${btn} bg-red-500/15 text-red-300 border border-red-500/30`}
               >
-                Delete all
+                {tr('Delete all')}
               </button>
             )}
           </span>
@@ -257,8 +258,8 @@ export const SettingsView: React.FC = () => {
       </section>
 
       <section className={card} aria-labelledby="st-lang">
-        <h2 id="st-lang" className="font-bold text-white text-lg">Language</h2>
-        <select className={field} value={language} onChange={(e) => setLang(e.target.value as Language)} aria-label="App language">
+        <h2 id="st-lang" className="font-bold text-white text-lg">{tr('Language')}</h2>
+        <select className={field} value={language} onChange={(e) => setLang(e.target.value as Language)} aria-label={tr('App language')}>
           <option value="en">English</option>
           <option value="am">አማርኛ (Amharic)</option>
           <option value="om">Afaan Oromoo</option>
@@ -274,7 +275,7 @@ export const SettingsView: React.FC = () => {
             {(
               [
                 ['listener', 'Listener'],
-                ['artist', 'Artist Studio'],
+                ['artist', tr('Artist Studio')],
                 ['admin', 'Admin panel'],
               ] as const
             )
@@ -296,18 +297,18 @@ export const SettingsView: React.FC = () => {
 
       <section className={`${card} sm:flex sm:items-center sm:justify-between sm:space-y-0 gap-4`}>
         <div>
-          <p className="font-bold text-white text-sm">Help & support</p>
-          <p className="text-xs text-[#bac9cd] mt-0.5">Questions about your account, Pro or downloads? Ask the Zema team.</p>
+          <p className="font-bold text-white text-sm">{tr('Help & support')}</p>
+          <p className="text-xs text-[#bac9cd] mt-0.5">{tr('Questions about your account, Pro or downloads? Ask the Zema team.')}</p>
         </div>
         <button type="button" onClick={() => goTo('/support')} className={`${btn} border border-[#00ddfa]/50 text-[#00ddfa] whitespace-nowrap`}>
-          Contact support
+          {tr('Contact support')}
         </button>
       </section>
 
       <section className={`${card} sm:flex sm:items-center sm:justify-between sm:space-y-0 gap-4`}>
         <div>
-          <p className="font-bold text-white text-sm">Zema app</p>
-          <p className="text-xs text-[#bac9cd] mt-0.5">Install Zema on your phone or computer: it opens like an app and works offline with your downloads.</p>
+          <p className="font-bold text-white text-sm">{tr('Zema app')}</p>
+          <p className="text-xs text-[#bac9cd] mt-0.5">{tr('Install Zema on your phone or computer: it opens like an app and works offline with your downloads.')}</p>
         </div>
         <InstallAppButton />
       </section>
@@ -315,19 +316,19 @@ export const SettingsView: React.FC = () => {
       {signedIn && (
         <section className="border border-red-500/30 bg-red-500/5 rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <p className="font-bold text-red-300">Delete account</p>
-            <p className="text-xs text-red-200/70 mt-1">Permanently delete your account, playlists, likes and follows.</p>
+            <p className="font-bold text-red-300">{tr('Delete account')}</p>
+            <p className="text-xs text-red-200/70 mt-1">{tr('Permanently delete your account, playlists, likes and follows.')}</p>
           </div>
           <button type="button" onClick={() => setShowDelete(true)} className={`${btn} border border-red-400 text-red-300 hover:bg-red-500 hover:text-white whitespace-nowrap`}>
-            Delete account
+            {tr('Delete account')}
           </button>
         </section>
       )}
 
       <p className="text-xs text-[#859397] flex gap-4">
-        <a href="/terms" className="hover:text-[#00ddfa]">Terms of Service</a>
-        <a href="/privacy" className="hover:text-[#00ddfa]">Privacy Policy</a>
-        <a href="/copyright" className="hover:text-[#00ddfa]">Copyright</a>
+        <a href="/terms" className="hover:text-[#00ddfa]">{tr('Terms of Service')}</a>
+        <a href="/privacy" className="hover:text-[#00ddfa]">{tr('Privacy Policy')}</a>
+        <a href="/copyright" className="hover:text-[#00ddfa]">{tr('Copyright')}</a>
       </p>
       <DeleteAccountDialog open={showDelete} onClose={() => setShowDelete(false)} />
     </div>

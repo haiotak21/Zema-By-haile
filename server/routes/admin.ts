@@ -481,7 +481,7 @@ adminRouter.get(
       orderBy: { createdAt: 'desc' },
       take: Math.min(Number(req.query.limit) || 100, 500),
     });
-    res.json(users.map((u) => ({ ...toPublicUser(u), status: u.status })));
+    res.json(users.map((u) => ({ ...toPublicUser(u), status: u.status, twoStep: Boolean(u.totpEnabledAt) })));
   })
 );
 

@@ -1,4 +1,5 @@
 // Downloads: songs stored on this device. They play with no internet and use no data.
+import { tr } from '../utils/tr';
 import React, { useEffect, useState } from 'react';
 import { Download, Trash2, Play, Pause, HardDrive, WifiOff, Wifi } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
@@ -36,8 +37,8 @@ export const OfflineView: React.FC = () => {
     <div className="space-y-6 pb-28">
       <header className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl md:text-4xl font-extrabold text-white tracking-tight">Downloads</h1>
-          <p className="text-sm text-[#bac9cd] mt-1">Songs saved on this device play without internet and use no data.</p>
+          <h1 className="text-3xl md:text-4xl font-extrabold text-white tracking-tight">{tr('Downloads')}</h1>
+          <p className="text-sm text-[#bac9cd] mt-1">{tr('Songs saved on this device play without internet and use no data.')}</p>
         </div>
         <div className="flex items-center gap-2">
           <InstallAppButton />
@@ -47,7 +48,7 @@ export const OfflineView: React.FC = () => {
               onClick={() => playSong(songs[0], songs)}
               className="flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#00ddfa] text-[#001f25] font-bold text-sm cursor-pointer"
             >
-              <Play className="w-4 h-4 fill-current" /> Play all
+              <Play className="w-4 h-4 fill-current" /> {tr('Play all')}
             </button>
           )}
         </div>
@@ -61,26 +62,26 @@ export const OfflineView: React.FC = () => {
       >
         {offline ? <WifiOff className="w-4 h-4 flex-shrink-0" /> : <Wifi className="w-4 h-4 flex-shrink-0" />}
         {offline
-          ? "You're offline. Your downloaded songs still play."
-          : 'Tap the download button in the player to save the song that is playing.'}
+          ? tr("You're offline. Your downloaded songs still play.")
+          : tr('Tap the download button in the player to save the song that is playing.')}
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="bg-[#1c1b1d] border border-white/10 rounded-2xl p-4">
-          <p className="text-[11px] uppercase tracking-wider text-[#859397]">Downloaded songs</p>
+          <p className="text-[11px] uppercase tracking-wider text-[#859397]">{tr('Downloaded songs')}</p>
           <p className="text-2xl font-bold text-white mt-1">{tracks.length}</p>
         </div>
         <div className="bg-[#1c1b1d] border border-white/10 rounded-2xl p-4">
-          <p className="text-[11px] uppercase tracking-wider text-[#859397]">Space used</p>
+          <p className="text-[11px] uppercase tracking-wider text-[#859397]">{tr('Space used')}</p>
           <p className="text-2xl font-bold text-white mt-1">{mb(total)}</p>
         </div>
         <div className="bg-[#1c1b1d] border border-white/10 rounded-2xl p-4">
           <p className="text-[11px] uppercase tracking-wider text-[#859397] flex items-center gap-1">
-            <HardDrive className="w-3.5 h-3.5" /> Free for downloads
+            <HardDrive className="w-3.5 h-3.5" /> {tr('Free for downloads')}
           </p>
           <p className="text-2xl font-bold text-white mt-1">{storage ? mb(Math.max(0, storage.quota - storage.usage)) : '—'}</p>
           {persisted === false && tracks.length > 0 && (
-            <p className="text-[11px] text-[#859397] mt-1">Your browser may clear downloads if the phone runs out of space. Installing Zema helps keep them.</p>
+            <p className="text-[11px] text-[#859397] mt-1">{tr('Your browser may clear downloads if the phone runs out of space. Installing Zema helps keep them.')}</p>
           )}
         </div>
       </div>
@@ -88,7 +89,7 @@ export const OfflineView: React.FC = () => {
       {tracks.length === 0 ? (
         <div className="text-center py-16 border border-dashed border-white/10 rounded-2xl space-y-3">
           <Download className="w-10 h-10 mx-auto text-[#859397]" />
-          <p className="text-white font-semibold">No downloads yet</p>
+          <p className="text-white font-semibold">{tr('No downloads yet')}</p>
           <p className="text-sm text-[#bac9cd] max-w-sm mx-auto">
             While a song is playing, tap <strong>Download</strong> in the player. It's saved at a data-friendly quality, with its lyrics.
           </p>
@@ -118,7 +119,7 @@ export const OfflineView: React.FC = () => {
                   type="button"
                   onClick={() => removeDownload(t.song.id)}
                   aria-label={`Delete download of ${t.song.title}`}
-                  title="Delete download"
+                  title={tr('Delete download')}
                   className="w-10 h-10 rounded-full text-[#bac9cd] hover:text-red-300 hover:bg-red-500/10 flex items-center justify-center cursor-pointer"
                 >
                   <Trash2 className="w-4 h-4" />
@@ -133,17 +134,17 @@ export const OfflineView: React.FC = () => {
         <div className="flex justify-end">
           {confirmClear ? (
             <span className="flex items-center gap-2 text-sm">
-              <span className="text-[#bac9cd]">Delete all {tracks.length} downloads?</span>
+              <span className="text-[#bac9cd]">{tr('Delete all')} {tracks.length} downloads?</span>
               <button type="button" onClick={clearAll} className="px-3 py-1.5 rounded-full bg-red-500 text-white text-xs font-bold cursor-pointer">
-                Delete all
+                {tr('Delete all')}
               </button>
               <button type="button" onClick={() => setConfirmClear(false)} className="px-3 py-1.5 rounded-full bg-[#2a2a2c] text-xs font-bold cursor-pointer">
-                Cancel
+                {tr('Cancel')}
               </button>
             </span>
           ) : (
             <button type="button" onClick={() => setConfirmClear(true)} className="text-xs text-[#859397] hover:text-red-300 cursor-pointer">
-              Delete all downloads
+              {tr('Delete all downloads')}
             </button>
           )}
         </div>

@@ -1,3 +1,4 @@
+import { tr } from '../utils/tr';
 import { ProCheckoutModal } from '../components/ProCheckout';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
@@ -78,6 +79,9 @@ export const LandingView: React.FC<LandingViewProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmittingAuth, setIsSubmittingAuth] = useState(false);
   const [authError, setAuthError] = useState('');
+  // Second step of sign-in (staff with two-step login): which way they were signing in, and the code.
+  const [twoStep, setTwoStep] = useState<'password' | 'google' | null>(null);
+  const [code, setCode] = useState('');
 
   const handleEnterApp = () => {
     if (onLoginSuccess) {
@@ -91,10 +95,14 @@ export const LandingView: React.FC<LandingViewProps> = ({
     try {
       setIsSubmittingAuth(true);
       setAuthError('');
-      await loginWithGoogle();
+      const signedIn = await loginWithGoogle(twoStep === 'google' ? code : undefined);
+      setTwoStep(null);
+      setCode('');
       setShowAuthModal(null);
-      handleEnterApp();
+      if (signedIn.role === 'admin' || signedIn.role === 'superadmin') onNavigate?.('admin-panel');
+      else handleEnterApp();
     } catch (err: any) {
+      if (err?.code === 'TWO_STEP_REQUIRED') setTwoStep('google');
       setAuthError(err?.message || 'Google Sign In failed');
     } finally {
       setIsSubmittingAuth(false);
@@ -103,19 +111,22 @@ export const LandingView: React.FC<LandingViewProps> = ({
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (twoStep === 'google') return handleGoogleSignIn();
     try {
       setIsSubmittingAuth(true);
       setAuthError('');
       if (showAuthModal === 'login') {
         if (!authEmail.trim()) {
-          setAuthError('Please enter your email or phone number');
+          setAuthError(tr('Please enter your email or phone number'));
           return;
         }
         if (!authPassword) {
-          setAuthError('Please enter your password');
+          setAuthError(tr('Please enter your password'));
           return;
         }
-        const signedIn = await login(authEmail.trim(), authPassword);
+        const signedIn = await login(authEmail.trim(), authPassword, twoStep ? code : undefined);
+        setTwoStep(null);
+        setCode('');
         // Route staff by the role the server returned — never by email address.
         if (signedIn.role === 'admin' || signedIn.role === 'superadmin') {
           setShowAuthModal(null);
@@ -126,11 +137,11 @@ export const LandingView: React.FC<LandingViewProps> = ({
         }
       } else {
         if (!authName.trim() || (!authEmail.trim() && !authPhone.trim())) {
-          setAuthError('Please enter your name and email or phone');
+          setAuthError(tr('Please enter your name and email or phone'));
           return;
         }
         if (authPassword.length < 8) {
-          setAuthError('Password must be at least 8 characters');
+          setAuthError(tr('Password must be at least 8 characters'));
           return;
         }
         await register(authName.trim(), authEmail.trim(), authPhone.trim(), authPassword);
@@ -138,6 +149,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
       setShowAuthModal(null);
       handleEnterApp();
     } catch (err: any) {
+      if (err?.code === 'TWO_STEP_REQUIRED') setTwoStep('password');
       // Stay on the form and show the reason (wrong password, email taken, ...).
       setAuthError(err?.message || 'Authentication error');
     } finally {
@@ -200,24 +212,24 @@ export const LandingView: React.FC<LandingViewProps> = ({
   // (Artist share = ARTIST_REVENUE_SHARE_PERCENT on the server; update the text if that changes.)
   const faqs = [
     {
-      q: 'How much data does Zema use?',
-      a: 'You choose. 32 kbps uses about 14 MB per hour, 64 kbps about 28 MB and 128 kbps about 56 MB. On Auto, Zema picks the quality from your connection and steps down instead of stopping when the network is slow. Data Saver keeps everything at 32 kbps.',
+      q: tr('How much data does Zema use?'),
+      a: tr('You choose. 32 kbps uses about 14 MB per hour, 64 kbps about 28 MB and 128 kbps about 56 MB. On Auto, Zema picks the quality from your connection and steps down instead of stopping when the network is slow. Data Saver keeps everything at 32 kbps.'),
     },
     {
-      q: 'Is Zema free?',
-      a: 'Yes. Listening, downloads for offline, playlists and likes are free, with no ads. Zema Pro is optional.',
+      q: tr('Is Zema free?'),
+      a: tr('Yes. Listening, downloads for offline, playlists and likes are free, with no ads. Zema Pro is optional.'),
     },
     {
-      q: 'How do I pay for Pro?',
-      a: 'Through Chapa, with Telebirr, CBE Birr, M-Pesa or a bank card. Pro does not renew automatically: you pay again when you want more time.',
+      q: tr('How do I pay for Pro?'),
+      a: tr('Through Chapa, with Telebirr, CBE Birr, M-Pesa or a bank card. Pro does not renew automatically: you pay again when you want more time.'),
     },
     {
-      q: 'How are artists paid?',
-      a: 'Each month 70% of Zema Pro revenue goes to artists, split by how many times their songs were played that month. Artists are paid to their bank account or telebirr.',
+      q: tr('How are artists paid?'),
+      a: tr('Each month 70% of Zema Pro revenue goes to artists, split by how many times their songs were played that month. Artists are paid to their bank account or telebirr.'),
     },
     {
-      q: 'Do I need to install an app?',
-      a: 'No. Zema works in your browser. On Android or iPhone you can add it to your home screen so it opens like an app.',
+      q: tr('Do I need to install an app?'),
+      a: tr('No. Zema works in your browser. On Android or iPhone you can add it to your home screen so it opens like an app.'),
     },
   ];
 
@@ -245,7 +257,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   : 'text-[#bac9cd] hover:text-[#00daf6]'
                 }`}
             >
-              Discover
+              {tr('Discover')}
             </button>
             <button
               onClick={() => setActiveTab('trending')}
@@ -254,7 +266,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   : 'text-[#bac9cd] hover:text-[#00daf6]'
                 }`}
             >
-              Trending
+              {tr('Trending')}
             </button>
             <button
               onClick={() => setActiveTab('library')}
@@ -263,7 +275,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   : 'text-[#bac9cd] hover:text-[#00daf6]'
                 }`}
             >
-              Library
+              {tr('Library')}
             </button>
             <button
               onClick={() => setActiveTab('premium')}
@@ -272,37 +284,45 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   : 'text-[#bac9cd] hover:text-[#00daf6]'
                 }`}
             >
-              Premium
+              {tr('Premium')}
             </button>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1 md:gap-3">
             {user ? (
               <button
                 onClick={handleEnterApp}
                 className="bg-[#00ddfa] text-[#001f25] px-6 py-2 rounded-full font-bold text-sm hover:scale-105 transition-all shadow-[0_0_20px_rgba(0,218,246,0.2)] cursor-pointer flex items-center gap-2"
               >
-                <span>Enter Player</span>
+                <span>{tr('Enter Player')}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             ) : (
               <>
                 <button
                   onClick={() => setShowAuthModal('login')}
-                  className="hidden md:block px-4 py-2 text-[#aef0ff] font-bold active:opacity-80 transition-all cursor-pointer hover:text-[#00daf6]"
+                  className="px-2 md:px-4 py-2 text-sm md:text-base whitespace-nowrap text-[#aef0ff] font-bold active:opacity-80 transition-all cursor-pointer hover:text-[#00daf6]"
                 >
-                  Sign In
+                  {tr('Sign In')}
                 </button>
                 <button
                   onClick={() => setShowAuthModal('signup')}
                   className="bg-[#00ddfa] text-[#001f25] px-6 py-2 rounded-full font-bold text-sm active:scale-95 transition-all shadow-lg shadow-[#00ddfa]/20 hover:brightness-110 cursor-pointer"
                 >
-                  Sign Up
+                  {tr('Sign Up')}
                 </button>
               </>
             )}
           </div>
         </nav>
+        {/* Phones: the same tabs as a row under the header */}
+        <div className="md:hidden grid grid-cols-4 border-t border-white/5">
+          {(['discover', 'trending', 'library', 'premium'] as const).map((id) => (
+            <button key={id} type="button" onClick={() => setActiveTab(id)} aria-current={activeTab === id ? 'page' : undefined} className={`h-11 text-sm font-semibold cursor-pointer ${activeTab === id ? 'text-[#00daf6] border-b-2 border-[#00daf6]' : 'text-[#bac9cd]'}`}>
+              {{ discover: tr('Discover'), trending: tr('Trending'), library: tr('Library'), premium: tr('Premium') }[id]}
+            </button>
+          ))}
+        </div>
       </header>
 
       {/* ========================================== */}
@@ -329,11 +349,10 @@ export const LandingView: React.FC<LandingViewProps> = ({
 
               <div className="relative z-20 text-center px-6 max-w-4xl mx-auto">
                 <h1 className="text-4xl md:text-6xl font-extrabold text-white mb-6 leading-tight tracking-tight">
-                  Experience the <span className="text-[#00ddfa]">Soul of Ethiopia.</span>
+                  {tr('Experience the')} <span className="text-[#00ddfa]">{tr('Soul of Ethiopia.')}</span>
                 </h1>
                 <p className="text-base md:text-lg text-[#bac9cd] mb-10 max-w-2xl mx-auto opacity-90 leading-relaxed">
-                  Music streaming made for Ethiopia: clear sound that is careful with your data.
-                  Free to listen, in English, Amharic, Afaan Oromoo and Tigrinya.
+                  {tr('Music streaming made for Ethiopia: clear sound that is careful with your data. Free to listen, in English and Amharic.')}
                 </p>
 
                 <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
@@ -345,14 +364,14 @@ export const LandingView: React.FC<LandingViewProps> = ({
                     className="w-full sm:w-auto bg-[#00ddfa] text-[#001f25] px-8 py-4 rounded-full font-bold text-lg hover:brightness-110 transition-all shadow-[0_0_25px_rgba(0,218,246,0.3)] flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <PlayCircle className="w-6 h-6" />
-                    <span>Start Listening Free</span>
+                    <span>{tr('Start Listening Free')}</span>
                   </button>
                   <button
                     onClick={handleEnterApp}
                     className="w-full sm:w-auto border border-[#00daf6] text-[#00daf6] px-8 py-4 rounded-full font-bold text-lg hover:bg-[#00daf6]/10 transition-all flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <Download className="w-5 h-5" />
-                    <span>Open Web App</span>
+                    <span>{tr('Open Web App')}</span>
                   </button>
                 </div>
               </div>
@@ -367,7 +386,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
             <section className="py-20 px-6 max-w-7xl mx-auto">
               <div className="text-center mb-16">
                 <h2 className="text-2xl md:text-3xl font-extrabold text-white mb-4">
-                  Built for the Ethiopian Rhythm
+                  {tr('Built for the Ethiopian Rhythm')}
                 </h2>
                 <div className="w-20 h-1 bg-[#00daf6] mx-auto rounded-full" />
               </div>
@@ -378,17 +397,16 @@ export const LandingView: React.FC<LandingViewProps> = ({
                     <div className="w-12 h-12 bg-[#00daf6]/10 rounded-xl flex items-center justify-center mb-6 text-[#00daf6]">
                       <Zap className="w-6 h-6" />
                     </div>
-                    <h3 className="text-2xl font-bold text-white mb-3">Low-Data Optimization</h3>
+                    <h3 className="text-2xl font-bold text-white mb-3">{tr('Low-Data Optimization')}</h3>
                     <p className="text-[#bac9cd] leading-relaxed text-sm md:text-base">
-                      Choose your quality: 32 kbps uses only about 14 MB an hour. On Auto, Zema follows your
-                      connection and steps down instead of stopping when the network is slow.
+                      {tr('Choose your quality: 32 kbps uses only about 14 MB an hour. On Auto, Zema follows your connection and steps down instead of stopping when the network is slow.')}
                     </p>
                   </div>
                   <button
                     onClick={() => setActiveTab('premium')}
                     className="mt-8 flex items-center text-[#00daf6] font-bold gap-2 group-hover:translate-x-2 transition-transform cursor-pointer text-sm"
                   >
-                    <span>What's free and what's Pro</span>
+                    <span>{tr("What's free and what's Pro")}</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>
@@ -397,10 +415,9 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   <div className="w-12 h-12 bg-[#00daf6]/10 rounded-xl flex items-center justify-center mb-6 text-[#00daf6]">
                     <Download className="w-6 h-6" />
                   </div>
-                  <h3 className="text-xl font-bold text-white mb-3">Offline Mode</h3>
+                  <h3 className="text-xl font-bold text-white mb-3">{tr('Offline Mode')}</h3>
                   <p className="text-[#bac9cd] text-sm leading-relaxed">
-                    Download songs to your phone or computer and listen without internet or data. Free for
-                    everyone.
+                    {tr('Download songs to your phone or computer and listen without internet or data. Free for everyone.')}
                   </p>
                 </div>
 
@@ -408,10 +425,9 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   <div className="w-12 h-12 bg-[#00daf6]/10 rounded-xl flex items-center justify-center mb-6 text-[#00daf6]">
                     <Globe className="w-6 h-6" />
                   </div>
-                  <h3 className="text-xl font-bold text-white mb-3">Amharic &amp; Local Languages</h3>
+                  <h3 className="text-xl font-bold text-white mb-3">{tr('Amharic & Local Languages')}</h3>
                   <p className="text-[#bac9cd] text-sm leading-relaxed">
-                    Use Zema in English, Amharic, Afaan Oromoo or Tigrinya. Search finds songs whether you type in
-                    Ge'ez or Latin letters, even with spelling mistakes.
+                    {tr("Use Zema in English or Amharic, with the main menus also in Afaan Oromoo and Tigrinya. Search finds songs whether you type in Ge'ez or Latin letters, even with spelling mistakes.")}
                   </p>
                 </div>
 
@@ -420,16 +436,15 @@ export const LandingView: React.FC<LandingViewProps> = ({
                     <div className="w-12 h-12 bg-[#00daf6]/10 rounded-xl flex items-center justify-center mb-6 text-[#00daf6]">
                       <Mic2 className="w-6 h-6" />
                     </div>
-                    <h3 className="text-2xl font-bold text-white mb-3">Artist Studio</h3>
+                    <h3 className="text-2xl font-bold text-white mb-3">{tr('Artist Studio')}</h3>
                     <p className="text-[#bac9cd] text-sm leading-relaxed">
-                      Upload your songs, add lyrics, and see your plays and earnings. Artists get 70% of Pro
-                      revenue, split by plays, paid to a bank account or telebirr.
+                      {tr('Upload your songs, add lyrics, and see your plays and earnings. Artists get 70% of Pro revenue, split by plays, paid to a bank account or telebirr.')}
                     </p>
                     <button
                       onClick={() => navToApp('artist-studio')}
                       className="mt-4 px-4 py-2 bg-[#00ddfa]/10 text-[#00ddfa] border border-[#00ddfa]/30 rounded-xl font-bold text-xs hover:bg-[#00ddfa] hover:text-black transition-all cursor-pointer"
                     >
-                      Explore Studio
+                      {tr('Explore Studio')}
                     </button>
                   </div>
                   <div className="w-full md:w-48 aspect-square rounded-xl bg-[#353437] flex items-center justify-center overflow-hidden shrink-0 border border-white/10 shadow-lg">
@@ -451,22 +466,22 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 <div className="flex justify-between items-end mb-10">
                   <div>
                     <h2 className="text-2xl md:text-3xl font-extrabold text-white mb-2">
-                      Popular on Zema
+                      {tr('Popular on Zema')}
                     </h2>
-                    <p className="text-sm text-[#bac9cd]">The most played songs right now.</p>
+                    <p className="text-sm text-[#bac9cd]">{tr('The most played songs right now.')}</p>
                   </div>
                   <div className="flex gap-2">
                     <button
                       onClick={() => handleScroll('left')}
                       className="w-10 h-10 rounded-full border border-white/10 flex items-center justify-center text-white hover:bg-white/10 transition-all cursor-pointer"
-                      title="Previous"
+                      title={tr('Previous')}
                     >
                       <ChevronLeft className="w-5 h-5" />
                     </button>
                     <button
                       onClick={() => handleScroll('right')}
                       className="w-10 h-10 rounded-full border border-white/10 flex items-center justify-center text-white hover:bg-white/10 transition-all cursor-pointer"
-                      title="Next"
+                      title={tr('Next')}
                     >
                       <ChevronRight className="w-5 h-5" />
                     </button>
@@ -513,11 +528,10 @@ export const LandingView: React.FC<LandingViewProps> = ({
             <section className="py-16 px-6 relative overflow-hidden">
               <div className="relative z-10 text-center max-w-4xl mx-auto py-16 bg-[#201f22]/80 backdrop-blur-2xl rounded-3xl border border-[#00daf6]/20 shadow-2xl px-6">
                 <h2 className="text-3xl md:text-5xl font-extrabold text-white mb-6">
-                  Join the Zema Community.
+                  {tr('Join the Zema Community.')}
                 </h2>
                 <p className="text-sm md:text-base text-[#bac9cd] mb-8 max-w-xl mx-auto leading-relaxed">
-                  Start with the music that defines a nation. Free to listen, with Zema Pro for those who
-                  want to give more back to artists.
+                  {tr('Start with the music that defines a nation. Free to listen, with Zema Pro for those who want to give more back to artists.')}
                 </p>
                 <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
                   <button
@@ -527,10 +541,10 @@ export const LandingView: React.FC<LandingViewProps> = ({
                     }}
                     className="w-full sm:w-auto bg-[#00ddfa] text-[#001f25] px-10 py-4 rounded-full font-extrabold text-lg hover:scale-105 transition-all shadow-[0_0_25px_rgba(0,218,246,0.3)] cursor-pointer"
                   >
-                    Get Started Now
+                    {tr('Get Started Now')}
                   </button>
                 </div>
-                <p className="mt-6 text-xs text-[#859397]">Works in the browser on Android, iPhone and computers.</p>
+                <p className="mt-6 text-xs text-[#859397]">{tr('Works in the browser on Android, iPhone and computers.')}</p>
               </div>
             </section>
           </div>
@@ -542,7 +556,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
         {activeTab === 'trending' && (
           <div className="max-w-7xl mx-auto px-6 py-10 space-y-12">
             {topSongs.length === 0 ? (
-              <p className="py-24 text-center text-[#bac9cd]">No songs have been published yet. Check back soon.</p>
+              <p className="py-24 text-center text-[#bac9cd]">{tr('No songs have been published yet. Check back soon.')}</p>
             ) : (
               <>
                 {/* #1 song */}
@@ -553,11 +567,11 @@ export const LandingView: React.FC<LandingViewProps> = ({
                     <img src={topSongs[0].coverUrl} alt="" className="w-40 h-40 md:w-56 md:h-56 rounded-2xl object-cover shadow-2xl border border-white/10" />
                     <div className="space-y-3">
                       <span className="inline-block px-3.5 py-1 bg-[#aef0ff] text-[#001f25] font-mono text-xs font-bold rounded-full uppercase tracking-wider">
-                        Most played on Zema
+                        {tr('Most played on Zema')}
                       </span>
                       <h1 className="text-3xl md:text-5xl font-extrabold text-white leading-tight tracking-tight">{topSongs[0].title}</h1>
                       <p className="text-[#bac9cd]">
-                        {topSongs[0].artistName} · {(topSongs[0].playCount || 0).toLocaleString()} plays
+                        {topSongs[0].artistName} · {(topSongs[0].playCount || 0).toLocaleString()} {tr('plays')}
                       </p>
                       <div className="flex flex-wrap gap-3 pt-2">
                         <button
@@ -565,7 +579,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                           className="flex items-center gap-2 bg-[#00ddfa] text-[#001f25] px-8 py-3.5 rounded-full font-extrabold text-sm hover:scale-105 transition-all cursor-pointer"
                         >
                           <Play className="w-5 h-5 fill-current" />
-                          <span>Play the chart</span>
+                          <span>{tr('Play the chart')}</span>
                         </button>
                         {!user && (
                           <button
@@ -573,7 +587,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                             className="flex items-center gap-2 border border-[#859397]/60 text-white px-8 py-3.5 rounded-full font-bold text-sm hover:bg-white/10 transition-colors cursor-pointer"
                           >
                             <Plus className="w-5 h-5" />
-                            <span>Sign up free</span>
+                            <span>{tr('Sign up free')}</span>
                           </button>
                         )}
                       </div>
@@ -585,15 +599,15 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   {/* Chart */}
                   <section className="lg:col-span-2 space-y-4">
                     <div>
-                      <h2 className="text-2xl font-bold text-[#aef0ff] tracking-tight">Top songs</h2>
-                      <p className="text-sm text-[#bac9cd] mt-1">Ranked by plays on Zema.</p>
+                      <h2 className="text-2xl font-bold text-[#aef0ff] tracking-tight">{tr('Top songs')}</h2>
+                      <p className="text-sm text-[#bac9cd] mt-1">{tr('Ranked by plays on Zema.')}</p>
                     </div>
                     <div className="bg-[#201f22]/60 border border-[#859397]/20 rounded-xl overflow-hidden">
                       <div className="grid grid-cols-12 px-6 py-3 border-b border-[#3b494c]/30 font-mono text-xs text-[#bac9cd]">
                         <div className="col-span-1">#</div>
-                        <div className="col-span-7 md:col-span-6">TRACK</div>
-                        <div className="col-span-3 hidden md:block text-right">PLAYS</div>
-                        <div className="col-span-4 md:col-span-2 text-right">TIME</div>
+                        <div className="col-span-7 md:col-span-6">{tr('TRACK')}</div>
+                        <div className="col-span-3 hidden md:block text-right">{tr('PLAYS')}</div>
+                        <div className="col-span-4 md:col-span-2 text-right">{tr('TIME')}</div>
                       </div>
                       {topSongs.slice(0, 20).map((s, i) => {
                         const here = currentSong?.id === s.id;
@@ -626,7 +640,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
 
                   {/* Artists */}
                   <section className="space-y-4">
-                    <h3 className="text-xl font-bold text-white tracking-tight">Top artists</h3>
+                    <h3 className="text-xl font-bold text-white tracking-tight">{tr('Top artists')}</h3>
                     <div className="space-y-3">
                       {topArtists.map((a) => (
                         <a
@@ -639,7 +653,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                             <p className="font-bold text-white truncate group-hover:text-[#00ddfa]">{a.stageName}</p>
                             <p className="text-xs text-[#bac9cd] truncate">
                               {a.genre ? `${a.genre} · ` : ''}
-                              {(a.totalPlays || 0).toLocaleString()} plays
+                              {(a.totalPlays || 0).toLocaleString()} {tr('plays')}
                             </p>
                           </div>
                         </a>
@@ -658,27 +672,27 @@ export const LandingView: React.FC<LandingViewProps> = ({
         {activeTab === 'library' && (
           <div className="max-w-7xl mx-auto px-6 py-16 space-y-16">
             <section className="text-center max-w-3xl mx-auto">
-              <span className="text-xs uppercase tracking-widest text-[#00ddfa] font-mono mb-4 block font-bold">Your library</span>
+              <span className="text-xs uppercase tracking-widest text-[#00ddfa] font-mono mb-4 block font-bold">{tr('Your library')}</span>
               <h1 className="text-4xl md:text-6xl font-extrabold mb-6 leading-tight text-white tracking-tight">
-                Keep the songs <span className="bg-gradient-to-r from-[#aef0ff] to-[#00daf6] bg-clip-text text-transparent">you love</span>
+                {tr('Keep the songs')} <span className="bg-gradient-to-r from-[#aef0ff] to-[#00daf6] bg-clip-text text-transparent">{tr('you love')}</span>
               </h1>
               <p className="text-base text-[#bac9cd] mb-10 max-w-xl mx-auto leading-relaxed">
-                Like songs, make playlists and download music to play without internet. All free, on any phone or computer.
+                {tr('Like songs, make playlists and download music to play without internet. All free, on any phone or computer.')}
               </p>
               <button
                 onClick={() => (user ? handleEnterApp() : setShowAuthModal('signup'))}
                 className="px-8 py-4 bg-[#00ddfa] text-[#001f25] font-bold rounded-xl hover:bg-[#00daf6] transition-all active:scale-95 text-sm cursor-pointer"
               >
-                {user ? 'Open my library' : 'Create a free account'}
+                {user ? tr('Open my library') : tr('Create a free account')}
               </button>
             </section>
 
             <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {[
-                { icon: Heart, title: 'Liked songs', text: 'Tap ♥ in the player and the song is saved to your Liked songs, on every device you sign in to.' },
-                { icon: Layers, title: 'Your playlists', text: 'Make as many playlists as you like, add songs straight from the player, rename them or remove songs any time.' },
-                { icon: WifiOff, title: 'Offline downloads', text: 'Download songs to your phone or computer and play them with no internet and no data. Choose the download quality to save space.' },
-                { icon: Wifi, title: 'Data saving', text: 'Pick 32, 64, 128 or 192 kbps, or leave it on Auto and Zema follows your connection. 32 kbps is about 14 MB per hour.' },
+                { icon: Heart, title: tr('Liked songs'), text: tr('Tap ♥ in the player and the song is saved to your Liked songs, on every device you sign in to.') },
+                { icon: Layers, title: tr('Your playlists'), text: tr('Make as many playlists as you like, add songs straight from the player, rename them or remove songs any time.') },
+                { icon: WifiOff, title: tr('Offline downloads'), text: tr('Download songs to your phone or computer and play them with no internet and no data. Choose the download quality to save space.') },
+                { icon: Wifi, title: tr('Data saving'), text: tr('Pick 32, 64, 128 or 192 kbps, or leave it on Auto and Zema follows your connection. 32 kbps is about 14 MB per hour.') },
               ].map(({ icon: Icon, title, text }) => (
                 <div key={title} className="bg-[#201f22]/60 border border-[#a2eeff]/10 hover:border-[#00ddfa]/40 rounded-3xl p-8 transition-all">
                   <Icon className="text-[#00ddfa] w-9 h-9 mb-4" />
@@ -698,13 +712,13 @@ export const LandingView: React.FC<LandingViewProps> = ({
             <div className="text-center max-w-3xl mx-auto space-y-4">
               <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#00ddfa]/10 border border-[#00ddfa]/30 text-[#00ddfa] text-xs font-bold uppercase tracking-wider">
                 <Crown className="w-4 h-4" />
-                <span>Zema Pro</span>
+                <span>{tr('Zema Pro')}</span>
               </div>
               <h1 className="text-3xl md:text-5xl font-extrabold text-white tracking-tight leading-tight">
-                Listening is free. <span className="text-[#00ddfa]">Pro pays the artists.</span>
+                {tr('Listening is free.')} <span className="text-[#00ddfa]">{tr('Pro pays the artists.')}</span>
               </h1>
               <p className="text-sm md:text-base text-[#bac9cd] leading-relaxed">
-                70% of Pro money goes to Zema's artists, shared by how often their songs are played. Pay with Telebirr, CBE Birr, M-Pesa or a card. Pro never renews by itself.
+                {tr("70% of Pro money goes to Zema's artists, shared by how often their songs are played. Pay with Telebirr, CBE Birr, M-Pesa or a card. Pro never renews by itself.")}
               </p>
             </div>
 
@@ -712,10 +726,10 @@ export const LandingView: React.FC<LandingViewProps> = ({
               {/* Free */}
               <div className="bg-[#201f22]/60 border border-white/10 rounded-3xl p-8 flex flex-col justify-between gap-8">
                 <div className="space-y-4">
-                  <h3 className="text-xl font-bold text-white">Free</h3>
-                  <div className="text-3xl font-extrabold text-white">0 ETB</div>
+                  <h3 className="text-xl font-bold text-white">{tr('Free')}</h3>
+                  <div className="text-3xl font-extrabold text-white">{tr('0 ETB')}</div>
                   <ul className="space-y-3 pt-4 border-t border-white/10 text-sm text-[#bac9cd]">
-                    {['Every song on Zema', 'Up to 192 kbps quality', 'Offline downloads', 'Playlists and likes', 'No ads'].map((f) => (
+                    {[tr('Every song on Zema'), tr('Up to 192 kbps quality'), tr('Offline downloads'), tr('Playlists and likes'), tr('No ads')].map((f) => (
                       <li key={f} className="flex items-center gap-2">
                         <Check className="w-4 h-4 text-emerald-400 shrink-0" />
                         <span>{f}</span>
@@ -727,14 +741,14 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   onClick={() => (user ? handleEnterApp() : setShowAuthModal('signup'))}
                   className="w-full py-3 bg-[#131315] hover:bg-white/10 text-white font-bold text-sm rounded-xl border border-white/10 cursor-pointer"
                 >
-                  {user ? 'Start listening' : 'Sign up free'}
+                  {user ? tr('Start listening') : tr('Sign up free')}
                 </button>
               </div>
 
               {/* Pro monthly / yearly */}
               {[
-                { id: 'pro_monthly' as const, name: 'Pro · Monthly', p: monthly, per: '30 days', featured: false },
-                { id: 'pro_yearly' as const, name: 'Pro · Yearly', p: yearly, per: '365 days', featured: true },
+                { id: 'pro_monthly' as const, name: tr('Pro · Monthly'), p: monthly, per: tr('30 days'), featured: false },
+                { id: 'pro_yearly' as const, name: tr('Pro · Yearly'), p: yearly, per: tr('365 days'), featured: true },
               ].map(({ id, name, p, per, featured }) => (
                 <div
                   key={id}
@@ -744,7 +758,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 >
                   {featured && yearlySaving > 0 && (
                     <div className="absolute top-0 right-0 bg-[#00ddfa] text-[#001f25] text-[10px] uppercase font-extrabold px-4 py-1.5 rounded-bl-2xl">
-                      Save {yearlySaving}%
+                      {tr('Save {n}%', { n: yearlySaving })}
                     </div>
                   )}
                   <div className="space-y-4">
@@ -753,7 +767,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                       {price(p)} <span className="text-xs font-normal text-[#bac9cd]">/ {per}</span>
                     </div>
                     <ul className="space-y-3 pt-4 border-t border-white/10 text-sm text-white">
-                      {['Everything in Free', '70% of your payment goes to artists', 'AI music studio (coming soon)', 'Live Voice (coming soon)', 'No automatic renewal'].map((f) => (
+                      {[tr('Everything in Free'), tr('70% of your payment goes to artists'), tr('AI music studio (coming soon)'), tr('Live Voice (coming soon)'), tr('No automatic renewal')].map((f) => (
                         <li key={f} className="flex items-center gap-2">
                           <Check className="w-4 h-4 text-[#00ddfa] shrink-0" />
                           <span>{f}</span>
@@ -768,7 +782,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                       featured ? 'bg-[#00ddfa] text-[#001f25] hover:brightness-110' : 'bg-[#131315] text-white border border-white/10 hover:bg-[#00ddfa] hover:text-[#001f25]'
                     }`}
                   >
-                    Get {name}
+                    {tr('Get {name}', { name })}
                   </button>
                 </div>
               ))}
@@ -778,7 +792,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
             <div className="max-w-3xl mx-auto space-y-6">
               <h2 className="text-2xl font-bold text-white text-center flex items-center justify-center gap-2">
                 <HelpCircle className="w-5 h-5 text-[#00ddfa]" />
-                <span>Frequently asked questions</span>
+                <span>{tr('Frequently asked questions')}</span>
               </h2>
               <div className="space-y-3">
                 {faqs.map((faq, idx) => (
@@ -815,79 +829,79 @@ export const LandingView: React.FC<LandingViewProps> = ({
               <span className="text-xl font-bold text-[#00daf6]">Zema</span>
             </div>
             <p className="text-[#bac9cd] text-xs leading-relaxed">
-              Ethiopian music streaming that pays artists fairly and is careful with your data.
+              {tr('Ethiopian music streaming that pays artists fairly and is careful with your data.')}
             </p>
           </div>
 
           <div className="flex flex-col gap-2">
-            <h4 className="font-bold text-white text-sm mb-2">Platform</h4>
+            <h4 className="font-bold text-white text-sm mb-2">{tr('Platform')}</h4>
             <button
               onClick={() => setActiveTab('discover')}
               className="text-left text-[#bac9cd] hover:text-[#00daf6] text-xs transition-colors cursor-pointer"
             >
-              Discover
+              {tr('Discover')}
             </button>
             <button
               onClick={() => setActiveTab('trending')}
               className="text-left text-[#bac9cd] hover:text-[#00daf6] text-xs transition-colors cursor-pointer"
             >
-              Trending
+              {tr('Trending')}
             </button>
             <button
               onClick={() => setActiveTab('library')}
               className="text-left text-[#bac9cd] hover:text-[#00daf6] text-xs transition-colors cursor-pointer"
             >
-              Library
+              {tr('Library')}
             </button>
             <button
               onClick={() => setActiveTab('premium')}
               className="text-left text-[#bac9cd] hover:text-[#00daf6] text-xs transition-colors cursor-pointer"
             >
-              Premium Plans
+              {tr('Premium Plans')}
             </button>
           </div>
 
           <div className="flex flex-col gap-2">
-            <h4 className="font-bold text-white text-sm mb-2">For Artists</h4>
+            <h4 className="font-bold text-white text-sm mb-2">{tr('For Artists')}</h4>
             <button
               onClick={() => (onStartArtistOnboarding ? onStartArtistOnboarding() : navToApp('artist-onboarding'))}
               className="text-left text-[#bac9cd] hover:text-[#00daf6] text-xs transition-colors cursor-pointer"
             >
-              Become an artist
+              {tr('Become an artist')}
             </button>
             <button
               onClick={() => navToApp('artist-studio')}
               className="text-left text-[#bac9cd] hover:text-[#00daf6] text-xs transition-colors cursor-pointer"
             >
-              Artist Studio
+              {tr('Artist Studio')}
             </button>
             <button
               onClick={() => navToApp('support')}
               className="text-left text-[#bac9cd] hover:text-[#00daf6] text-xs transition-colors cursor-pointer"
             >
-              Help &amp; support
+              {tr('Help & support')}
             </button>
           </div>
 
           <div className="flex flex-col gap-2">
-            <h4 className="font-bold text-white text-sm mb-2">Legal</h4>
+            <h4 className="font-bold text-white text-sm mb-2">{tr('Legal')}</h4>
             <button
               onClick={() => navToApp('privacy')}
               className="text-left text-[#bac9cd] hover:text-[#00daf6] text-xs transition-colors cursor-pointer"
             >
-              Privacy Policy
+              {tr('Privacy Policy')}
             </button>
             <button
               onClick={() => navToApp('terms')}
               className="text-left text-[#bac9cd] hover:text-[#00daf6] text-xs transition-colors cursor-pointer"
             >
-              Terms of Service
+              {tr('Terms of Service')}
             </button>
             <button
               onClick={() => navToApp('copyright')}
               className="text-left text-[#bac9cd] hover:text-[#00daf6] text-xs transition-colors cursor-pointer"
             >
-              Copyright
+              {tr('Copyright')}
             </button>
           </div>
         </div>
@@ -917,7 +931,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
               {/* Close Button (inside the card so it's always reachable) */}
               <button
                 onClick={() => setShowAuthModal(null)}
-                aria-label="Close"
+                aria-label={tr('Close')}
                 className="absolute top-3 right-3 w-8 h-8 flex items-center justify-center rounded-full text-[#bac9cd] hover:text-[#00daf6] hover:bg-white/5 transition-colors cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[22px]">close</span>
@@ -930,11 +944,11 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   src="https://lh3.googleusercontent.com/aida-public/AB6AXuA-2c86O9Qeobt607xCOsetHQ5C5QXBiTW9ZJwLvSYj_bNy06hUoE8qQUhIkd5yMN7Jx6WlFD2lzk-tSgZYdDARZlk1JxV4ZFgT2WlwWqP6IO_sd1bavPV1nRA5KXBH59RL0mZ0MwQD-8oKzh6fkJ-TvkmEtydvKkUT-tvjxZfx44rmJSeltH0cXqbmisGOckDMXsuBROUENH3elPYj-frvFF_WbKpmE9Upi0YJiZQ-XHQ-aJNZ9Cf16ojB013nCaxqY8JrQJ584f8"
                 />
                 <h1 className="text-lg font-bold text-[#e5e1e4] mb-1 text-center">
-                  {showAuthModal === 'login' ? 'Sign In to Zema' : 'Create your Zema account'}
+                  {showAuthModal === 'login' ? tr('Sign In to Zema') : tr('Create your Zema account')}
                 </h1>
                 <p className="text-sm text-[#bac9cd] text-center">
                   {showAuthModal === 'login'
-                    ? 'Enter your details to access your library'
+                    ? tr('Enter your details to access your library')
                     : 'Experience music like never before'}
                 </p>
               </div>
@@ -951,7 +965,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 {showAuthModal === 'signup' && (
                   <div className="space-y-1">
                     <label className="font-label-sm text-label-sm text-[#bac9cd] uppercase tracking-wider ml-1 block">
-                      FULL NAME
+                      {tr('FULL NAME')}
                     </label>
                     <div className="relative group primary-glow">
                       <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-[#859397] group-focus-within:text-[#00DDFA] transition-colors">
@@ -991,7 +1005,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 <div className="space-y-1">
                   <div className="flex justify-between items-center mb-1">
                     <label className="font-label-sm text-label-sm text-[#bac9cd] uppercase tracking-wider ml-1">
-                      PASSWORD
+                      {tr('PASSWORD')}
                     </label>
                     {showAuthModal === 'login' && (
                       <button
@@ -1002,7 +1016,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                         }}
                         className="font-label-sm text-label-sm text-[#00DDFA] hover:underline cursor-pointer"
                       >
-                        Forgot password?
+                        {tr('Forgot password?')}
                       </button>
                     )}
                   </div>
@@ -1029,6 +1043,18 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   </div>
                 </div>
 
+                {showAuthModal === 'login' && twoStep && (
+                  <input
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    autoFocus
+                    autoComplete="one-time-code"
+                    aria-label={tr('6-digit code or recovery code')}
+                    placeholder={tr('6-digit code or recovery code')}
+                    className="w-full bg-[#353437] border border-[#00DDFA] rounded-lg px-4 py-2.5 text-[#e5e1e4] text-sm outline-none"
+                  />
+                )}
+
                 {/* Submit button */}
                 <button
                   type="submit"
@@ -1038,21 +1064,21 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   {isSubmittingAuth
                     ? 'Processing...'
                     : showAuthModal === 'login'
-                      ? 'Sign In'
-                      : 'Create Account'}
+                      ? tr('Sign In')
+                      : tr('Create Account')}
                 </button>
               </form>
 
               {/* Disclaimer (only for Sign Up) */}
               {showAuthModal === 'signup' && (
                 <p className="font-label-sm text-label-sm text-[#bac9cd] text-center mt-3 leading-relaxed text-xs">
-                  By signing up, you agree to our{' '}
+                  {tr('By signing up, you agree to our')}{' '}
                   <a href="/terms" target="_blank" rel="noopener" className="text-[#00DDFA] hover:underline transition-all">
-                    Terms
+                    {tr('Terms')}
                   </a>{' '}
-                  and{' '}
+                  {tr('and')}{' '}
                   <a href="/privacy" target="_blank" rel="noopener" className="text-[#00DDFA] hover:underline transition-all">
-                    Privacy Policy
+                    {tr('Privacy Policy')}
                   </a>
                   .
                 </p>
@@ -1103,14 +1129,14 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   className="flex items-center justify-center gap-2 py-2.5 px-4 bg-[#201f22] rounded-xl border border-[#3b494c]/60 hover:bg-[#353437] transition-colors group cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[#e5e1e4] group-hover:scale-110 transition-transform text-xl">person</span>
-                  <span className="font-body-md text-[#e5e1e4] text-sm font-medium">Guest</span>
+                  <span className="font-body-md text-[#e5e1e4] text-sm font-medium">{tr('Guest')}</span>
                 </button>
               </div>
 
               {/* Toggle mode footer */}
               <div className="mt-4 text-center">
                 <p className="text-sm text-[#bac9cd]">
-                  {showAuthModal === 'login' ? "Don't have an account?" : 'Already have an account?'}
+                  {showAuthModal === 'login' ? tr("Don't have an account?") : tr('Already have an account?')}
                   <button
                     type="button"
                     onClick={() => {
@@ -1119,7 +1145,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                     }}
                     className="text-[#00DDFA] font-bold hover:underline transition-all ml-1 cursor-pointer"
                   >
-                    {showAuthModal === 'login' ? 'Sign Up' : 'Sign In'}
+                    {showAuthModal === 'login' ? tr('Sign Up') : tr('Sign In')}
                   </button>
                 </p>
 
@@ -1137,7 +1163,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                     }}
                     className="w-full py-2.5 px-4 rounded-xl bg-[#201f22] border border-[#00ddfa]/30 text-[#00ddfa] font-bold text-xs hover:bg-[#00ddfa]/10 transition-all flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    <span>Are you a Creator? Register as an Artist</span>
+                    <span>{tr('Are you a Creator? Register as an Artist')}</span>
                     <span className="material-symbols-outlined text-sm">arrow_forward</span>
                   </button>
                 </div>

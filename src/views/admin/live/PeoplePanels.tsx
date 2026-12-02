@@ -1,4 +1,5 @@
 // Live admin panels: support tickets, announcements, staff (admins) and the signed-in admin's own security.
+import { TwoStepCard } from './TwoStepCard';
 import React, { useState } from 'react';
 import { api } from '../../../lib/api';
 import type { User } from '../../../types';
@@ -246,7 +247,7 @@ export const AnnouncementsPanel: React.FC = () => {
   );
 };
 
-type AdminUser = User & { status: string };
+type AdminUser = User & { status: string; twoStep?: boolean };
 
 export const StaffPanel: React.FC = () => {
   const admins = useApi(async () => {
@@ -311,6 +312,17 @@ export const StaffPanel: React.FC = () => {
                     <Badge value={a.status} />
                   </td>
                   <td className="py-2 text-right">
+                    {a.twoStep && a.id !== user?.id && (
+                      <Button
+                        className="mr-2"
+                        loading={act.busy === `2s-${a.id}`}
+                        onClick={async () => {
+                          if (window.confirm(`Turn off two-step login for ${a.email}? Only do this if you are sure it is really them asking.`) && (await act.run(`2s-${a.id}`, () => api.post(`/api/admin/users/${a.id}/reset-two-step`), 'Two-step login turned off for them.'))) admins.reload();
+                        }}
+                      >
+                        Reset two-step
+                      </Button>
+                    )}
                     {a.role === 'admin' && a.id !== user?.id && (
                       <Button
                         variant="danger"
@@ -378,6 +390,7 @@ export const AccountSecurityPanel: React.FC = () => {
             Sign out on all devices
           </Button>
         </Card>
+        <TwoStepCard />
       </div>
     </Panel>
   );

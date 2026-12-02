@@ -1,3 +1,4 @@
+import { MenuButton, useDrawer } from '../components/Drawer';
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { ArtistUploadView } from './ArtistUploadView';
@@ -28,6 +29,7 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
 
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const drawer = useDrawer(`${activeSection}/${analyticsTab}`);
 
 
   return (
@@ -35,15 +37,16 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
       {/* =========================================================================
           HEADER (Top Bar) - REMAINS CONSTANT AND UNTOUCHED
          ========================================================================= */}
-      <header className="fixed top-0 left-0 right-0 h-16 bg-[#131315]/90 backdrop-blur-xl border-b border-[#3b494c] z-[60] flex items-center justify-between px-6">
-        <div className="flex items-center gap-4">
+      <header className="fixed top-0 left-0 right-0 h-16 bg-[#131315]/90 backdrop-blur-xl border-b border-[#3b494c] z-[60] flex items-center justify-between px-4 md:px-6">
+        <div className="flex items-center gap-2 md:gap-4">
+          <MenuButton onClick={drawer.open} />
           <img
             alt="Zema Logo"
             className="h-8"
             src="https://lh3.googleusercontent.com/aida-public/AB6AXuAIHWgacm546VT5xAVd1MGgBh6TSv7TF9ygWV4nOE-gAXBwM6FRA4QQU-WDqPeS0g-piFU4KGs2PeYZ840JnMFax5loh8CzpQJys0mAUUAzoO_mz3PJ9keFf7QxdTFDMpc4Byc4drY9EOIdgc6ooc1feRH4lhb7qCZaaSQFMdqEg5FYLChpYOhhmWzzgMnzeJTBMKwcBUm3P_sBFhR-cqC6fTSF-9_G2UMBWz0ngwNJ8lqk4vk65uLLc6DXjZOjX2IrV68mdW-n2HY"
           />
           <div className="h-6 w-px bg-[#3b494c] mx-2" />
-          <span className="text-sm font-bold uppercase tracking-widest text-[#00daf6]">Artist Studio</span>
+          <span className="hidden sm:inline text-sm font-bold uppercase tracking-widest text-[#00daf6]">Artist Studio</span>
         </div>
 
         {/* Top Search Bar */}
@@ -77,13 +80,6 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
           </button>
 
           <NotificationBell />
-
-          <button
-            type="button"
-            className="flex items-center gap-1 text-xs font-bold text-[#bac9cd] hover:text-[#e5e1e4] border border-[#3b494c] px-2 py-1 rounded cursor-pointer"
-          >
-            EN <span className="material-symbols-outlined text-xs">translate</span>
-          </button>
 
           {/* Profile Dropdown */}
           <div className="relative group cursor-pointer">
@@ -141,7 +137,8 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
       {/* =========================================================================
           SIDEBAR (15 Items Nav) - REMAINS CONSTANT AND ACCESSIBLE
          ========================================================================= */}
-      <aside className="fixed left-0 top-16 bottom-0 w-64 bg-[#0e0e10] border-r border-[#3b494c] z-50 flex flex-col py-6 overflow-y-auto">
+      {drawer.backdrop}
+      <aside className={`fixed left-0 top-16 bottom-0 w-64 bg-[#0e0e10] border-r border-[#3b494c] z-50 flex flex-col py-6 overflow-y-auto ${drawer.cls}`}>
         <nav className="flex-1 space-y-1 px-4">
           {/* 1. Dashboard */}
           <button
@@ -374,7 +371,7 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
       {/* =========================================================================
           MAIN CONTENT AREA (Renders Pages inside the Shell)
          ========================================================================= */}
-      <main className="ml-64 pt-16 min-h-screen">
+      <main className="md:ml-64 pt-16 min-h-screen">
         {/* ==================== UPLOAD TRACK WIZARD VIEW ==================== */}
         {(activeSection === 'upload' || showUploadModal) && (
           <ArtistUploadView

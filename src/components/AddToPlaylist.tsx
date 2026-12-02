@@ -1,4 +1,5 @@
 // "Add to playlist" menu for the song that's playing: pick one of your playlists or make a new one.
+import { tr } from '../utils/tr';
 import React, { useEffect, useRef, useState } from 'react';
 import { ListPlus, Check, Plus } from 'lucide-react';
 import { api } from '../lib/api';
@@ -38,7 +39,7 @@ export const AddToPlaylistButton: React.FC<{ songId: string; onMessage: (m: stri
       onMessage(`Added to "${p.title}"`);
       setOpen(false);
     } catch (err) {
-      onMessage(err instanceof Error ? err.message : 'Could not add the song');
+      onMessage(err instanceof Error ? err.message : tr('Could not add the song'));
     } finally {
       setBusy(false);
     }
@@ -54,7 +55,7 @@ export const AddToPlaylistButton: React.FC<{ songId: string; onMessage: (m: stri
       setNewTitle('');
       setOpen(false);
     } catch (err) {
-      onMessage(err instanceof Error ? err.message : 'Could not create the playlist');
+      onMessage(err instanceof Error ? err.message : tr('Could not create the playlist'));
     } finally {
       setBusy(false);
     }
@@ -62,15 +63,15 @@ export const AddToPlaylistButton: React.FC<{ songId: string; onMessage: (m: stri
 
   return (
     <div ref={box} className="relative shrink-0">
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label="Add to playlist" title="Add to playlist" className="text-[#bac9cd] hover:text-[#00ddfa] cursor-pointer">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label={tr('Add to playlist')} title={tr('Add to playlist')} className="text-[#bac9cd] hover:text-[#00ddfa] cursor-pointer">
         <ListPlus className="w-5 h-5" />
       </button>
       {open && (
-        <div role="dialog" aria-label="Add to playlist" className="absolute bottom-full mb-3 left-0 w-64 bg-[#1c1b1d] border border-white/10 rounded-xl shadow-2xl p-2 z-[60]">
-          <p className="px-2 py-1 text-[11px] uppercase tracking-wider text-[#859397] font-semibold">Add to playlist</p>
+        <div role="dialog" aria-label={tr('Add to playlist')} className="absolute bottom-full mb-3 left-0 w-64 bg-[#1c1b1d] border border-white/10 rounded-xl shadow-2xl p-2 z-[60]">
+          <p className="px-2 py-1 text-[11px] uppercase tracking-wider text-[#859397] font-semibold">{tr('Add to playlist')}</p>
           <div className="max-h-56 overflow-y-auto">
-            {lists === null && <p className="px-2 py-2 text-xs text-[#859397]">Loading…</p>}
-            {lists?.length === 0 && <p className="px-2 py-2 text-xs text-[#859397]">No playlists yet — make one below.</p>}
+            {lists === null && <p className="px-2 py-2 text-xs text-[#859397]">{tr('Loading…')}</p>}
+            {lists?.length === 0 && <p className="px-2 py-2 text-xs text-[#859397]">{tr('No playlists yet — make one below.')}</p>}
             {lists?.map((p) => {
               const inIt = p.songIds.includes(songId);
               return (
@@ -82,14 +83,14 @@ export const AddToPlaylistButton: React.FC<{ songId: string; onMessage: (m: stri
                   className="w-full flex items-center justify-between gap-2 px-2 py-2 rounded-lg text-left text-sm text-white hover:bg-white/5 disabled:opacity-60 cursor-pointer"
                 >
                   <span className="truncate">{p.title}</span>
-                  {inIt ? <Check className="w-4 h-4 text-emerald-400" aria-label="already added" /> : <span className="text-[11px] text-[#859397]">{p.songIds.length}</span>}
+                  {inIt ? <Check className="w-4 h-4 text-emerald-400" aria-label={tr('already added')} /> : <span className="text-[11px] text-[#859397]">{p.songIds.length}</span>}
                 </button>
               );
             })}
           </div>
           <form onSubmit={createAndAdd} className="flex gap-1 mt-1 pt-2 border-t border-white/10">
-            <input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} maxLength={120} placeholder="New playlist" aria-label="New playlist name" className="flex-1 min-w-0 bg-[#131315] border border-[#3b494c] rounded-lg px-2 py-1.5 text-sm text-white outline-none focus:border-[#00ddfa]" />
-            <button type="submit" disabled={busy || !newTitle.trim()} aria-label="Create playlist with this song" className="px-2 rounded-lg bg-[#00ddfa] text-[#001f25] disabled:opacity-40 cursor-pointer">
+            <input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} maxLength={120} placeholder={tr('New playlist')} aria-label={tr('New playlist name')} className="flex-1 min-w-0 bg-[#131315] border border-[#3b494c] rounded-lg px-2 py-1.5 text-sm text-white outline-none focus:border-[#00ddfa]" />
+            <button type="submit" disabled={busy || !newTitle.trim()} aria-label={tr('Create playlist with this song')} className="px-2 rounded-lg bg-[#00ddfa] text-[#001f25] disabled:opacity-40 cursor-pointer">
               <Plus className="w-4 h-4" />
             </button>
           </form>

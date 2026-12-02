@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Language } from '../types';
 import { getTranslation } from '../utils/i18n';
+import { setTrLanguage } from '../utils/tr';
 
 interface LanguageContextType {
   language: Language;
@@ -21,6 +22,8 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
     return (localStorage.getItem('zema_lang') as Language) || 'en';
   });
+
+  setTrLanguage(language); // before the children render, so tr() uses it
 
   const setLanguage = (lang: Language) => {
     setLanguageState(lang);

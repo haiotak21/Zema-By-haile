@@ -1,5 +1,6 @@
 // Zema Pro checkout: prices come from the server; payment happens on Chapa's hosted page
 // (Telebirr, CBE Birr, M-Pesa, cards). Pro is activated only after the server verifies the payment.
+import { tr } from '../utils/tr';
 import React, { useEffect, useState } from 'react';
 import { Crown, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -54,14 +55,14 @@ export const ProCheckoutModal: React.FC<{ isOpen: boolean; onClose: () => void; 
   };
 
   return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md" role="dialog" aria-modal="true" aria-label="Upgrade to Zema Pro">
+    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md" role="dialog" aria-modal="true" aria-label={tr('Upgrade to Zema Pro')}>
       <div className="w-full max-w-md bg-[#1c1b1d] border border-[#00ddfa]/30 rounded-3xl p-5 sm:p-6 space-y-4 shadow-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <div className="flex justify-between items-center">
           <div className="flex items-center gap-2">
             <Crown className="w-5 h-5 text-[#00ddfa]" />
-            <h3 className="text-base font-extrabold text-white">Upgrade to Zema Pro</h3>
+            <h3 className="text-base font-extrabold text-white">{tr('Upgrade to Zema Pro')}</h3>
           </div>
-          <button onClick={onClose} aria-label="Close" className="text-[#bac9cd] hover:text-white cursor-pointer">
+          <button onClick={onClose} aria-label={tr('Close')} className="text-[#bac9cd] hover:text-white cursor-pointer">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -89,7 +90,7 @@ export const ProCheckoutModal: React.FC<{ isOpen: boolean; onClose: () => void; 
               </p>
             </button>
           ))}
-          {!plans && !error && <p className="col-span-2 text-xs text-[#bac9cd]">Loading prices…</p>}
+          {!plans && !error && <p className="col-span-2 text-xs text-[#bac9cd]">{tr('Loading prices…')}</p>}
         </div>
 
         <p className="text-[11px] text-[#bac9cd]">
@@ -97,7 +98,7 @@ export const ProCheckoutModal: React.FC<{ isOpen: boolean; onClose: () => void; 
           automatically.
         </p>
 
-        {!configured && <p className="text-xs text-amber-300">Payments are not available yet. Please check back soon.</p>}
+        {!configured && <p className="text-xs text-amber-300">{tr('Payments are not available yet. Please check back soon.')}</p>}
         {error && <p className="text-xs text-red-300" role="alert">{error}</p>}
 
         {signedIn ? (
@@ -106,7 +107,7 @@ export const ProCheckoutModal: React.FC<{ isOpen: boolean; onClose: () => void; 
             disabled={busy || !configured || !plans}
             className="w-full py-3.5 bg-[#00ddfa] text-[#001f25] font-extrabold text-xs rounded-xl shadow-xl hover:brightness-110 transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
-            {busy ? 'Opening secure checkout…' : 'Continue to secure payment'}
+            {busy ? tr('Opening secure checkout…') : tr('Continue to secure payment')}
           </button>
         ) : (
           <p className="text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl p-3">Please sign in or create an account first, then upgrade.</p>
@@ -122,7 +123,7 @@ export const UpgradeToProButton: React.FC<{ className?: string; children?: React
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className={className}>
-        {children || 'Upgrade to Zema Pro'}
+        {children || tr('Upgrade to Zema Pro')}
       </button>
       <ProCheckoutModal isOpen={open} onClose={() => setOpen(false)} />
     </>

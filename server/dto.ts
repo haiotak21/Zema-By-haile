@@ -2,7 +2,8 @@
 import type { Artist as DbArtist, Song as DbSong, Lyric as DbLyric, Playlist as DbPlaylist } from '@prisma/client';
 import type { Artist, Song, Lyrics, Playlist, LRCLine } from '../src/types';
 
-export const DEFAULT_COVER = 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600&auto=format&fit=crop&q=80';
+export { DEFAULT_COVER } from '../src/lib/covers';
+import { DEFAULT_COVER } from '../src/lib/covers';
 export const DEFAULT_ARTIST_IMAGE =
   'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80';
 

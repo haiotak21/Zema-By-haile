@@ -1,3 +1,4 @@
+import { MenuButton, useDrawer } from '../components/Drawer';
 import { ExportPanel } from './admin/live/ExportPanel';
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
@@ -20,6 +21,7 @@ export const NormalAdminDashboardView: React.FC<NormalAdminDashboardViewProps> =
   >('users');
 
   // Search & Filter State
+  const drawer = useDrawer(activeTab);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [roleFilter, setRoleFilter] = useState<'all' | 'listeners' | 'artists' | 'suspended'>('all');
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
@@ -152,7 +154,8 @@ export const NormalAdminDashboardView: React.FC<NormalAdminDashboardViewProps> =
       {/* =========================================================================
           NORMAL ADMIN SIDEBAR NAVIGATION
          ========================================================================= */}
-      <aside className="w-64 h-full fixed left-0 top-0 bg-[#201f1f] border-r border-[#2a2a2a] flex flex-col h-screen py-6 z-50">
+      {drawer.backdrop}
+      <aside className={`w-64 h-full fixed left-0 top-0 bg-[#201f1f] border-r border-[#2a2a2a] flex flex-col h-screen py-6 overflow-y-auto z-50 ${drawer.cls}`}>
         <div className="px-6 mb-8 flex items-center gap-3">
           <div className="w-10 h-10 bg-[#00daf6] rounded-lg flex items-center justify-center shadow-[0_0_15px_rgba(0,218,246,0.3)]">
             <span className="material-symbols-outlined text-[#131313] text-2xl font-bold" style={{ fontVariationSettings: "'FILL' 1" }}>
@@ -294,10 +297,11 @@ export const NormalAdminDashboardView: React.FC<NormalAdminDashboardViewProps> =
       {/* =========================================================================
           MAIN CONTENT AREA
          ========================================================================= */}
-      <main className="ml-64 min-h-screen relative overflow-y-auto bg-[#131313]">
+      <main className="md:ml-64 min-h-screen relative overflow-y-auto bg-[#131313]">
         {/* Top Header */}
-        <header className="fixed top-0 right-0 left-64 h-16 flex items-center justify-between px-6 z-40 bg-[#201f1f]/80 backdrop-blur-xl border-b border-[#2a2a2a]">
-          <div className="flex items-center gap-6 w-full max-w-2xl">
+        <header className="fixed top-0 right-0 left-0 md:left-64 h-16 flex items-center justify-between gap-2 px-4 md:px-6 z-40 bg-[#201f1f]/80 backdrop-blur-xl border-b border-[#2a2a2a]">
+          <div className="flex items-center gap-2 md:gap-6 w-full max-w-2xl">
+            <MenuButton onClick={drawer.open} />
             <div className="relative w-full">
               <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-[#bac9cd]">
                 search
@@ -317,10 +321,11 @@ export const NormalAdminDashboardView: React.FC<NormalAdminDashboardViewProps> =
               <button
                 type="button"
                 onClick={onSwitchToListener}
-                className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#00daf6]/10 text-[#00daf6] border border-[#00daf6]/30 text-xs font-bold hover:bg-[#00daf6]/20 transition-all cursor-pointer"
+                aria-label="Listener App"
+                className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#00daf6]/10 text-[#00daf6] border border-[#00daf6]/30 text-xs font-bold hover:bg-[#00daf6]/20 transition-all cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[16px]">headphones</span>
-                <span>Listener App</span>
+                <span className="hidden md:inline">Listener App</span>
               </button>
             )}
 

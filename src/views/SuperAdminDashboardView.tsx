@@ -1,3 +1,6 @@
+import { MenuButton, useDrawer } from '../components/Drawer';
+import { ErrorsPanel } from './admin/live/ErrorsPanel';
+import { NotificationBell } from '../components/NotificationBell';
 import { ExportPanel } from './admin/live/ExportPanel';
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
@@ -16,10 +19,11 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
 
   // Navigation State for Super Admin
   const [activeTab, setActiveTab] = useState<
-    'users' | 'overview' | 'artists' | 'content' | 'support' | 'reports' | 'analytics' | 'admins' | 'revenue' | 'ad' | 'announcements' | 'settings' | 'security' | 'cdn-sync' | 'notifications' | 'system-status' | 'lyrics' | 'audit-log'
+    'users' | 'overview' | 'artists' | 'content' | 'support' | 'reports' | 'analytics' | 'admins' | 'revenue' | 'ad' | 'announcements' | 'settings' | 'security' | 'errors' | 'cdn-sync' | 'notifications' | 'system-status' | 'lyrics' | 'audit-log'
   >('users');
 
   // Search & Filter State
+  const drawer = useDrawer(activeTab);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [roleFilter, setRoleFilter] = useState<'all' | 'listeners' | 'artists' | 'suspended'>('all');
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
@@ -144,7 +148,8 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
       )}
 
       {/* Sidebar Navigation */}
-      <aside className="w-[256px] h-full fixed left-0 top-0 bg-[#201f1f] border-r border-[#2a2a2a] flex flex-col h-screen py-6 z-50">
+      {drawer.backdrop}
+      <aside className={`w-[256px] h-full fixed left-0 top-0 bg-[#201f1f] border-r border-[#2a2a2a] flex flex-col h-screen py-6 overflow-y-auto z-50 ${drawer.cls}`}>
         <div className="px-6 mb-10 flex items-center gap-3">
           <div className="w-10 h-10 bg-[#00daf6] rounded-lg flex items-center justify-center">
             <span className="material-symbols-outlined text-[#131313]" style={{ fontVariationSettings: "'FILL' 1" }}>
@@ -307,6 +312,18 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
             <span className="material-symbols-outlined">security</span>
             <span>Security</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('errors')}
+            className={`w-full flex items-center gap-3 px-3 py-3 rounded-lg font-medium transition-colors cursor-pointer text-left ${activeTab === 'errors'
+                ? 'text-[#00daf6] font-bold border-r-2 border-[#00daf6] bg-[#2a2a2a]'
+                : 'text-[#bac9cd] hover:bg-[#2a2a2a]'
+              }`}
+          >
+            <span className="material-symbols-outlined">error</span>
+            <span>Errors</span>
+          </button>
         </nav>
 
         {/* Profile Card Footer */}
@@ -337,10 +354,11 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
       </aside>
 
       {/* Main Content Area */}
-      <main className="ml-[256px] min-h-screen relative overflow-y-auto">
+      <main className="md:ml-[256px] min-h-screen relative overflow-y-auto">
         {/* Top Header */}
-        <header className="fixed top-0 right-0 left-[256px] h-16 flex items-center justify-between px-6 z-40 bg-[#201f1f]/80 backdrop-blur-xl border-b border-[#2a2a2a]">
-          <div className="flex items-center gap-6 w-full max-w-2xl">
+        <header className="fixed top-0 right-0 left-0 md:left-[256px] h-16 flex items-center justify-between gap-2 px-4 md:px-6 z-40 bg-[#201f1f]/80 backdrop-blur-xl border-b border-[#2a2a2a]">
+          <div className="flex items-center gap-2 md:gap-6 w-full max-w-2xl">
+            <MenuButton onClick={drawer.open} />
             <div className="relative w-full">
               <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-[#bac9cd]">
                 search
@@ -357,7 +375,7 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
               <button
                 type="button"
                 onClick={() => setRoleFilter(roleFilter === 'all' ? 'suspended' : 'all')}
-                className="w-10 h-10 rounded-full flex items-center justify-center text-[#bac9cd] hover:text-[#00daf6] transition-colors cursor-pointer"
+                className="w-10 h-10 rounded-full hidden md:flex items-center justify-center text-[#bac9cd] hover:text-[#00daf6] transition-colors cursor-pointer"
                 title="Filter List"
               >
                 <span className="material-symbols-outlined">filter_list</span>
@@ -365,15 +383,16 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
             </div>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2 md:gap-4 shrink-0">
             {onSwitchToListener && (
               <button
                 type="button"
                 onClick={onSwitchToListener}
-                className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#00daf6]/10 text-[#00daf6] border border-[#00daf6]/30 text-xs font-bold hover:bg-[#00daf6]/20 transition-all cursor-pointer"
+                aria-label="Listener App"
+                className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#00daf6]/10 text-[#00daf6] border border-[#00daf6]/30 text-xs font-bold hover:bg-[#00daf6]/20 transition-all cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[16px]">headphones</span>
-                <span>Listener App</span>
+                <span className="hidden md:inline">Listener App</span>
               </button>
             )}
 
@@ -389,13 +408,14 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
             <button
               type="button"
               onClick={() => setActiveTab('announcements')}
-              className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer ${activeTab === 'announcements' ? 'text-[#00daf6] bg-[#00daf6]/10' : 'text-[#bac9cd] hover:text-[#00daf6]'
+              className={`w-10 h-10 rounded-full hidden md:flex items-center justify-center transition-colors cursor-pointer ${activeTab === 'announcements' ? 'text-[#00daf6] bg-[#00daf6]/10' : 'text-[#bac9cd] hover:text-[#00daf6]'
                 }`}
               title="Announcements"
               aria-label="Announcements"
             >
               <span className="material-symbols-outlined">campaign</span>
             </button>
+            <NotificationBell />
           </div>
         </header>
 
@@ -412,6 +432,7 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
           {activeTab === 'support' && <TicketsPanel />}
           {activeTab === 'announcements' && <AnnouncementsPanel />}
           {activeTab === 'security' && <AccountSecurityPanel />}
+          {activeTab === 'errors' && <ErrorsPanel />}
           {activeTab === 'system-status' && <HealthPanel />}
 
           {/* Super Admin Main Users View */}

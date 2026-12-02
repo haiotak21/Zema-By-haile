@@ -1,5 +1,6 @@
 // Help & support: the user's own support tickets (conversation with the Zema team) and new requests.
 // Used in Artist Studio and on the listener /support page. Staff answer from the admin panel.
+import { tr } from '../utils/tr';
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { useApi } from '../views/admin/live/ui';
@@ -37,8 +38,8 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyl
 const field = 'w-full bg-[#131315] border border-[#3b494c] rounded-lg py-2.5 px-3 text-sm text-white focus:border-[#00daf6] outline-none placeholder:text-[#bac9cd]/40';
 
 export const SupportCenter: React.FC<{ title?: string; intro?: string; defaultCategory?: string }> = ({
-  title = 'Help & support',
-  intro = 'Ask the Zema team anything. We usually answer within one working day, and you get a notification when we reply.',
+  title = tr('Help & support'),
+  intro = tr('Ask the Zema team anything. We usually answer within one working day, and you get a notification when we reply.'),
   defaultCategory = 'OTHER',
 }) => {
   const list = useApi(() => api.get<Ticket[]>('/api/support/tickets'));
@@ -99,7 +100,7 @@ export const SupportCenter: React.FC<{ title?: string; intro?: string; defaultCa
         </div>
         {!creating && (
           <button type="button" onClick={() => (setCreating(true), setOpenId(null), setError(null))} className="px-5 py-2.5 rounded-full bg-[#00daf6] text-[#00363e] font-bold text-sm cursor-pointer">
-            New request
+            {tr('New request')}
           </button>
         )}
       </header>
@@ -108,11 +109,11 @@ export const SupportCenter: React.FC<{ title?: string; intro?: string; defaultCa
 
       <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] gap-4">
         {/* Ticket list */}
-        <section className="bg-[#1c1b1d] border border-[#3b494c]/40 rounded-2xl overflow-hidden" aria-label="Your requests">
+        <section className="bg-[#1c1b1d] border border-[#3b494c]/40 rounded-2xl overflow-hidden" aria-label={tr('Your requests')}>
           {list.loading && !list.data ? (
-            <p className="p-6 text-sm text-[#859397]">Loading…</p>
+            <p className="p-6 text-sm text-[#859397]">{tr('Loading…')}</p>
           ) : tickets.length === 0 ? (
-            <p className="p-6 text-sm text-[#859397]">No requests yet. Press <strong className="text-white">New request</strong> to ask us something.</p>
+            <p className="p-6 text-sm text-[#859397]">No requests yet. Press <strong className="text-white">{tr('New request')}</strong> to ask us something.</p>
           ) : (
             <ul className="divide-y divide-[#3b494c]/30">
               {tickets.map((t) => {
@@ -146,9 +147,9 @@ export const SupportCenter: React.FC<{ title?: string; intro?: string; defaultCa
         <section className="bg-[#1c1b1d] border border-[#3b494c]/40 rounded-2xl p-5 min-h-[320px]">
           {creating ? (
             <form onSubmit={create} className="space-y-3">
-              <h3 className="font-bold text-white">New request</h3>
+              <h3 className="font-bold text-white">{tr('New request')}</h3>
               <label className="block text-sm">
-                <span className="text-[#bac9cd]">What is it about?</span>
+                <span className="text-[#bac9cd]">{tr('What is it about?')}</span>
                 <select className={`${field} mt-1`} value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
                   {CATEGORIES.map(([k, l]) => (
                     <option key={k} value={k}>{l}</option>
@@ -156,18 +157,18 @@ export const SupportCenter: React.FC<{ title?: string; intro?: string; defaultCa
                 </select>
               </label>
               <label className="block text-sm">
-                <span className="text-[#bac9cd]">Short summary</span>
+                <span className="text-[#bac9cd]">{tr('Short summary')}</span>
                 <input className={`${field} mt-1`} value={form.title} maxLength={200} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. My song was rejected but I own the rights" />
               </label>
               <label className="block text-sm">
-                <span className="text-[#bac9cd]">Details</span>
-                <textarea className={`${field} mt-1 min-h-[140px]`} value={form.description} maxLength={5000} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Tell us what happened. Include song titles, payment references or dates if you have them." />
+                <span className="text-[#bac9cd]">{tr('Details')}</span>
+                <textarea className={`${field} mt-1 min-h-[140px]`} value={form.description} maxLength={5000} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder={tr('Tell us what happened. Include song titles, payment references or dates if you have them.')} />
               </label>
               {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setCreating(false)} className="px-4 py-2 rounded-full text-sm font-bold bg-[#2a2a2c] cursor-pointer">Cancel</button>
+                <button type="button" onClick={() => setCreating(false)} className="px-4 py-2 rounded-full text-sm font-bold bg-[#2a2a2c] cursor-pointer">{tr('Cancel')}</button>
                 <button type="submit" disabled={busy || !form.title.trim()} className="px-5 py-2 rounded-full text-sm font-bold bg-[#00daf6] text-[#00363e] disabled:opacity-50 cursor-pointer">
-                  {busy ? 'Sending…' : 'Send request'}
+                  {busy ? tr('Sending…') : tr('Send request')}
                 </button>
               </div>
             </form>
@@ -196,13 +197,13 @@ export const SupportCenter: React.FC<{ title?: string; intro?: string; defaultCa
                     </p>
                   </div>
                 ))}
-                {open.messages.length === 0 && <p className="text-xs text-[#859397]">We'll reply here. You'll also get a notification.</p>}
+                {open.messages.length === 0 && <p className="text-xs text-[#859397]">{tr("We'll reply here. You'll also get a notification.")}</p>}
                 <div ref={endRef} />
               </div>
               <form onSubmit={send} className="mt-3 flex gap-2">
-                <input className={field} value={reply} maxLength={5000} onChange={(e) => setReply(e.target.value)} placeholder={open.status === 'Resolved' ? 'Write to reopen this request…' : 'Write a reply…'} aria-label="Reply" />
+                <input className={field} value={reply} maxLength={5000} onChange={(e) => setReply(e.target.value)} placeholder={open.status === 'Resolved' ? tr('Write to reopen this request…') : tr('Write a reply…')} aria-label={tr('Reply')} />
                 <button type="submit" disabled={busy || !reply.trim()} className="px-5 rounded-full text-sm font-bold bg-[#00daf6] text-[#00363e] disabled:opacity-50 cursor-pointer">
-                  Send
+                  {tr('Send')}
                 </button>
               </form>
               {error && <p role="alert" className="text-sm text-red-300 mt-2">{error}</p>}
@@ -210,9 +211,9 @@ export const SupportCenter: React.FC<{ title?: string; intro?: string; defaultCa
           ) : (
             <div className="h-full flex flex-col items-center justify-center text-center gap-2 py-10">
               <span className="material-symbols-outlined text-4xl text-[#859397]" aria-hidden>support_agent</span>
-              <p className="text-sm text-[#bac9cd]">Choose a request to see the conversation, or start a new one.</p>
+              <p className="text-sm text-[#bac9cd]">{tr('Choose a request to see the conversation, or start a new one.')}</p>
               <p className="text-xs text-[#859397]">
-                You can also email <a href={`mailto:${LEGAL.supportEmail}`} className="text-[#00daf6] hover:underline">{LEGAL.supportEmail}</a>.
+                {tr('You can also email')} <a href={`mailto:${LEGAL.supportEmail}`} className="text-[#00daf6] hover:underline">{LEGAL.supportEmail}</a>.
               </p>
             </div>
           )}

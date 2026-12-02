@@ -4,17 +4,20 @@ import React, { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { usePlayer } from '../context/PlayerContext';
-import { routeParam, songPath, artistPath } from '../lib/useUrlTab';
+import { routeParam, songPath, artistPath, albumPath, playlistPath, collectionPath, isAlbum } from '../lib/useUrlTab';
+import { SongRows, fmtDuration } from '../components/SongRows';
+import { TipDialog, type TipInfo } from '../components/TipDialog';
+import { COLLECTIONS } from '../lib/collections';
+import { useLanguage } from '../context/LanguageContext';
+import { tr } from '../utils/tr';
 import { shareLink } from '../lib/share';
 import type { Song, Artist } from '../types';
-
-const fmtDuration = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 const Shell: React.FC<{ onNavigate: (to: string) => void; children: React.ReactNode }> = ({ onNavigate, children }) => {
   const { user } = useAuth();
   const signedIn = Boolean(user && user.role !== 'guest');
   return (
-    <div className="min-h-screen bg-[#131315] text-[#e5e1e4] font-sans pb-28">
+    <div className="min-h-screen bg-[#131315] text-[#e5e1e4] font-sans pb-44 md:pb-28">
       <header className="border-b border-white/10">
         <div className="max-w-4xl mx-auto px-5 h-16 flex items-center justify-between">
           <button type="button" onClick={() => onNavigate(signedIn ? 'home' : 'landing')} className="text-xl font-extrabold text-[#00ddfa] cursor-pointer">
@@ -22,7 +25,7 @@ const Shell: React.FC<{ onNavigate: (to: string) => void; children: React.ReactN
           </button>
           {!signedIn && (
             <button type="button" onClick={() => onNavigate('landing')} className="px-4 py-2 rounded-full bg-[#00ddfa] text-[#001f25] text-sm font-bold cursor-pointer">
-              Join Zema free
+              {tr('Join Zema free')}
             </button>
           )}
         </div>
@@ -36,14 +39,14 @@ const ShareButton: React.FC<{ title: string; text: string; url: string }> = ({ t
   const [msg, setMsg] = useState<string | null>(null);
   const onClick = async () => {
     const r = await shareLink({ title, text, url });
-    setMsg(r === 'copied' ? 'Link copied — paste it in Telegram or WhatsApp' : r === 'failed' ? "Couldn't share. Copy the address from your browser." : null);
+    setMsg(r === 'copied' ? tr('Link copied — paste it in Telegram or WhatsApp') : r === 'failed' ? tr("Couldn't share. Copy the address from your browser.") : null);
     if (r === 'copied') setTimeout(() => setMsg(null), 3000);
   };
   return (
     <span className="inline-flex items-center gap-2">
       <button type="button" onClick={onClick} className="flex items-center gap-2 px-4 py-2.5 rounded-full border border-[#3b494c] text-sm font-bold hover:bg-[#201f22] cursor-pointer">
         <span className="material-symbols-outlined text-[18px]" aria-hidden>share</span>
-        Share
+        {tr('Share')}
       </button>
       {msg && <span role="status" className="text-xs text-[#00ddfa]">{msg}</span>}
     </span>
@@ -53,9 +56,9 @@ const ShareButton: React.FC<{ title: string; text: string; url: string }> = ({ t
 const NotFound: React.FC<{ what: string; onNavigate: (to: string) => void }> = ({ what, onNavigate }) => (
   <div className="text-center py-20 space-y-4">
     <p className="text-2xl font-bold text-white">This {what} isn't available</p>
-    <p className="text-[#bac9cd]">It may have been removed, or the link is wrong.</p>
+    <p className="text-[#bac9cd]">{tr('It may have been removed, or the link is wrong.')}</p>
     <button type="button" onClick={() => onNavigate('home')} className="px-5 py-2.5 rounded-full bg-[#00ddfa] text-[#001f25] font-bold cursor-pointer">
-      Explore Zema
+      {tr('Explore Zema')}
     </button>
   </div>
 );
@@ -83,13 +86,13 @@ export const SongPage: React.FC<{ onNavigate: (to: string) => void }> = ({ onNav
 
   return (
     <Shell onNavigate={onNavigate}>
-      {state === 'loading' && <p className="text-[#859397] py-20 text-center">Loading…</p>}
+      {state === 'loading' && <p className="text-[#859397] py-20 text-center">{tr('Loading…')}</p>}
       {state === 'missing' && <NotFound what="song" onNavigate={onNavigate} />}
       {state === 'ok' && song && (
         <div className="flex flex-col md:flex-row gap-8 items-center md:items-end">
           <img src={song.coverUrl} alt="" className="w-64 h-64 md:w-72 md:h-72 rounded-2xl object-cover shadow-2xl bg-[#201f22]" />
           <div className="flex-1 text-center md:text-left space-y-3">
-            <p className="font-mono text-xs uppercase tracking-widest text-[#00ddfa]">Song</p>
+            <p className="font-mono text-xs uppercase tracking-widest text-[#00ddfa]">{tr('Song')}</p>
             <h1 className="text-3xl md:text-5xl font-extrabold text-white leading-tight">{song.title}</h1>
             {song.amharicTitle && !song.title.includes(song.amharicTitle) && <p className="text-xl text-[#bac9cd]">{song.amharicTitle}</p>}
             <p className="text-[#bac9cd]">
@@ -97,7 +100,13 @@ export const SongPage: React.FC<{ onNavigate: (to: string) => void }> = ({ onNav
                 {song.artistName}
               </button>
               {' · '}
-              {song.albumTitle} · {song.genre} · {fmtDuration(song.duration)}
+              {isAlbum(song.albumTitle) && (
+                <>
+                  <button type="button" onClick={() => onNavigate(albumPath(song.id))} className="hover:underline cursor-pointer">{song.albumTitle}</button>
+                  {' · '}
+                </>
+              )}
+              {song.genre} · {fmtDuration(song.duration)}
             </p>
             <div className="flex flex-wrap gap-3 justify-center md:justify-start pt-2">
               <button
@@ -106,7 +115,7 @@ export const SongPage: React.FC<{ onNavigate: (to: string) => void }> = ({ onNav
                 className="flex items-center gap-2 px-6 py-2.5 rounded-full bg-[#00ddfa] text-[#001f25] font-bold cursor-pointer"
               >
                 <span className="material-symbols-outlined" aria-hidden>{thisPlaying && isPlaying ? 'pause' : 'play_arrow'}</span>
-                {thisPlaying && isPlaying ? 'Pause' : 'Play'}
+                {thisPlaying && isPlaying ? tr('Pause') : tr('Play')}
               </button>
               <ShareButton title={`${song.title} — ${song.artistName}`} text={`Listen to "${song.title}" by ${song.artistName} on Zema`} url={songPath(song.id)} />
             </div>
@@ -127,6 +136,33 @@ export const ArtistPage: React.FC<{ onNavigate: (to: string) => void }> = ({ onN
   const [state, setState] = useState<'loading' | 'ok' | 'missing'>('loading');
   const [following, setFollowing] = useState<boolean | null>(null);
   const [followBusy, setFollowBusy] = useState(false);
+  const [tipInfo, setTipInfo] = useState<TipInfo | null>(null);
+  const [tipOpen, setTipOpen] = useState(false);
+  const [tipNotice, setTipNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTipInfo(null);
+    if (id) api.get<TipInfo>(`/api/artists/${encodeURIComponent(id)}/tip-info`).then(setTipInfo).catch(() => {});
+  }, [id]);
+
+  // Back from Chapa (?tip=<txRef>): the server checks with Chapa whether it was really paid.
+  useEffect(() => {
+    const txRef = new URLSearchParams(window.location.search).get('tip');
+    if (!txRef) return;
+    window.history.replaceState(null, '', window.location.pathname);
+    api
+      .post<{ status: string; amount: number; artistName: string }>(`/api/tips/verify/${encodeURIComponent(txRef)}`)
+      .then((r) =>
+        setTipNotice(
+          r.status === 'success'
+            ? tr('Thank you! Your {n} ETB tip for {name} was confirmed.', { n: r.amount, name: r.artistName })
+            : r.status === 'failed'
+              ? tr('Your tip could not be confirmed. If money left your account, please contact support.')
+              : tr("Chapa hasn't confirmed your tip yet. If you paid, it will be counted within a few minutes.")
+        )
+      )
+      .catch((e) => setTipNotice(e instanceof Error ? e.message : String(e)));
+  }, []);
 
   useEffect(() => {
     if (!id) return setState('missing');
@@ -162,6 +198,12 @@ export const ArtistPage: React.FC<{ onNavigate: (to: string) => void }> = ({ onN
     }
   };
 
+  // Albums, newest first (a song of the album identifies it).
+  const albums = [...songs.reduce((m, s) => (isAlbum(s.albumTitle) ? m.set(s.albumTitle!.toLowerCase(), [...(m.get(s.albumTitle!.toLowerCase()) || []), s]) : m), new Map<string, Song[]>()).values()].sort(
+    (a, b) => (b[0].releaseDate || '').localeCompare(a[0].releaseDate || '')
+  );
+  const isMe = Boolean(signedIn && artist?.userId && artist.userId === user?.id);
+
   const links = artist?.socialLinks ? (Object.entries(artist.socialLinks).filter(([, v]) => v) as [string, string][]) : [];
   const href = (k: string, v: string) =>
     /^https?:\/\//i.test(v)
@@ -176,26 +218,28 @@ export const ArtistPage: React.FC<{ onNavigate: (to: string) => void }> = ({ onN
 
   return (
     <Shell onNavigate={onNavigate}>
-      {state === 'loading' && <p className="text-[#859397] py-20 text-center">Loading…</p>}
+      {state === 'loading' && <p className="text-[#859397] py-20 text-center">{tr('Loading…')}</p>}
       {state === 'missing' && <NotFound what="artist" onNavigate={onNavigate} />}
       {state === 'ok' && artist && (
         <div className="space-y-8">
+          {tipNotice && <p role="status" className="rounded-xl px-4 py-3 text-sm border bg-[#00ddfa]/10 border-[#00ddfa]/40 text-[#c8f6ff]">{tipNotice}</p>}
+          {tipOpen && tipInfo && <TipDialog artistId={artist.id} artistName={artist.stageName} info={tipInfo} onClose={() => setTipOpen(false)} />}
           <div className="flex flex-col md:flex-row gap-6 items-center md:items-end">
             <img src={artist.imageUrl} alt="" className="w-44 h-44 rounded-full object-cover shadow-2xl bg-[#201f22]" />
             <div className="flex-1 text-center md:text-left space-y-2">
               <p className="font-mono text-xs uppercase tracking-widest text-[#00ddfa] flex items-center gap-1 justify-center md:justify-start">
                 {artist.verified && <span className="material-symbols-outlined text-[16px]" aria-hidden>verified</span>}
-                {artist.verified ? 'Verified artist' : 'Artist'}
+                {artist.verified ? tr('Verified artist') : tr('Artist')}
               </p>
               <h1 className="text-3xl md:text-5xl font-extrabold text-white">{artist.stageName}</h1>
               <p className="text-sm text-[#bac9cd]">
-                {artist.followers.toLocaleString()} followers · {artist.genre}
+                {artist.followers.toLocaleString()} {tr('followers ·')} {artist.genre}
               </p>
               <div className="flex flex-wrap gap-3 justify-center md:justify-start pt-2">
                 {songs.length > 0 && (
                   <button type="button" onClick={() => playSong(songs[0], songs)} className="flex items-center gap-2 px-6 py-2.5 rounded-full bg-[#00ddfa] text-[#001f25] font-bold cursor-pointer">
                     <span className="material-symbols-outlined" aria-hidden>play_arrow</span>
-                    Play
+                    {tr('Play')}
                   </button>
                 )}
                 <button
@@ -204,8 +248,13 @@ export const ArtistPage: React.FC<{ onNavigate: (to: string) => void }> = ({ onN
                   disabled={followBusy}
                   className={`px-5 py-2.5 rounded-full text-sm font-bold border cursor-pointer disabled:opacity-50 ${following ? 'border-[#00ddfa] text-[#00ddfa]' : 'border-[#3b494c] text-white hover:bg-[#201f22]'}`}
                 >
-                  {following ? 'Following' : 'Follow'}
+                  {following ? tr('Following') : tr('Follow')}
                 </button>
+                {tipInfo?.available && !isMe && (
+                  <button type="button" onClick={() => (signedIn ? setTipOpen(true) : onNavigate('landing'))} className="px-5 py-2.5 rounded-full text-sm font-bold border border-amber-400/60 text-amber-300 hover:bg-amber-400/10 cursor-pointer">
+                    {tr('Send a tip')}
+                  </button>
+                )}
                 <ShareButton title={`${artist.stageName} on Zema`} text={`Listen to ${artist.stageName} on Zema`} url={artistPath(artist.id)} />
               </div>
             </div>
@@ -222,31 +271,143 @@ export const ArtistPage: React.FC<{ onNavigate: (to: string) => void }> = ({ onN
             </div>
           )}
 
-          <section>
-            <h2 className="text-lg font-bold text-white mb-3">Songs</h2>
-            {songs.length === 0 ? (
-              <p className="text-sm text-[#859397]">No songs yet.</p>
-            ) : (
-              <ul className="divide-y divide-white/5">
-                {songs.map((s, i) => (
-                  <li key={s.id} className="flex items-center gap-3 py-2.5">
-                    <span className="w-6 text-right text-sm text-[#859397] tabular-nums">{i + 1}</span>
-                    <img src={s.coverUrl} alt="" className="w-11 h-11 rounded-md object-cover" />
-                    <button type="button" onClick={() => onNavigate(songPath(s.id))} className="flex-1 min-w-0 text-left cursor-pointer">
-                      <p className="text-white font-semibold truncate hover:underline">{s.title}</p>
-                      <p className="text-xs text-[#859397] truncate">{s.amharicTitle || s.albumTitle}</p>
-                    </button>
-                    <span className="text-xs text-[#859397] tabular-nums">{fmtDuration(s.duration)}</span>
-                    <button type="button" onClick={() => playSong(s, songs)} aria-label={`Play ${s.title}`} className="w-9 h-9 rounded-full bg-[#201f22] hover:bg-[#00ddfa] hover:text-[#001f25] flex items-center justify-center cursor-pointer">
-                      <span className="material-symbols-outlined text-[20px]" aria-hidden>play_arrow</span>
-                    </button>
-                  </li>
+          {albums.length > 0 && (
+            <section>
+              <h2 className="text-lg font-bold text-white mb-3">{tr('Albums')}</h2>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                {albums.map((list) => (
+                  <button key={list[0].id} type="button" onClick={() => onNavigate(albumPath(list[0].id))} className="text-left cursor-pointer group">
+                    <img src={list[0].coverUrl} alt="" className="w-full aspect-square rounded-xl object-cover" />
+                    <p className="mt-2 text-sm font-semibold text-white truncate group-hover:underline">{list[0].albumTitle}</p>
+                    <p className="text-xs text-[#859397]">{tr(list.length === 1 ? '1 song' : '{n} songs', { n: list.length })}</p>
+                  </button>
                 ))}
-              </ul>
-            )}
+              </div>
+            </section>
+          )}
+
+          <section>
+            <h2 className="text-lg font-bold text-white mb-3">{tr('Songs')}</h2>
+            {songs.length === 0 ? <p className="text-sm text-[#859397]">{tr('No songs yet.')}</p> : <SongRows songs={songs} numbered />}
           </section>
         </div>
       )}
     </Shell>
+  );
+};
+
+/** The shared layout of an album, a public playlist and a collection: cover, title, play, share, songs. */
+const ListPage: React.FC<{
+  onNavigate: (to: string) => void;
+  what: string;
+  load: (id: string) => Promise<{ title: string; kind: string; coverUrl?: string; about?: React.ReactNode; shareText: string; url: string; songs: Song[]; canShare?: boolean }>;
+}> = ({ onNavigate, what, load }) => {
+  const id = routeParam();
+  const { language } = useLanguage();
+  const { playSong } = usePlayer();
+  const [data, setData] = useState<Awaited<ReturnType<typeof load>> | null>(null);
+  const [missing, setMissing] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setData(null);
+    setMissing(false);
+    if (!id) return setMissing(true);
+    load(id)
+      .then((d) => {
+        if (cancelled) return;
+        setData(d);
+        document.title = `${d.title} · Zema`;
+      })
+      .catch(() => !cancelled && setMissing(true));
+    return () => {
+      cancelled = true;
+    };
+  }, [id, language]);
+
+  const total = data?.songs.reduce((a, s) => a + s.duration, 0) ?? 0;
+  return (
+    <Shell onNavigate={onNavigate}>
+      {missing && <NotFound what={what} onNavigate={onNavigate} />}
+      {!missing && !data && <p className="text-[#859397] py-20 text-center">{tr('Loading…')}</p>}
+      {data && (
+        <div className="space-y-8">
+          <div className="flex flex-col md:flex-row gap-6 items-center md:items-end">
+            {(data.coverUrl || data.songs[0]) && <img src={data.coverUrl || data.songs[0].coverUrl} alt="" className="w-52 h-52 rounded-2xl object-cover shadow-2xl bg-[#201f22]" />}
+            <div className="flex-1 text-center md:text-left space-y-2 min-w-0">
+              <p className="text-sm text-[#00ddfa]">{data.kind}</p>
+              <h1 className="text-3xl md:text-5xl font-extrabold text-white break-words">{data.title}</h1>
+              {data.about && <div className="text-[#bac9cd]">{data.about}</div>}
+              <p className="text-sm text-[#859397]">
+                {tr(data.songs.length === 1 ? '1 song' : '{n} songs', { n: data.songs.length })} · {tr('{n} min', { n: Math.round(total / 60) })}
+              </p>
+              <div className="flex flex-wrap gap-3 justify-center md:justify-start pt-2">
+                {data.songs.length > 0 && (
+                  <button type="button" onClick={() => playSong(data.songs[0], data.songs)} className="flex items-center gap-2 px-6 py-2.5 rounded-full bg-[#00ddfa] text-[#001f25] font-bold cursor-pointer">
+                    <span className="material-symbols-outlined" aria-hidden>play_arrow</span>
+                    {tr('Play')}
+                  </button>
+                )}
+                {data.canShare !== false && <ShareButton title={data.title} text={data.shareText} url={data.url} />}
+              </div>
+            </div>
+          </div>
+          {data.songs.length === 0 ? <p className="text-sm text-[#859397]">{tr('No songs yet.')}</p> : <SongRows songs={data.songs} numbered />}
+        </div>
+      )}
+    </Shell>
+  );
+};
+
+export const AlbumPage: React.FC<{ onNavigate: (to: string) => void }> = ({ onNavigate }) => (
+  <ListPage
+    what="album"
+    onNavigate={onNavigate}
+    load={async (id) => {
+      const a = await api.get<{ id: string; title: string; artistId: string; artistName: string; coverUrl: string; releaseDate: string; songs: Song[] }>(`/api/albums/${encodeURIComponent(id)}`);
+      return {
+        ...a,
+        kind: tr('Album'),
+        about: (
+          <>
+            <button type="button" onClick={() => onNavigate(artistPath(a.artistId))} className="font-bold text-white hover:underline cursor-pointer">{a.artistName}</button> · {a.releaseDate.slice(0, 4)}
+          </>
+        ),
+        shareText: `Listen to the album "${a.title}" by ${a.artistName} on Zema`,
+        url: albumPath(a.id),
+      };
+    }}
+  />
+);
+
+export const PlaylistPage: React.FC<{ onNavigate: (to: string) => void }> = ({ onNavigate }) => (
+  <ListPage
+    what="playlist"
+    onNavigate={onNavigate}
+    load={async (id) => {
+      const p = await api.get<{ id: string; title: string; description?: string; isPublic: boolean; songs: Song[] }>(`/api/playlists/${encodeURIComponent(id)}`);
+      return { title: p.title, songs: p.songs, kind: tr(p.isPublic ? 'Playlist' : 'Private playlist'), about: p.description, shareText: `Listen to the playlist "${p.title}" on Zema`, url: playlistPath(p.id), canShare: p.isPublic };
+    }}
+  />
+);
+
+export const CollectionPage: React.FC<{ onNavigate: (to: string) => void }> = ({ onNavigate }) => {
+  const { language } = useLanguage();
+  return (
+    <ListPage
+      what="collection"
+      onNavigate={onNavigate}
+      load={async (slug) => {
+        const r = await api.get<{ songs: Song[] }>(`/api/collections/${encodeURIComponent(slug)}`);
+        const c = COLLECTIONS.find((x) => x.slug === slug)!;
+        return {
+          title: language === 'am' ? c.amharic : c.name,
+          kind: language === 'am' ? c.name : c.amharic,
+          songs: r.songs,
+          shareText: `${c.name} (${c.amharic}) songs on Zema`,
+          url: collectionPath(slug),
+        };
+      }}
+    />
   );
 };

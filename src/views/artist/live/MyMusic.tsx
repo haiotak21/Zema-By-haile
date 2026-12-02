@@ -6,6 +6,7 @@ import { useApi } from '../../admin/live/ui';
 import { parseLRC } from '../../../utils/lrcParser';
 import { shareLink } from '../../../lib/share';
 import { songPath } from '../../../lib/useUrlTab';
+import { OccasionPicker } from '../../../components/OccasionPicker';
 
 export type MusicTab = 'main' | 'songs' | 'albums' | 'lyrics';
 
@@ -15,6 +16,8 @@ interface StudioSong {
   amharicTitle: string | null;
   albumTitle: string;
   genre: string;
+  scaleType: string | null;
+  occasions: string[];
   duration: number;
   coverUrl: string;
   plays: number;
@@ -76,7 +79,7 @@ const Modal: React.FC<{ title: string; onClose: () => void; children: React.Reac
 // ---------------------------------------------------------------- edit details
 
 const EditSongDialog: React.FC<{ song: StudioSong; onClose: () => void; onSaved: (s: StudioSong) => void }> = ({ song, onClose, onSaved }) => {
-  const [f, setF] = useState({ title: song.title, amharicTitle: song.amharicTitle || '', albumTitle: song.albumTitle, genre: song.genre });
+  const [f, setF] = useState({ title: song.title, amharicTitle: song.amharicTitle || '', albumTitle: song.albumTitle, genre: song.genre, scaleType: song.scaleType || 'modern', occasions: song.occasions || [] });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cover, setCover] = useState(song.coverUrl);
@@ -117,7 +120,7 @@ const EditSongDialog: React.FC<{ song: StudioSong; onClose: () => void; onSaved:
     }
   };
 
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+  const set = (k: 'title' | 'amharicTitle' | 'albumTitle' | 'genre') => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
   return (
     <Modal title="Edit song details" onClose={onClose}>
       <form onSubmit={save} className="space-y-3">
@@ -148,6 +151,20 @@ const EditSongDialog: React.FC<{ song: StudioSong; onClose: () => void; onSaved:
             <label className={label} htmlFor="es-genre">Genre</label>
             <input id="es-genre" className={field} value={f.genre} onChange={set('genre')} />
           </div>
+        </div>
+        <div>
+          <label className={label} htmlFor="es-scale">Scale</label>
+          <select id="es-scale" className={field} value={f.scaleType} onChange={(e) => setF({ ...f, scaleType: e.target.value })}>
+            <option value="modern">Modern / not sure</option>
+            <option value="tizita">Tizita (ትዝታ)</option>
+            <option value="bati">Bati (ባቲ)</option>
+            <option value="ambassel">Ambassel (አምባሰል)</option>
+            <option value="anchihoye">Anchihoye (አንቺሆዬ)</option>
+          </select>
+        </div>
+        <div>
+          <p className={label}>Good for</p>
+          <OccasionPicker value={f.occasions} onChange={(occasions) => setF({ ...f, occasions })} />
         </div>
         {error && <p role="alert" className="text-sm text-red-300 bg-red-500/10 border border-red-500/30 rounded-lg p-3">{error}</p>}
         <div className="flex justify-end gap-2">

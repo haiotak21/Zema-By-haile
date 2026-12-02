@@ -1,8 +1,9 @@
+import { tr } from './utils/tr';
 import React, { useEffect, useState } from 'react';
 import { api } from './lib/api';
 import { artistPath, useUrlTab } from './lib/useUrlTab';
 import { TermsPage, PrivacyPage, CopyrightPage } from './views/legal/LegalPages';
-import { SongPage, ArtistPage } from './views/SharePages';
+import { SongPage, ArtistPage, AlbumPage, PlaylistPage, CollectionPage } from './views/SharePages';
 import { SupportCenter } from './components/SupportCenter';
 import { VerifyEmailPage, ForgotPasswordPage, ResetPasswordPage } from './views/auth/AccountPages';
 import type { User } from './types';
@@ -12,6 +13,8 @@ import { PlayerProvider, usePlayer } from './context/PlayerContext';
 
 import { Sidebar } from './components/Sidebar';
 import { Navbar } from './components/Navbar';
+import { MobileNav } from './components/MobileNav';
+import { useLanguage } from './context/LanguageContext';
 import { FloatingPlayer } from './components/FloatingPlayer';
 import { LyricsPane } from './components/LyricsPane';
 import { OnboardingModal } from './components/OnboardingModal';
@@ -56,7 +59,7 @@ function NoticeBanner({
           {action.label}
         </button>
       )}
-      <button onClick={onClose} aria-label="Dismiss" className="opacity-70 hover:opacity-100 cursor-pointer">
+      <button onClick={onClose} aria-label={tr('Dismiss')} className="opacity-70 hover:opacity-100 cursor-pointer">
         ✕
       </button>
     </div>
@@ -64,6 +67,7 @@ function NoticeBanner({
 }
 
 function MainApp() {
+  useLanguage(); // re-render every screen when the language changes (tr() reads it)
   const { user, sessionExpiredNotice, clearSessionExpiredNotice, setSessionUser, canPreviewRole } = useAuth();
   const [appNotice, setAppNotice] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState<{ id: string; title: string; body: string } | null>(null);
@@ -195,11 +199,13 @@ function MainApp() {
   }
   // Legal pages are public.
   // Shared song / artist links open for everyone, signed in or not.
-  if (currentTab === 'song' || currentTab === 'artist') {
+  const SharePage = { song: SongPage, artist: ArtistPage, album: AlbumPage, playlist: PlaylistPage, collection: CollectionPage }[currentTab];
+  if (SharePage) {
     return (
       <>
-        {currentTab === 'song' ? <SongPage onNavigate={setCurrentTab} /> : <ArtistPage onNavigate={setCurrentTab} />}
-        <FloatingPlayer openLyrics={() => setIsLyricsOpen(!isLyricsOpen)} />
+        <SharePage onNavigate={setCurrentTab} />
+        <FloatingPlayer aboveNav={Boolean(user)} openLyrics={() => setIsLyricsOpen(!isLyricsOpen)} />
+        {user && <MobileNav currentTab={currentTab} setCurrentTab={setCurrentTab} openQuality={() => setCurrentTab('settings')} />}
         {isLyricsOpen && <LyricsPane onClose={() => setIsLyricsOpen(false)} />}
       </>
     );
@@ -337,12 +343,13 @@ function MainApp() {
       )}
 
       {/* Main Content Area */}
-      <main className="pt-24 pb-32 px-8 md:ml-72 min-h-screen bg-[#131315]">
+      <main className="pt-24 pb-44 md:pb-32 px-4 md:px-8 md:ml-72 min-h-screen bg-[#131315]">
         {renderView()}
       </main>
 
       {/* Floating Bottom Music Player Bar */}
-      <FloatingPlayer openLyrics={() => setIsLyricsOpen(!isLyricsOpen)} />
+      <FloatingPlayer aboveNav openLyrics={() => setIsLyricsOpen(!isLyricsOpen)} />
+      <MobileNav currentTab={currentTab} setCurrentTab={setCurrentTab} openQuality={() => setShowQualityModal(true)} openMusic={() => setShowMusicModal(true)} openVoice={() => setShowVoiceModal(true)} />
 
       {/* Synchronized LRC Lyrics Side Drawer */}
       {isLyricsOpen && <LyricsPane onClose={() => setIsLyricsOpen(false)} />}

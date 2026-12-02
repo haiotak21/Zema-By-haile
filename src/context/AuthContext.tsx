@@ -13,8 +13,9 @@ interface AuthContextType {
   setRole: (role: UserRole) => void;
   /** Whether the signed-in account may switch to this view (server role rank). */
   canPreviewRole: (role: UserRole) => boolean;
-  login: (emailOrPhone: string, password: string) => Promise<User>;
-  loginWithGoogle: () => Promise<User>;
+  /** `code` = second step for staff who turned on two-step login (error code TWO_STEP_REQUIRED). */
+  login: (emailOrPhone: string, password: string, code?: string) => Promise<User>;
+  loginWithGoogle: (code?: string) => Promise<User>;
   register: (name: string, email: string, phone: string, password: string) => Promise<User>;
   registerArtist: (artistData: {
     fullName: string;
@@ -59,8 +60,9 @@ async function postJson(url: string, body?: unknown): Promise<any> {
     // non-JSON response
   }
   if (!res.ok) {
-    const err = new Error(data.error || `Request failed (${res.status})`) as Error & { status?: number };
+    const err = new Error(data.error || `Request failed (${res.status})`) as Error & { status?: number; code?: string };
     err.status = res.status;
+    err.code = data.code;
     throw err;
   }
   return data;
@@ -181,18 +183,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser({ ...user, role: newRole });
   };
 
-  const loginWithGoogle = async (): Promise<User> => {
-    const fbUser = await signInWithGoogle();
-    const idToken = await fbUser.getIdToken();
-    const data = await postJson('/api/auth/google', { idToken });
+  // Kept between "choose your Google account" and "enter the code", so the Google window doesn't open twice.
+  const googleTokenRef = useRef<string | null>(null);
+  const loginWithGoogle = async (code?: string): Promise<User> => {
+    const idToken = (code && googleTokenRef.current) || (await (await signInWithGoogle()).getIdToken());
+    googleTokenRef.current = idToken;
+    const data = await postJson('/api/auth/google', { idToken, code });
+    googleTokenRef.current = null;
     setIsFirebaseConnected(true);
     setSessionExpiredNotice(null);
     applyServerUser(data.user);
     return data.user;
   };
 
-  const login = async (emailOrPhone: string, password: string): Promise<User> => {
-    const data = await postJson('/api/auth/login', { emailOrPhone: emailOrPhone.trim(), password });
+  const login = async (emailOrPhone: string, password: string, code?: string): Promise<User> => {
+    const data = await postJson('/api/auth/login', { emailOrPhone: emailOrPhone.trim(), password, code });
     setSessionExpiredNotice(null);
     applyServerUser(data.user);
     return data.user;

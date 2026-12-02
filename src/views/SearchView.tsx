@@ -7,6 +7,8 @@ import { usePlayer } from '../context/PlayerContext';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 import { artistPath } from '../lib/useUrlTab';
+import { SongMenu } from '../components/SongMenu';
+import { tr } from '../utils/tr';
 
 interface SearchViewProps {
   query: string;
@@ -158,6 +160,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ query, setQuery }) => {
                   <Heart className="w-4 h-4" fill={liked.has(s.id) ? 'currentColor' : 'none'} />
                 </button>
               )}
+              <SongMenu song={s} />
             </div>
           </li>
         );
@@ -171,7 +174,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ query, setQuery }) => {
         <button key={a.id} type="button" onClick={() => goTo(artistPath(a.id))} className="text-center group cursor-pointer">
           <img src={a.imageUrl} alt="" className="w-full aspect-square rounded-full object-cover border border-white/10 group-hover:border-[#00ddfa]/60" />
           <p className="mt-2 text-sm font-semibold text-white truncate">{a.stageName}</p>
-          <p className="text-[11px] text-[#859397]">{a.followers.toLocaleString()} followers</p>
+          <p className="text-[11px] text-[#859397]">{a.followers.toLocaleString()} {tr('followers')}</p>
         </button>
       ))}
     </div>
@@ -182,19 +185,19 @@ export const SearchView: React.FC<SearchViewProps> = ({ query, setQuery }) => {
       {/* The search box itself is in the top bar (shared query). */}
       <header className="flex items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl md:text-4xl font-extrabold text-white tracking-tight">{q ? `Results for "${q}"` : 'Search'}</h1>
-          {!q && <p className="text-sm text-[#bac9cd] mt-1">Type in the box above — Amharic or Latin letters, even with typos.</p>}
+          <h1 className="text-3xl md:text-4xl font-extrabold text-white tracking-tight">{q ? `Results for "${q}"` : tr('Search')}</h1>
+          {!q && <p className="text-sm text-[#bac9cd] mt-1">{tr('Type in the box above — Amharic or Latin letters, even with typos.')}</p>}
         </div>
         {q && (
           <button type="button" onClick={() => setQuery('')} className="flex items-center gap-1 text-sm text-[#859397] hover:text-white cursor-pointer">
-            <X className="w-4 h-4" /> Clear search
+            <X className="w-4 h-4" /> {tr('Clear search')}
           </button>
         )}
       </header>
 
       {q ? (
         <>
-          {searching && !results && <p className="text-sm text-[#859397]">Searching…</p>}
+          {searching && !results && <p className="text-sm text-[#859397]">{tr('Searching…')}</p>}
           {results && results.songs.length === 0 && results.artists.length === 0 && (
             <p className="text-[#bac9cd]">
               Nothing found for "<strong className="text-white">{q}</strong>". Try another spelling — Amharic and Latin letters both work.
@@ -202,13 +205,13 @@ export const SearchView: React.FC<SearchViewProps> = ({ query, setQuery }) => {
           )}
           {results && results.artists.length > 0 && (
             <section className="space-y-3">
-              <h2 className="text-lg font-bold text-white">Artists</h2>
+              <h2 className="text-lg font-bold text-white">{tr('Artists')}</h2>
               <ArtistGrid list={results.artists.slice(0, 4)} />
             </section>
           )}
           {results && results.songs.length > 0 && (
             <section className="space-y-3">
-              <h2 className="text-lg font-bold text-white">Songs</h2>
+              <h2 className="text-lg font-bold text-white">{tr('Songs')}</h2>
               <SongList songs={results.songs} />
             </section>
           )}
@@ -216,9 +219,9 @@ export const SearchView: React.FC<SearchViewProps> = ({ query, setQuery }) => {
       ) : genre ? (
         <section className="space-y-4">
           <div className="flex items-center gap-3">
-            <button type="button" onClick={() => setGenre(null)} className="text-sm text-[#00ddfa] hover:underline cursor-pointer">← All genres</button>
+            <button type="button" onClick={() => setGenre(null)} className="text-sm text-[#00ddfa] hover:underline cursor-pointer">{tr('← All genres')}</button>
             <h2 className="text-2xl font-bold text-white">{genre}</h2>
-            <span className="text-sm text-[#859397]">{genreSongs.length} songs</span>
+            <span className="text-sm text-[#859397]">{genreSongs.length} {tr('songs')}</span>
           </div>
           <SongList songs={genreSongs} />
         </section>
@@ -227,8 +230,8 @@ export const SearchView: React.FC<SearchViewProps> = ({ query, setQuery }) => {
           {recent.length > 0 && (
             <section className="space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-lg font-bold text-white">Recent searches</h2>
-                <button type="button" onClick={() => (setRecent([]), localStorage.removeItem(RECENT_KEY))} className="text-xs text-[#859397] hover:text-white cursor-pointer">Clear</button>
+                <h2 className="text-lg font-bold text-white">{tr('Recent searches')}</h2>
+                <button type="button" onClick={() => (setRecent([]), localStorage.removeItem(RECENT_KEY))} className="text-xs text-[#859397] hover:text-white cursor-pointer">{tr('Clear')}</button>
               </div>
               <div className="flex flex-wrap gap-2">
                 {recent.map((r) => (
@@ -245,7 +248,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ query, setQuery }) => {
 
           {genres.length > 0 && (
             <section className="space-y-3">
-              <h2 className="text-lg font-bold text-white">Browse by genre</h2>
+              <h2 className="text-lg font-bold text-white">{tr('Browse by genre')}</h2>
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
                 {genres.map(([g, list], i) => (
                   <button
@@ -256,7 +259,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ query, setQuery }) => {
                     style={{ background: `linear-gradient(135deg, ${GENRE_COLORS[i % GENRE_COLORS.length]}33, #1c1b1d)` }}
                   >
                     <span className="relative z-10 font-bold text-white text-lg">{g}</span>
-                    <span className="relative z-10 block text-xs text-[#bac9cd]">{list.length} {list.length === 1 ? 'song' : 'songs'}</span>
+                    <span className="relative z-10 block text-xs text-[#bac9cd]">{list.length} {list.length === 1 ? tr('song') : tr('songs')}</span>
                     <img src={list[0].coverUrl} alt="" className="absolute -right-3 -bottom-3 w-20 h-20 rounded-lg object-cover rotate-12 opacity-80 group-hover:opacity-100 transition-opacity" />
                   </button>
                 ))}
@@ -266,19 +269,19 @@ export const SearchView: React.FC<SearchViewProps> = ({ query, setQuery }) => {
 
           {popularArtists.length > 0 && (
             <section className="space-y-3">
-              <h2 className="text-lg font-bold text-white">Popular artists</h2>
+              <h2 className="text-lg font-bold text-white">{tr('Popular artists')}</h2>
               <ArtistGrid list={popularArtists.slice(0, 6)} />
             </section>
           )}
 
           {newReleases.length > 0 && (
             <section className="space-y-3">
-              <h2 className="text-lg font-bold text-white">New releases</h2>
+              <h2 className="text-lg font-bold text-white">{tr('New releases')}</h2>
               <SongList songs={newReleases} />
             </section>
           )}
 
-          {catalog.length === 0 && <p className="text-[#859397]">No songs have been published yet.</p>}
+          {catalog.length === 0 && <p className="text-[#859397]">{tr('No songs have been published yet.')}</p>}
         </>
       )}
     </div>

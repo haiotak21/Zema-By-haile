@@ -1,4 +1,5 @@
 // Live admin panels: overview/metrics, plays chart, system health, revenue, audit log.
+import { TipsCard } from './TipsCard';
 import React, { useState } from 'react';
 import { api } from '../../../lib/api';
 import { Panel, Card, Stat, Badge, Button, Alert, Loading, Empty, Select, useApi, fmt, date } from './ui';
@@ -237,6 +238,7 @@ export const RevenuePanel: React.FC = () => {
             <Stat label="Unpaid artist royalties" value={`${fmt(data.pendingArtistPayoutsEtb)} ETB`} hint="From closed months" />
           </div>
           <RoyaltiesCard onChange={reload} />
+          <TipsCard />
           <Card>
             <h3 className="font-bold text-[#e5e2e1] mb-3">Recent payments</h3>
             {data.recentPayments.length ? (

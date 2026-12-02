@@ -1,3 +1,4 @@
+import { tr } from '../utils/tr';
 import React, { useState } from 'react';
 import { Search, Globe, ChevronDown, Wand2, Mic, LogOut, LogIn } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
@@ -42,7 +43,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   };
 
   return (
-    <header className="fixed top-0 right-0 left-0 md:left-72 h-20 flex justify-between items-center px-6 md:px-8 z-40 bg-[#131315]/85 backdrop-blur-3xl border-b border-white/5 select-none">
+    <header className="fixed top-0 right-0 left-0 md:left-72 h-20 flex justify-between items-center gap-3 px-4 md:px-8 z-40 bg-[#131315]/85 backdrop-blur-3xl border-b border-white/5 select-none">
       {/* Search Input Container */}
       <div className="flex items-center gap-4 flex-1 max-w-sm">
         <div className="relative w-full group">
@@ -63,7 +64,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Lyria 3 Music Generator Button */}
         <button
           onClick={openMusicModal}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-amber-500/20 to-amber-600/20 text-amber-300 hover:from-amber-500/30 hover:to-amber-600/30 text-xs font-semibold border border-amber-500/40 transition-all cursor-pointer shadow-sm shadow-amber-500/10"
+          className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-amber-500/20 to-amber-600/20 text-amber-300 hover:from-amber-500/30 hover:to-amber-600/30 text-xs font-semibold border border-amber-500/40 transition-all cursor-pointer shadow-sm shadow-amber-500/10"
         >
           <Wand2 className="w-3.5 h-3.5 text-amber-400" />
           <span className="hidden lg:inline">Lyria 3 Studio</span>
@@ -73,7 +74,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Zema Live Voice Assistant Button */}
         <button
           onClick={openVoiceModal}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-cyan-500/20 to-blue-600/20 text-cyan-300 hover:from-cyan-500/30 hover:to-blue-600/30 text-xs font-semibold border border-cyan-500/40 transition-all cursor-pointer shadow-sm shadow-cyan-500/10"
+          className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-cyan-500/20 to-blue-600/20 text-cyan-300 hover:from-cyan-500/30 hover:to-blue-600/30 text-xs font-semibold border border-cyan-500/40 transition-all cursor-pointer shadow-sm shadow-cyan-500/10"
         >
           <Mic className="w-3.5 h-3.5 text-cyan-400 animate-pulse" />
           <span className="hidden lg:inline">Live Voice</span>
@@ -271,7 +272,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 className="w-full text-left px-4 py-2 text-red-400 hover:bg-red-500/10 cursor-pointer flex items-center gap-2"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                <span>Sign Out</span>
+                <span>{tr('Sign Out')}</span>
               </button>
             </div>
           )}

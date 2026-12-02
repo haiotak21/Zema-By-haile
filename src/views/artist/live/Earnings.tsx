@@ -37,6 +37,29 @@ const Box: React.FC<{ title?: string; hint?: string; children: React.ReactNode; 
   </section>
 );
 
+const TipsBox: React.FC = () => {
+  const { data } = useApi(() =>
+    api.get<{ totalEtb: number; waitingEtb: number; tips: { id: string; amount: number; message: string; verifiedAt: string; paidOutAt: string | null; payoutReference: string | null }[] }>('/api/artist/tips')
+  );
+  if (!data) return null;
+  return (
+    <Box title={`Tips · ${data.totalEtb.toLocaleString()} ETB`} hint={`${data.waitingEtb.toLocaleString()} ETB is waiting to be sent to you. Tips are separate from royalties.`}>
+      {data.tips.length === 0 ? (
+        <p className="text-sm text-[#859397]">No tips yet. Listeners can send one from your artist page.</p>
+      ) : (
+        <ul className="divide-y divide-[#3b494c]/20">
+          {data.tips.map((t) => (
+            <li key={t.id} className="py-2.5 flex items-center justify-between gap-4 text-sm">
+              <span className="min-w-0"><strong className="text-white">{t.amount.toLocaleString()} ETB</strong> {t.message && <span className="text-[#bac9cd] break-words">“{t.message}”</span>}</span>
+              <span className="text-xs text-[#859397] whitespace-nowrap">{new Date(t.verifiedAt).toLocaleDateString()} · {t.paidOutAt ? `Sent${t.payoutReference ? ` (${t.payoutReference})` : ''}` : 'Waiting'}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Box>
+  );
+};
+
 export const StudioEarnings: React.FC = () => {
   const { data, error, loading, reload } = useApi(() => api.get<EarningsData>('/api/artist/earnings'));
 
@@ -103,6 +126,8 @@ export const StudioEarnings: React.FC = () => {
           </div>
 
           <PayoutDetailsCard />
+
+          <TipsBox />
 
           <Box title="Monthly statements" hint="Final amounts for closed months. Payments are sent after a month is closed.">
             {data.statements?.length ? (

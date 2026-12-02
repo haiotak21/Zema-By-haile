@@ -1,4 +1,5 @@
 // Standalone account pages reached from email links: confirm email, forgot password, reset password.
+import { tr } from '../../utils/tr';
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
@@ -68,13 +69,13 @@ export const VerifyEmailPage: React.FC<{ onDone: () => void }> = ({ onDone }) =>
   }, [token]);
 
   return (
-    <Shell title="Confirm your email">
-      {state === 'working' && <Msg tone="info">Confirming…</Msg>}
-      {state === 'ok' && <Msg tone="success">Your email is confirmed. Thank you!</Msg>}
+    <Shell title={tr('Confirm your email')}>
+      {state === 'working' && <Msg tone="info">{tr('Confirming…')}</Msg>}
+      {state === 'ok' && <Msg tone="success">{tr('Your email is confirmed. Thank you!')}</Msg>}
       {state === 'error' && <Msg tone="error">{error}</Msg>}
       {state !== 'working' && (
         <button className={primaryBtn} onClick={onDone}>
-          Continue to Zema
+          {tr('Continue to Zema')}
         </button>
       )}
     </Shell>
@@ -102,24 +103,24 @@ export const ForgotPasswordPage: React.FC<{ onBack: () => void }> = ({ onBack })
   };
 
   return (
-    <Shell title="Forgot your password?">
+    <Shell title={tr('Forgot your password?')}>
       {sent ? (
         <>
           <Msg tone="success">{sent} The link works for 1 hour. Check your spam folder too.</Msg>
           <button className={primaryBtn} onClick={onBack}>
-            Back to sign in
+            {tr('Back to sign in')}
           </button>
         </>
       ) : (
         <form onSubmit={submit} className="space-y-4">
-          <p className="text-sm text-[#bac9cd]">Enter the email you signed up with and we'll send you a link to choose a new password.</p>
+          <p className="text-sm text-[#bac9cd]">{tr("Enter the email you signed up with and we'll send you a link to choose a new password.")}</p>
           <input className={inputCls} type="email" autoComplete="email" required placeholder="name@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
           {error && <Msg tone="error">{error}</Msg>}
           <button className={primaryBtn} type="submit" disabled={busy || !email.trim()}>
-            {busy ? 'Sending…' : 'Send reset link'}
+            {busy ? tr('Sending…') : tr('Send reset link')}
           </button>
           <button type="button" onClick={onBack} className="w-full text-sm text-[#00DDFA] hover:underline cursor-pointer">
-            Back to sign in
+            {tr('Back to sign in')}
           </button>
         </form>
       )}
@@ -135,13 +136,15 @@ export const ResetPasswordPage: React.FC<{ onDone: (user: User) => void; onForgo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(token ? null : 'This link is missing its code. Please use the link from your email.');
   const [expired, setExpired] = useState(!token);
+  const [needsSignIn, setNeedsSignIn] = useState(false);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      const r = await api.post<{ user: User }>('/api/auth/reset-password', { token, newPassword: pw });
+      const r = await api.post<{ user?: User; signInRequired?: boolean }>('/api/auth/reset-password', { token, newPassword: pw });
+      if (!r.user) return setNeedsSignIn(true); // two-step login is on for this account
       setSessionUser(r.user); // the server signed this browser in
       onDone(r.user);
     } catch (err: any) {
@@ -153,23 +156,28 @@ export const ResetPasswordPage: React.FC<{ onDone: (user: User) => void; onForgo
   };
 
   return (
-    <Shell title="Choose a new password">
-      {expired ? (
+    <Shell title={tr('Choose a new password')}>
+      {needsSignIn ? (
+        <>
+          <Msg tone="success">Your password was changed. Sign in with it and your 6-digit code.</Msg>
+          <button className={primaryBtn} onClick={() => (window.location.href = '/')}>{tr('Sign in')}</button>
+        </>
+      ) : expired ? (
         <>
           {error && <Msg tone="error">{error}</Msg>}
           <button className={primaryBtn} onClick={onForgot}>
-            Send me a new link
+            {tr('Send me a new link')}
           </button>
         </>
       ) : (
         <form onSubmit={submit} className="space-y-4">
-          <input className={inputCls} type="password" autoComplete="new-password" placeholder="New password (at least 8 characters)" value={pw} onChange={(e) => setPw(e.target.value)} />
-          <input className={inputCls} type="password" autoComplete="new-password" placeholder="Repeat new password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
-          {pw2 && pw !== pw2 && <p className="text-xs text-red-300">The passwords don't match.</p>}
+          <input className={inputCls} type="password" autoComplete="new-password" placeholder={tr('New password (at least 8 characters)')} value={pw} onChange={(e) => setPw(e.target.value)} />
+          <input className={inputCls} type="password" autoComplete="new-password" placeholder={tr('Repeat new password')} value={pw2} onChange={(e) => setPw2(e.target.value)} />
+          {pw2 && pw !== pw2 && <p className="text-xs text-red-300">{tr("The passwords don't match.")}</p>}
           {error && <Msg tone="error">{error}</Msg>}
-          <p className="text-xs text-[#bac9cd]">For your security, this signs you out on all other devices.</p>
+          <p className="text-xs text-[#bac9cd]">{tr('For your security, this signs you out on all other devices.')}</p>
           <button className={primaryBtn} type="submit" disabled={busy || pw.length < 8 || pw !== pw2}>
-            {busy ? 'Saving…' : 'Save new password'}
+            {busy ? 'Saving…' : tr('Save new password')}
           </button>
         </form>
       )}
