@@ -2,7 +2,7 @@ import { tr } from '../utils/tr';
 import React, { useState } from 'react';
 import { Search, Globe, ChevronDown, Wand2, Mic, LogOut, LogIn } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
-import { useAuth } from '../context/AuthContext';
+import { useAuth, preloadGoogleSignIn } from '../context/AuthContext';
 import { usePlayer } from '../context/PlayerContext';
 import { NotificationBell } from './NotificationBell';
 
@@ -51,6 +51,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <input
             type="text"
             value={searchQuery}
+            maxLength={100}
             onChange={(e) => setSearchQuery(e.target.value)}
             onFocus={onSearchFocus}
             placeholder={t('searchPlaceholder')}
@@ -205,6 +206,8 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
           ) : (
             <button
+              onPointerEnter={() => preloadGoogleSignIn()}
+              onFocus={() => preloadGoogleSignIn()}
               onClick={handleGoogleAuth}
               disabled={isSigningIn}
               className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white hover:bg-zinc-100 text-zinc-900 text-xs font-bold transition shadow-sm cursor-pointer"

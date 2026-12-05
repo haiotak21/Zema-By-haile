@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../db';
 import { h, str, createRateLimiter } from '../http';
 import { authenticateJWT, requireRole } from '../auth/middleware';
-import { toSongDTO, toLyricsDTO, timeAgo, DEFAULT_ARTIST_IMAGE } from '../dto';
+import { toSongDTO, toLyricsDTO, timeAgo } from '../dto';
 import { toPublicUser, revokeAllSessions } from '../users';
 import { audit } from '../audit';
 import { notify, notifyArtist, announceRelease } from '../notifications';
@@ -221,6 +221,10 @@ adminRouter.patch(
       return res.status(409).json({ error: 'The applicant has not uploaded proof of identity yet.', code: 'ID_DOCUMENT_MISSING' });
     }
 
+    // No two artists may share a stage name (stops copies and impersonation of well-known artists).
+    const nameTaken = await prisma.artist.findFirst({ where: { stageName: { equals: app.stageName, mode: 'insensitive' }, userId: { not: app.userId } }, select: { id: true } });
+    if (nameTaken) return res.status(409).json({ error: 'Another artist already uses that name. If it is you, contact support.', code: 'STAGE_NAME_TAKEN' });
+
     // Approve: one transaction so we never end up with a role change but no profile (or vice versa).
     const [application, newArtist] = await prisma.$transaction(async (tx) => {
       const application = await tx.artistApplication.update({ where: { id: app.id }, data: reviewed });
@@ -231,7 +235,7 @@ adminRouter.patch(
         bio: app.bio || '',
         genre: app.genres[0] || 'Ethio-Pop',
         socialLinks: (app.socialLinks ?? undefined) as Prisma.InputJsonValue | undefined,
-        imageUrl: app.user.avatarUrl || DEFAULT_ARTIST_IMAGE,
+        imageUrl: app.user.avatarUrl || null,
         verified: true,
       };
       const newArtist = await tx.artist.upsert({

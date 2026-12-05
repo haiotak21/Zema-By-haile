@@ -20,7 +20,7 @@ export const MobileNav: React.FC<{ currentTab: string; setCurrentTab: (t: string
     { id: 'playlists', label: t('playlists'), icon: Music },
     { id: 'offline', label: t('offlineDownloads'), icon: Download },
     { id: 'settings', label: t('settings'), icon: Settings },
-    ...(signedIn ? [{ id: 'support', label: tr('Help & support'), icon: LifeBuoy }] : []),
+    { id: 'support', label: tr('Help & support'), icon: LifeBuoy },
     ...(signedIn && canPreviewRole('artist') ? [{ id: 'artist-studio', label: t('artistStudio'), icon: Mic2 }] : []),
     ...(signedIn && canPreviewRole('admin') ? [{ id: 'admin-panel', label: t('adminPanel'), icon: ShieldCheck }] : []),
   ];
@@ -62,7 +62,7 @@ export const MobileNav: React.FC<{ currentTab: string; setCurrentTab: (t: string
                 <LogOut className="w-5 h-5" /> {tr('Sign out')}
               </button>
             ) : (
-              <button type="button" onClick={() => go('landing')} className={`${row} text-[#00ddfa]`}>
+              <button type="button" onClick={() => go('signup')} className={`${row} text-[#00ddfa]`}>
                 <LogIn className="w-5 h-5" /> {tr('Sign in or create an account')}
               </button>
             )}

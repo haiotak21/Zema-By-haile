@@ -2,36 +2,14 @@
 // so refresh, the back/forward buttons and shared links work. The server serves index.html for
 // every non-API path, so deep links load directly.
 import { useCallback, useEffect, useState } from 'react';
-
-const TAB_TO_PATH: Record<string, string> = {
-  landing: '/',
-  home: '/home',
-  search: '/search',
-  library: '/library',
-  playlists: '/playlists',
-  offline: '/offline',
-  settings: '/settings',
-  support: '/support',
-  'artist-studio': '/studio',
-  'artist-onboarding': '/become-an-artist',
-  'admin-panel': '/admin',
-  'verify-email': '/verify-email',
-  'forgot-password': '/forgot-password',
-  'reset-password': '/reset-password',
-  terms: '/terms',
-  privacy: '/privacy',
-  copyright: '/copyright',
-};
-const PATH_TO_TAB: Record<string, string> = Object.fromEntries(Object.entries(TAB_TO_PATH).map(([t, p]) => [p, t]));
-
-// Pages with an id in the path: /song/<id>, /artist/<id>, /album/<song id>, /playlist/<id>, /collection/<slug>.
-const DYNAMIC = /^\/(song|artist|album|playlist|collection)\/([A-Za-z0-9_-]{1,64})$/;
+import { TAB_TO_PATH, PATH_TO_TAB, DYNAMIC } from './routes';
+export { isKnownPath, landingTabFor } from './routes';
 
 function tabFromLocation(): string {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
   const dyn = DYNAMIC.exec(path);
   if (dyn) return dyn[1]; // 'song' | 'artist'; the id is read with routeParam()
-  return PATH_TO_TAB[path] ?? 'landing';
+  return PATH_TO_TAB[path] ?? 'not-found';
 }
 
 /** The id in /song/<id> or /artist/<id>, if the current page is one of those. */

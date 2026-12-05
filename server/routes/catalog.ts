@@ -6,12 +6,11 @@ import { prisma } from '../db';
 import { h, str } from '../http';
 import { optionalAuth, isStaff } from '../auth/middleware';
 import { toSongDTO, toArtistDTO, toLyricsDTO } from '../dto';
-import { isR2Configured, getAudioObjectStream, getPresignedR2StreamUrl } from '../r2';
+import { isR2Configured, getAudioObjectStream, getPresignedR2StreamUrl, r2KeyFromUrl } from '../r2';
 import { searchCatalog } from '../search';
 
 export const catalogRouter = Router();
 
-const R2_PROXY_PREFIX = '/api/audio/r2-stream/';
 
 /** The artist profile owned by the signed-in user, if any. */
 export async function artistForUser(userId: string | undefined) {
@@ -102,9 +101,8 @@ catalogRouter.get(
 
     // R2 objects: hand out a short-lived presigned URL so audio streams straight from R2.
     let streamUrl = rawUrl;
-    if (isR2Configured && rawUrl.startsWith(R2_PROXY_PREFIX)) {
-      streamUrl = await getPresignedR2StreamUrl(decodeURIComponent(rawUrl.slice(R2_PROXY_PREFIX.length)), 3600);
-    }
+    const key = r2KeyFromUrl(rawUrl);
+    if (key && isR2Configured) streamUrl = await getPresignedR2StreamUrl(key, 3600);
 
     res.json({
       songId: song.id,
@@ -128,7 +126,8 @@ catalogRouter.get(
     const key = req.params.key;
     if (!isR2Configured) return res.redirect('/api/audio/synthesize/tizita');
 
-    const match = /^tracks\/([A-Za-z0-9_-]+)\//.exec(key);
+    // tracks/<songId>/<quality>.mp3, or tracks/<songId>.mp3 from older uploads
+    const match = /^tracks\/([A-Za-z0-9_-]+)(?:\/|\.mp3$)/.exec(key);
     if (!match || key.includes('..')) return res.status(404).json({ error: 'Not found' });
     const song = await prisma.song.findUnique({ where: { id: match[1] }, select: { approved: true, artistId: true } });
     if (!song) return res.status(404).json({ error: 'Not found' });
@@ -136,11 +135,18 @@ catalogRouter.get(
       return res.status(403).json({ error: 'Track pending moderation approval.' });
     }
 
-    const obj = await getAudioObjectStream(key);
+    // Byte ranges let the player jump to any second and let iPhones play at all.
+    const range = /^bytes=\d*-\d*$/.test(String(req.headers.range || '')) ? String(req.headers.range) : undefined;
+    const obj = await getAudioObjectStream(key, range);
     if (!obj || !obj.Body) return res.status(404).json({ error: 'Audio not found' });
     res.setHeader('Content-Type', obj.ContentType || 'audio/mpeg');
     if (obj.ContentLength) res.setHeader('Content-Length', obj.ContentLength);
     res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    if (range && obj.ContentRange) {
+      res.status(206);
+      res.setHeader('Content-Range', obj.ContentRange);
+    }
     (obj.Body as Readable).pipe(res);
   })
 );

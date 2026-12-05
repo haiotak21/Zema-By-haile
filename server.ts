@@ -13,6 +13,8 @@ import fs from 'fs';
 import { metaForPath, injectMeta, isSharePath } from './server/shareMeta';
 import { publicBaseUrl } from './server/http';
 import { reportError } from './server/errorAlerts';
+import { repairOldSongAudio } from './server/audioRepair';
+import { isKnownPath } from './src/lib/routes';
 
 const PORT = Number(process.env.PORT || 3000);
 
@@ -63,6 +65,8 @@ async function startServer() {
     app.get('*', async (req, res) => {
       res.setHeader('Cache-Control', 'no-cache');
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      // Unknown addresses still get the app (it shows a "not found" page) but with the right status.
+      if (!isKnownPath(req.path)) res.status(404);
       // Every page gets link-preview tags; song and artist pages get their own title, text and image.
       const meta = await metaForPath(isSharePath(req.path) ? req.path : '/', publicBaseUrl(req));
       res.end(injectMeta(indexHtml, { ...meta, url: isSharePath(req.path) ? meta.url : `${publicBaseUrl(req)}${req.path}` }));
@@ -71,6 +75,8 @@ async function startServer() {
 
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Zema Express & WebSocket Server running on http://0.0.0.0:${PORT}`);
+    // Give the server a moment to settle, then fix older songs that have only one audio quality.
+    setTimeout(() => repairOldSongAudio().catch((err) => console.error('❌ [AUDIO REPAIR]:', err.message)), 15_000).unref();
   });
 }
 

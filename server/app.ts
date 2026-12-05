@@ -1,4 +1,5 @@
 // Builds the Express app (no listening, no Vite) so tests can mount it directly.
+import firebaseConfig from '../firebase-applet-config.json';
 import express from 'express';
 import { prisma } from './db';
 import { errorHandler } from './http';
@@ -9,6 +10,8 @@ import { artistStatsRouter } from './routes/artistStats';
 import { libraryRouter } from './routes/library';
 import { adminRouter } from './routes/admin';
 import { adminExportRouter } from './routes/adminExport';
+import { adminArtistsRouter } from './routes/adminArtists';
+import { seoRouter } from './routes/seo';
 import { tipsRouter } from './routes/tips';
 import { discoverRouter } from './routes/discover';
 import { errorsRouter } from './routes/errors';
@@ -23,6 +26,38 @@ import { artistMusicRouter } from './routes/artistMusic';
 import { isR2Configured } from './r2';
 
 const WEBHOOK_PATHS = new Set(['/api/payments/chapa/webhook']);
+
+/**
+ * Which places the page may load code, audio and connections from. Blocks injected scripts and
+ * stops the page being framed by other sites. Production only: the development server needs inline scripts.
+ */
+const storageOrigin = (() => {
+  try {
+    return process.env.S3_ENDPOINT ? new URL(process.env.S3_ENDPOINT).origin : '';
+  } catch {
+    return '';
+  }
+})();
+const FIREBASE_AUTH_DOMAIN = `https://${firebaseConfig.authDomain}`;
+export const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  // Google sign-in (Firebase) loads Google's sign-in script and a hidden frame.
+  "script-src 'self' https://apis.google.com https://www.gstatic.com",
+  "style-src 'self' 'unsafe-inline'",
+  // Covers and photos can come from other sites (artists' links, Google profile pictures).
+  "img-src 'self' data: blob: https:",
+  // Songs stream straight from storage with a signed link; downloads play from blob: URLs.
+  `media-src 'self' blob: data: https://*.r2.cloudflarestorage.com ${storageOrigin}`.trim(),
+  "font-src 'self'",
+  "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://apis.google.com",
+  `frame-src ${FIREBASE_AUTH_DOMAIN} https://accounts.google.com`,
+  "worker-src 'self'",
+  "manifest-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'self'",
+].join('; ');
 
 export function createApp() {
   const app = express();
@@ -39,7 +74,10 @@ export function createApp() {
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     // Browsers only ever use https for this site once they've seen it (production only).
-    if (process.env.NODE_ENV === 'production') res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    if (process.env.NODE_ENV === 'production') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+      res.setHeader('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+    }
     res.setHeader('X-Media-Storage', isR2Configured ? 'Cloudflare-R2' : 'Synthesizer-Fallback');
     next();
   });
@@ -66,6 +104,8 @@ export function createApp() {
   app.use(libraryRouter);
   app.use(adminRouter);
   app.use(adminExportRouter);
+  app.use(adminArtistsRouter);
+  app.use(seoRouter);
   app.use(tipsRouter);
   app.use(discoverRouter);
   app.use(errorsRouter);

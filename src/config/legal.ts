@@ -12,7 +12,7 @@ export const LEGAL = {
   /** General support inbox. */
   supportEmail: 'support@zema.et',
   /** Shown as "Last updated" on every legal page. Change it whenever the text changes. */
-  lastUpdated: '30 November 2026',
+  lastUpdated: '5 December 2026',
   /** Minimum age to create an account. */
   minimumAge: 13,
 };

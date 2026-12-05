@@ -9,16 +9,19 @@ import { api } from '../lib/api';
 import { artistPath } from '../lib/useUrlTab';
 import { SongMenu } from '../components/SongMenu';
 import { tr } from '../utils/tr';
+import { emitLibraryChange, useLibraryChanges } from '../lib/libraryEvents';
 
 interface SearchViewProps {
   query: string;
   setQuery: (q: string) => void;
 }
 
-const RECENT_KEY = 'zema_recent_searches';
-const loadRecent = (): string[] => {
+// Recent searches belong to one person: each account (and guests) has its own list on this device.
+const recentKeyFor = (userId: string | null) => `zema_recent_searches:${userId ?? 'guest'}`;
+const loadRecent = (key: string): string[] => {
   try {
-    const v = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
+    localStorage.removeItem('zema_recent_searches'); // the old list shared by everyone on this browser
+    const v = JSON.parse(localStorage.getItem(key) || '[]');
     return Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(0, 8) : [];
   } catch {
     return [];
@@ -42,7 +45,9 @@ export const SearchView: React.FC<SearchViewProps> = ({ query, setQuery }) => {
   const [searching, setSearching] = useState(false);
   const [genre, setGenre] = useState<string | null>(null);
   const [liked, setLiked] = useState<Set<string>>(new Set());
-  const [recent, setRecent] = useState<string[]>(loadRecent);
+  const RECENT_KEY = recentKeyFor(signedIn ? user!.id : null);
+  const [recent, setRecent] = useState<string[]>(() => loadRecent(RECENT_KEY));
+  useEffect(() => setRecent(loadRecent(RECENT_KEY)), [RECENT_KEY]);
 
   // Catalog for browsing (genres, new releases) and artists.
   useEffect(() => {
@@ -83,6 +88,15 @@ export const SearchView: React.FC<SearchViewProps> = ({ query, setQuery }) => {
     return () => clearTimeout(t);
   }, [query]);
 
+  useLibraryChanges((c) =>
+    c.kind === 'like' &&
+    setLiked((prev) => {
+      const next = new Set(prev);
+      c.liked ? next.add(c.songId) : next.delete(c.songId);
+      return next;
+    })
+  );
+
   const toggleLike = async (e: React.MouseEvent, songId: string) => {
     e.stopPropagation();
     if (!signedIn) return;
@@ -93,6 +107,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ query, setQuery }) => {
     });
     try {
       const r = await api.post<{ liked: boolean }>(`/api/songs/${songId}/like`);
+      emitLibraryChange({ kind: 'like', songId, liked: r.liked });
       setLiked((prev) => {
         const next = new Set(prev);
         r.liked ? next.add(songId) : next.delete(songId);
@@ -174,7 +189,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ query, setQuery }) => {
         <button key={a.id} type="button" onClick={() => goTo(artistPath(a.id))} className="text-center group cursor-pointer">
           <img src={a.imageUrl} alt="" className="w-full aspect-square rounded-full object-cover border border-white/10 group-hover:border-[#00ddfa]/60" />
           <p className="mt-2 text-sm font-semibold text-white truncate">{a.stageName}</p>
-          <p className="text-[11px] text-[#859397]">{a.followers.toLocaleString()} {tr('followers')}</p>
+          <p className="text-[11px] text-[#859397]">{a.followers.toLocaleString()} {a.followers === 1 ? tr('follower') : tr('followers')}</p>
         </button>
       ))}
     </div>
@@ -184,8 +199,8 @@ export const SearchView: React.FC<SearchViewProps> = ({ query, setQuery }) => {
     <div className="space-y-8 pb-28">
       {/* The search box itself is in the top bar (shared query). */}
       <header className="flex items-end justify-between gap-4">
-        <div>
-          <h1 className="text-3xl md:text-4xl font-extrabold text-white tracking-tight">{q ? `Results for "${q}"` : tr('Search')}</h1>
+        <div className="min-w-0">
+          <h1 className="text-3xl md:text-4xl font-extrabold text-white tracking-tight break-words line-clamp-2">{q ? `Results for "${q}"` : tr('Search')}</h1>
           {!q && <p className="text-sm text-[#bac9cd] mt-1">{tr('Type in the box above — Amharic or Latin letters, even with typos.')}</p>}
         </div>
         {q && (
@@ -199,8 +214,8 @@ export const SearchView: React.FC<SearchViewProps> = ({ query, setQuery }) => {
         <>
           {searching && !results && <p className="text-sm text-[#859397]">{tr('Searching…')}</p>}
           {results && results.songs.length === 0 && results.artists.length === 0 && (
-            <p className="text-[#bac9cd]">
-              Nothing found for "<strong className="text-white">{q}</strong>". Try another spelling — Amharic and Latin letters both work.
+            <p className="text-[#bac9cd] break-words">
+              Nothing found for "<strong className="text-white">{q.length > 60 ? `${q.slice(0, 60)}…` : q}</strong>". Try another spelling — Amharic and Latin letters both work.
             </p>
           )}
           {results && results.artists.length > 0 && (
@@ -235,8 +250,8 @@ export const SearchView: React.FC<SearchViewProps> = ({ query, setQuery }) => {
               </div>
               <div className="flex flex-wrap gap-2">
                 {recent.map((r) => (
-                  <span key={r} className="flex items-center gap-1 pl-3 pr-1 py-1 rounded-full bg-[#1c1b1d] border border-white/10 text-sm">
-                    <button type="button" onClick={() => setQuery(r)} className="text-[#e5e1e4] hover:text-[#00ddfa] cursor-pointer">{r}</button>
+                  <span key={r} className="flex items-center gap-1 pl-3 pr-1 py-1 rounded-full bg-[#1c1b1d] border border-white/10 text-sm max-w-full">
+                    <button type="button" onClick={() => setQuery(r)} className="text-[#e5e1e4] hover:text-[#00ddfa] cursor-pointer truncate max-w-[16rem]">{r}</button>
                     <button type="button" onClick={() => removeRecent(r)} aria-label={`Remove ${r}`} className="p-1 text-[#859397] hover:text-white cursor-pointer">
                       <X className="w-3 h-3" />
                     </button>

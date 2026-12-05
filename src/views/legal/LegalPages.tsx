@@ -87,9 +87,11 @@ export const TermsPage: React.FC<{ onNavigate: (tab: string) => void }> = ({ onN
     <section>
       <H>2. Listening</H>
       <p>
-        We give you a personal, non-transferable right to stream the music on Zema for your own, non-commercial use. You may not
-        download, copy, record, rebroadcast, sell, or play the music in a business (for example a café, shop, hotel or event)
-        unless the rights holders allow it. The music belongs to the artists and rights holders, not to you or to us.
+        We give you a personal, non-transferable right to stream the music on Zema for your own, non-commercial use. You may
+        also save songs for offline listening with the Download button in Zema: those copies are for playing inside Zema on that
+        device only. Apart from that, you may not copy, record,
+        rebroadcast, sell, or play the music in a business (for example a café, shop, hotel or event) unless the rights
+        holders allow it. The music belongs to the artists and rights holders, not to you or to us.
       </p>
     </section>
     <section>

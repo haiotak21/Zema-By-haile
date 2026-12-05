@@ -106,18 +106,10 @@ export const SettingsView: React.FC = () => {
     window.location.assign('/');
   };
 
-  const setQuality = (b: Bitrate) => {
-    setBitrate(b);
-    if (signedIn) updateSettings({ preferredQuality: b });
-  };
-  const setSaver = (on: boolean) => {
-    setDataSaver(on);
-    if (signedIn) updateSettings({ dataSaver: on });
-  };
-  const setAutoplay = (on: boolean) => {
-    setAutoPlayNext(on);
-    if (signedIn) updateSettings({ autoPlayNext: on });
-  };
+  // The player saves these to the account itself.
+  const setQuality = setBitrate;
+  const setSaver = setDataSaver;
+  const setAutoplay = setAutoPlayNext;
   const setLang = (l: Language) => {
     setLanguage(l);
     if (signedIn) updateSettings({ language: l });
@@ -174,7 +166,7 @@ export const SettingsView: React.FC = () => {
                     : proUntil
                       ? `Active until ${proUntil.toLocaleDateString()}. It doesn't renew automatically — buy again any time to extend.`
                       : 'Active.'
-                  : tr('AI music tools and the live voice assistant. Paid in birr with Chapa.')}
+                  : tr('Supports the artists you play. AI music tools and the live voice assistant are coming soon. Paid in birr with Chapa.')}
               </p>
             </div>
             {!isStaff && <UpgradeToProButton className={`${btn} bg-[#FFD700] text-black`}>{isPro ? tr('Extend Pro') : tr('Get Pro')}</UpgradeToProButton>}
@@ -204,7 +196,7 @@ export const SettingsView: React.FC = () => {
       ) : (
         <section className={card}>
           <p className="text-sm text-[#bac9cd]">{tr("You're browsing as a guest. Create a free account to save playlists, like songs and download music.")}</p>
-          <button type="button" onClick={() => logout()} className={`${btn} bg-[#00ddfa] text-[#001f25] w-fit`}>{tr('Sign up or sign in')}</button>
+          <button type="button" onClick={() => goTo('/signup')} className={`${btn} bg-[#00ddfa] text-[#001f25] w-fit`}>{tr('Sign up or sign in')}</button>
         </section>
       )}
 

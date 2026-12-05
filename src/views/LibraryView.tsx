@@ -10,6 +10,7 @@ import { artistPath, goTo, playlistPath } from '../lib/useUrlTab';
 import { SongRows } from '../components/SongRows';
 import { DEFAULT_COVER } from '../lib/covers';
 import { tr } from '../utils/tr';
+import { useLibraryChanges } from '../lib/libraryEvents';
 
 type Filter = 'all' | 'songs' | 'playlists' | 'artists' | 'ai';
 
@@ -27,10 +28,12 @@ export const LibraryView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [refresh, setRefresh] = useState(0);
+  useLibraryChanges(() => setRefresh((n) => n + 1)); // likes, playlists and follows stay current
   useEffect(() => {
     if (!signedIn) return;
     let cancelled = false;
-    setLoading(true);
+    if (refresh === 0) setLoading(true);
     setError(null);
     Promise.all([
       api.get<{ song: Song }[]>('/api/user/likes'),
@@ -64,7 +67,7 @@ export const LibraryView: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [signedIn, user?.id]);
+  }, [signedIn, user?.id, refresh]);
 
   if (!signedIn) {
     return (
@@ -72,7 +75,7 @@ export const LibraryView: React.FC = () => {
         <Heart className="w-10 h-10 mx-auto text-[#859397]" />
         <p className="text-white font-semibold">{tr('Sign in to see your library')}</p>
         <p className="text-sm text-[#bac9cd]">{tr('Liked songs, playlists and the artists you follow are kept here.')}</p>
-        <button type="button" onClick={() => goTo('/')} className="px-5 py-2.5 rounded-full bg-[#00ddfa] text-[#001f25] font-bold text-sm cursor-pointer">{tr('Sign in or create an account')}</button>
+        <button type="button" onClick={() => goTo('/signup')} className="px-5 py-2.5 rounded-full bg-[#00ddfa] text-[#001f25] font-bold text-sm cursor-pointer">{tr('Sign in or create an account')}</button>
       </div>
     );
   }

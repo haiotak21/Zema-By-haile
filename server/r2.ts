@@ -19,6 +19,24 @@ export const s3Client = isR2Configured
     })
   : null;
 
+export const R2_STREAM_PREFIX = '/api/audio/r2-stream/';
+
+/**
+ * The storage key behind a stored audio address, or null if it isn't one of ours. Handles our own
+ * stream route and the raw private R2 address (https://<account>.r2.cloudflarestorage.com/<bucket>/<key>),
+ * which older versions saved and which a browser cannot open.
+ */
+export function r2KeyFromUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  if (url.startsWith(R2_STREAM_PREFIX)) return decodeURIComponent(url.slice(R2_STREAM_PREFIX.length).split('?')[0]);
+  const m = /^https?:\/\/[^/]+\.r2\.cloudflarestorage\.com\/([^/?#]+)\/([^?#]+)/.exec(url);
+  if (m && m[1] === bucketName) return decodeURIComponent(m[2]);
+  return null;
+}
+
+/** Our same-origin address for a storage key: it never exposes the storage account. */
+export const r2StreamRoute = (key: string) => `${R2_STREAM_PREFIX}${encodeURIComponent(key)}`;
+
 export async function getPresignedR2StreamUrl(key: string, expiresInSeconds = 3600): Promise<string> {
   if (!s3Client || !isR2Configured) {
     return `/api/audio/synthesize/tizita`;
@@ -50,7 +68,7 @@ export async function uploadMediaToR2(key: string, buffer: Buffer, contentType =
     });
     await s3Client.send(command);
 
-    const streamRoute = `/api/audio/r2-stream/${encodeURIComponent(key)}`;
+    const streamRoute = r2StreamRoute(key);
     console.log(`✅ [R2 STORAGE]: Successfully uploaded media object to Cloudflare R2: ${key}`);
     return streamRoute;
   } catch (err) {
@@ -59,10 +77,10 @@ export async function uploadMediaToR2(key: string, buffer: Buffer, contentType =
   }
 }
 
-export async function getAudioObjectStream(key: string) {
+export async function getAudioObjectStream(key: string, range?: string) {
   if (!s3Client || !isR2Configured) return null;
   try {
-    const command = new GetObjectCommand({ Bucket: bucketName, Key: key });
+    const command = new GetObjectCommand({ Bucket: bucketName, Key: key, Range: range });
     const data = await s3Client.send(command);
     return data;
   } catch (err) {

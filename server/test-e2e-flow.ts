@@ -1129,6 +1129,45 @@ async function run() {
       check((await superadmin.req(`/api/admin/errors/${ev!.id}/resolve`, { method: 'POST' })).status === 200 && !(await superadmin.req('/api/admin/errors')).data.some((x: any) => x.id === ev!.id), 'An error can be closed');
     }
 
+    console.log('\n🧪 Tester report fixes (audio addresses, artist profiles, 404s)');
+    {
+      const { r2KeyFromUrl } = await import('./r2');
+      const { needsAudioRepair } = await import('./audioRepair');
+      const { toSongDTO, toArtistDTO } = await import('./dto');
+      const { isKnownPath } = await import('../src/lib/routes');
+      const raw = 'https://abc123.r2.cloudflarestorage.com/zema-media/tracks/song-x.mp3';
+      check(r2KeyFromUrl(raw) === 'tracks/song-x.mp3' && r2KeyFromUrl('/api/audio/r2-stream/tracks%2Fs%2F32k.mp3') === 'tracks/s/32k.mp3', 'Old private storage addresses are understood');
+      check(r2KeyFromUrl('https://evil.example/zema-media/tracks/x.mp3') === null && r2KeyFromUrl('https://abc.r2.cloudflarestorage.com/other-bucket/x.mp3') === null, 'Only our own storage is treated as ours');
+      const dto = toSongDTO({ ...(await prisma.song.findFirstOrThrow()), fileUrls: { '32k': raw, '64k': raw, '128k': raw, '192k': raw } } as any);
+      check(!JSON.stringify(dto.fileUrls).includes('cloudflarestorage') && dto.fileUrls['32k'] === '/api/audio/r2-stream/tracks%2Fsong-x.mp3', 'The private storage address is never sent to browsers');
+      check(needsAudioRepair({ '32k': raw, '64k': raw, '128k': raw, '192k': raw }) && !needsAudioRepair({ '32k': 'a', '64k': 'b', '128k': 'c', '192k': 'd' }), 'Songs with one file under four quality names are found for repair');
+      const noPhoto = toArtistDTO({ ...(await prisma.artist.findFirstOrThrow()), imageUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400' } as any);
+      check(noPhoto.imageUrl.startsWith('data:image/svg+xml'), "Artists without a photo get their initial, not a stranger's stock photo");
+      check(isKnownPath('/') && isKnownPath('/trending') && isKnownPath('/song/abc') && !isKnownPath('/random-xyz'), 'Known and unknown addresses are told apart');
+      const robots = await anon.req('/robots.txt');
+      const sitemap = await anon.req('/sitemap.xml');
+      check(robots.status === 200 && String(robots.data).includes('Sitemap:') && String(sitemap.data).includes('<urlset'), 'robots.txt and sitemap.xml are real files');
+
+      // Artist profiles: copies are flagged, the badge is given by staff, test profiles can be removed.
+      const copy = await prisma.artist.create({ data: { name: 'Copy', stageName: 'Teddy Renamed'.toUpperCase() } });
+      check(copy.verified === false, 'A new artist profile is not verified by default');
+      const profiles = await adminBrowser.req('/api/admin/artist-profiles');
+      check(profiles.status === 200 && profiles.data.find((p: any) => p.id === copy.id)?.duplicateName === true, 'Staff see profiles that share a name');
+      check((await listener.req('/api/admin/artist-profiles')).status === 403, 'Listeners cannot see the artist profile list');
+      check((await adminBrowser.req(`/api/admin/artist-profiles/${copy.id}`, { method: 'PATCH', json: { verified: true } })).status === 200 && (await prisma.artist.findUniqueOrThrow({ where: { id: copy.id } })).verified, 'Staff can give the verified badge');
+      check((await adminBrowser.req(`/api/admin/artist-profiles/${copy.id}`, { method: 'DELETE' })).status === 403, 'Only the superadmin can remove a profile');
+      const owned = await prisma.artist.findFirstOrThrow({ where: { userId: { not: null } } });
+      check((await superadmin.req(`/api/admin/artist-profiles/${owned.id}`, { method: 'DELETE' })).status === 409, "A profile that belongs to someone's account can't be removed");
+      check((await superadmin.req(`/api/admin/artist-profiles/${copy.id}`, { method: 'DELETE' })).status === 200 && !(await prisma.artist.findUnique({ where: { id: copy.id } })), 'The superadmin removes a test profile');
+
+      // Nobody can apply with a name another artist already uses.
+      const copycat = new Browser();
+      await createUser({ name: 'Copy Cat', email: `copycat_${RUN}@zema.test`, passwordHash: await hashPassword('copycat-pass-123') });
+      await copycat.signIn(`copycat_${RUN}@zema.test`, 'copycat-pass-123');
+      const taken = await copycat.req('/api/artist/apply', { method: 'POST', body: applicationForm({ stageName: 'teddy renamed' }, TINY_PNG, 'id.png') });
+      check(taken.status === 409 && taken.data.code === 'STAGE_NAME_TAKEN', 'Applying with an existing artist name is refused', taken.data);
+    }
+
     console.log('\n🚪 Logout');
     await listener.req('/api/auth/logout', { method: 'POST' });
     check((await listener.req('/api/auth/me')).status === 401, 'Session cleared after logout');

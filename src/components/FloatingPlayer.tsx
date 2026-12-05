@@ -9,6 +9,7 @@ import { SleepTimerButton } from './SleepTimerButton';
 import { albumPath, artistPath, goTo, isAlbum, songPath } from '../lib/useUrlTab';
 import { tr } from '../utils/tr';
 import { formatTime } from '../utils/lrcParser';
+import { emitLibraryChange, useLibraryChanges } from '../lib/libraryEvents';
 
 interface FloatingPlayerProps {
   openLyrics: () => void;
@@ -47,6 +48,8 @@ export const FloatingPlayer: React.FC<FloatingPlayerProps> = ({ openLyrics, abov
   const { user } = useAuth();
   const signedIn = Boolean(user && user.role !== 'guest');
   const [isLiked, setIsLiked] = useState(false);
+  // A like or unlike somewhere else (Library, Search) shows on the player's heart straight away.
+  useLibraryChanges((c) => c.kind === 'like' && c.songId === currentSong?.id && setIsLiked(c.liked));
   const [likeBusy, setLikeBusy] = useState(false);
   const [shareMsg, setShareMsg] = useState<string | null>(null);
   const [isDismissed, setIsDismissed] = useState<boolean>(false);
@@ -79,7 +82,9 @@ export const FloatingPlayer: React.FC<FloatingPlayerProps> = ({ openLyrics, abov
     try {
       const r = await fetch(`/api/songs/${encodeURIComponent(currentSong.id)}/like`, { method: 'POST' });
       if (r.ok) {
-        setIsLiked(Boolean((await r.json()).liked));
+        const liked = Boolean((await r.json()).liked);
+        setIsLiked(liked);
+        emitLibraryChange({ kind: 'like', songId: currentSong.id, liked });
       } else {
         setIsLiked((v) => !v);
         flash(

@@ -8,7 +8,7 @@ import { requireRole } from '../auth/middleware';
 import { audit } from '../audit';
 import { artistForUser } from './catalog';
 import { processProfilePhoto, PHOTO_MAX_BYTES } from '../images';
-import { DEFAULT_ARTIST_IMAGE } from '../dto';
+import { avatarFor } from '../../src/lib/covers';
 import { invalidateSearchIndex } from '../search';
 
 export const artistProfileRouter = Router();
@@ -40,7 +40,7 @@ function toProfile(a: { stageName: string; bio: string; genre: string; imageUrl:
     stageName: a.stageName,
     bio: a.bio,
     genre: a.genre,
-    imageUrl: a.imageUrl || DEFAULT_ARTIST_IMAGE,
+    imageUrl: avatarFor(a.imageUrl, a.stageName),
     hasCustomPhoto: Boolean(a.imageUrl?.startsWith(IMAGE_PREFIX)),
     socialLinks: Object.fromEntries(SOCIAL_KEYS.map((k) => [k, social[k] || ''])),
     verified: a.verified,

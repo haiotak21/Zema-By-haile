@@ -7,6 +7,8 @@ import { useAuth } from '../context/AuthContext';
 import { Song, Lyrics, SystemMetrics } from '../types';
 import { OverviewPanel, HealthPanel, RevenuePanel, AuditPanel } from './admin/live/InsightsPanels';
 import { ApplicationsPanel, ModerationPanel } from './admin/live/ModerationPanels';
+import { avatarFor } from '../lib/covers';
+import { ArtistProfilesPanel } from './admin/live/ArtistProfilesPanel';
 import { TicketsPanel, AnnouncementsPanel, StaffPanel, AccountSecurityPanel } from './admin/live/PeoplePanels';
 import { loadRoster, setUserStatus, type RosterUser } from './admin/live/roster';
 
@@ -331,10 +333,7 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
           <div className="w-10 h-10 rounded-full border-2 border-[#00daf6] p-0.5 shrink-0 overflow-hidden">
             <img
               className="w-full h-full rounded-full object-cover"
-              src={
-                user?.avatarUrl ||
-                'https://lh3.googleusercontent.com/aida-public/AB6AXuCW6hYfhF3xA7yM5I0FWgTrZn5Sg9fQkXuZwz7J7il4FATyfjbApxuVdEjYbmXFCa4U7vZLTXiEa5iCqfTYBnXicUP5I-gNDRkib0dXSgTuTz_sBMxhxjs2uyjbzuyQkfdji9NVYkb22yF1iJYCnhiRDqUzg8saMQAHERL9pO-xBk_5gBLO5pQ34a0lQ6gFKb5i2tfxzGJcRtR8PSA2kNhijNHjJ-4kVBic-B0MDEtetILtKxJ5IC5HvIABgYTfkZ4cQ_5tK_CaZoc'
-              }
+              src={avatarFor(user?.avatarUrl, user?.name || '')}
               alt="Super Admin"
             />
           </div>
@@ -423,7 +422,12 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
         <div className="pt-20 p-6">
           {activeTab === 'overview' && <OverviewPanel showRevenue onNavigate={(tab) => setActiveTab(tab as any)} />}
           {activeTab === 'analytics' && <ExportPanel isSuperAdmin />}
-          {activeTab === 'artists' && <ApplicationsPanel />}
+          {activeTab === 'artists' && (
+            <div className="space-y-10">
+              <ApplicationsPanel />
+              <ArtistProfilesPanel canRemove={true} />
+            </div>
+          )}
           {activeTab === 'admins' && <StaffPanel />}
           {activeTab === 'revenue' && <RevenuePanel />}
           {activeTab === 'lyrics' && <ModerationPanel initialTab="lyrics" />}

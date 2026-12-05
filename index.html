@@ -1,28 +1,6 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <script>
-      (function() {
-        try {
-          if (typeof window !== 'undefined' && window.fetch) {
-            var _nativeFetch = window.fetch.bind(window);
-            var _currentFetch = _nativeFetch;
-            Object.defineProperty(window, 'fetch', {
-              get: function() {
-                return _currentFetch;
-              },
-              set: function(v) {
-                _currentFetch = v;
-              },
-              configurable: true,
-              enumerable: true
-            });
-          }
-        } catch (e) {
-          // ignore
-        }
-      })();
-    </script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Zema - Ethiopian Music Platform</title>
@@ -30,13 +8,10 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preload" href="/fonts/material-symbols-subset.woff2" as="font" type="font/woff2" crossorigin />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Zema" />
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Inter:wght@400;600;700&display=swap" rel="stylesheet"/>
   </head>
   <body>
     <div id="root"></div>

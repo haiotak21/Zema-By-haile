@@ -8,6 +8,7 @@ import { NotificationBell } from '../components/NotificationBell';
 import { StudioDashboard, StudioAnalytics } from './artist/live/StudioStats';
 import { StudioEarnings } from './artist/live/Earnings';
 import { MyMusic } from './artist/live/MyMusic';
+import { avatarFor } from '../lib/covers';
 
 interface ArtistDashboardViewProps {
   onSwitchToListener?: () => void;
@@ -41,9 +42,9 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
         <div className="flex items-center gap-2 md:gap-4">
           <MenuButton onClick={drawer.open} />
           <img
-            alt="Zema Logo"
-            className="h-8"
-            src="https://lh3.googleusercontent.com/aida-public/AB6AXuAIHWgacm546VT5xAVd1MGgBh6TSv7TF9ygWV4nOE-gAXBwM6FRA4QQU-WDqPeS0g-piFU4KGs2PeYZ840JnMFax5loh8CzpQJys0mAUUAzoO_mz3PJ9keFf7QxdTFDMpc4Byc4drY9EOIdgc6ooc1feRH4lhb7qCZaaSQFMdqEg5FYLChpYOhhmWzzgMnzeJTBMKwcBUm3P_sBFhR-cqC6fTSF-9_G2UMBWz0ngwNJ8lqk4vk65uLLc6DXjZOjX2IrV68mdW-n2HY"
+            alt="Zema"
+            className="h-5 w-auto"
+            src="/brand/zema-logo.png"
           />
           <div className="h-6 w-px bg-[#3b494c] mx-2" />
           <span className="hidden sm:inline text-sm font-bold uppercase tracking-widest text-[#00daf6]">Artist Studio</span>
@@ -87,10 +88,7 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
               <img
                 alt="Profile Avatar"
                 className="w-full h-full object-cover"
-                src={
-                  user?.avatarUrl ||
-                  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80'
-                }
+                src={avatarFor(user?.avatarUrl, user?.name || '')}
               />
             </div>
             {/* Profile Dropdown Menu */}

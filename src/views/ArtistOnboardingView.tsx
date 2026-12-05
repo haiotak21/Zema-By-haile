@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useAuth } from '../context/AuthContext';
+import { useAuth, preloadGoogleSignIn } from '../context/AuthContext';
 import { ApplicationStatus, type MyApplication } from './artist/ApplicationStatus';
 
 interface ArtistOnboardingViewProps {
@@ -27,6 +27,11 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
   }, [user?.id]);
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
+  // Already signed in: the application uses this account, so no name, email or password is asked.
+  const signedIn = Boolean(user && user.role !== 'guest');
+  useEffect(() => {
+    if (!signedIn) preloadGoogleSignIn(); // the "Continue with Google" button is on this step
+  }, [signedIn]);
 
   // Step 1 State
   const [fullName, setFullName] = useState('');
@@ -65,6 +70,15 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
 
   const handleStep1Submit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (signedIn) {
+      if (!stageName.trim()) {
+        setErrorMessage('Please enter your stage name.');
+        return;
+      }
+      setErrorMessage('');
+      setStep(2);
+      return;
+    }
     if (!fullName.trim() || !email.trim()) {
       setErrorMessage('Please provide your name and email address.');
       return;
@@ -146,8 +160,8 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
       setIsSubmitting(true);
       setErrorMessage('');
       await registerArtist({
-        fullName: fullName || 'Ethiopian Musician',
-        stageName: stageName || fullName || 'Zema Artist',
+        fullName: fullName || user?.name || 'Ethiopian Musician',
+        stageName: stageName || fullName || user?.name || 'Zema Artist',
         email: email.trim(),
         password,
         avatarUrl: photoPreview || undefined,
@@ -172,7 +186,7 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
 
   // Every step fits one laptop screen (no page scrolling); on small screens it scrolls normally.
   const LOGO =
-    'https://lh3.googleusercontent.com/aida-public/AB6AXuBO-mARj64kC2OowoPrqgi0lXDMIYSxy1iJiScxvSMqWwyOUBjuA2-PIpbzw4jv0WaNbPGlBRtid04i2BQ3h0YIlnyhPplLvV9xmYOvMxrgEQX8VnvcJvCVRCDwTEprFCtXAyJBv6dlY_qGH8lHlvVfiUSRAuIBLO-kaUxMkfR4KophlyMwjJXJnExeWzUNMJAa_XIx5ksMpSGePWv4TgFvd7t1IbOgCoC8M9jtn3dEfbI89_FVrXdsHNIbospIVCyI7H-vaz5kNWw';
+    '/brand/zema-logo.png';
   const field =
     'w-full bg-[#201f22] border border-[#3b494c] rounded-lg py-2.5 px-3 text-sm text-white focus:border-[#00ddfa] outline-none transition-colors placeholder:text-[#bac9cd]/40';
   const label = 'block font-mono text-[11px] text-[#bac9cd] uppercase tracking-wider mb-1';
@@ -201,7 +215,7 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
     <header className="w-full max-w-6xl mx-auto flex flex-col gap-3 mb-4">
       <div className="flex items-center justify-between gap-4">
         <div className="flex items-center gap-2">
-          <img alt="Zema" className="h-8 w-auto" src={LOGO} />
+          <img alt="Zema" className="h-6 w-auto" src={LOGO} />
           <span className="font-bold text-lg text-[#aef0ff] tracking-tight">Artist Studio</span>
         </div>
         <div className="flex items-center gap-5">
@@ -229,7 +243,7 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
         <main className="w-full lg:w-1/2 flex flex-col px-6 sm:px-10 lg:px-16 py-6">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <img alt="Zema" className="h-9 w-auto" src={LOGO} />
+              <img alt="Zema" className="h-6 w-auto" src={LOGO} />
               <span className="font-bold text-xl text-[#aef0ff] tracking-tight">Artist Studio</span>
             </div>
             {onCancel && (
@@ -247,7 +261,12 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
             </div>
 
             <ErrorBox />
-
+            {signedIn ? (
+              <p className="text-sm text-[#bac9cd] bg-[#201f22] border border-[#3b494c]/60 rounded-xl px-4 py-3">
+                You're applying with your account <strong className="text-white">{user?.email}</strong>. Just choose the name fans will see.
+              </p>
+            ) : (
+            <>
             <button
               type="button"
               onClick={handleGoogleAuth}
@@ -268,18 +287,24 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
               <span className="font-mono text-[11px] text-[#bac9cd] uppercase">or with email</span>
               <div className="h-px flex-1 bg-[#3b494c]/60" />
             </div>
+            </>
+            )}
 
             <form onSubmit={handleStep1Submit} className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className={`grid grid-cols-1 gap-3 ${signedIn ? '' : 'sm:grid-cols-2'}`}>
+                {!signedIn && (
                 <div>
                   <label className={label} htmlFor="ob-full">Full name</label>
                   <input id="ob-full" type="text" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Abel Tesfaye" autoComplete="name" className={field} />
                 </div>
+                )}
                 <div>
                   <label className={label} htmlFor="ob-stage">Stage name</label>
                   <input id="ob-stage" type="text" value={stageName} onChange={(e) => setStageName(e.target.value)} placeholder="Your artist name" className={field} />
                 </div>
               </div>
+              {!signedIn && (
+              <>
               <div>
                 <label className={label} htmlFor="ob-email">Email</label>
                 <input id="ob-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" className={field} />
@@ -306,6 +331,8 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
                   </button>
                 </div>
               </div>
+              </>
+              )}
               <button
                 type="submit"
                 className="w-full bg-[#00ddfa] text-[#001f25] py-3 rounded-full font-bold text-sm flex items-center justify-center gap-2 hover:brightness-110 active:scale-[0.98] transition-all cursor-pointer"
@@ -313,12 +340,14 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
                 Continue
                 <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
               </button>
+              {!signedIn && (
               <p className="text-center text-sm text-[#bac9cd]">
                 Already have an account?{' '}
                 <button type="button" onClick={onSwitchToLogin || onCancel} className="text-[#00ddfa] font-bold hover:underline cursor-pointer">
                   Log in
                 </button>
               </p>
+              )}
             </form>
           </div>
 
@@ -335,7 +364,7 @@ export const ArtistOnboardingView: React.FC<ArtistOnboardingViewProps> = ({
           <img
             alt=""
             className="absolute inset-0 w-full h-full object-cover grayscale opacity-60 mix-blend-luminosity"
-            src="https://lh3.googleusercontent.com/aida-public/AB6AXuCevvYs_eaEUHIWm1a3_AZW0EqJQ1npEY93Z4YV6qjr7QeehkXN8g_Kr4qKLXasr6q21Ok4NS9nBI3j_yoPjSCbJOvIek0Ar_88yIL_PKTlKvYVJYr2qC59r67j2ogpiFph32hylnT38fUt2GaVcDNNxkM2q-4aTHbgplVSztqURQ_bWdj3hLp1HfGc_zA7Tpv9Ho0kj1zP_Iuc4FmD7H1zwPbAgFt62TfoKX6u1XnSYJE4oIWSybtLeeuAWtYV2bH9vctBfpX6BOo"
+            src="/brand/artist-studio.jpg"
           />
           <div className="absolute inset-0 bg-gradient-to-tr from-[#131315] via-transparent to-[#00ddfa]/10" />
           <div className="absolute bottom-10 left-10 right-10 glass-card p-6 rounded-2xl border-l-4 border-l-[#00ddfa]">

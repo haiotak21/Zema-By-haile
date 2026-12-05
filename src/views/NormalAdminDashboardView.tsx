@@ -5,6 +5,8 @@ import { useAuth } from '../context/AuthContext';
 import { Song, Lyrics, SystemMetrics } from '../types';
 import { OverviewPanel, HealthPanel, RevenuePanel, AuditPanel } from './admin/live/InsightsPanels';
 import { ApplicationsPanel, ModerationPanel } from './admin/live/ModerationPanels';
+import { avatarFor } from '../lib/covers';
+import { ArtistProfilesPanel } from './admin/live/ArtistProfilesPanel';
 import { TicketsPanel, AnnouncementsPanel, StaffPanel, AccountSecurityPanel } from './admin/live/PeoplePanels';
 import { loadRoster, setUserStatus, type RosterUser } from './admin/live/roster';
 
@@ -280,10 +282,7 @@ export const NormalAdminDashboardView: React.FC<NormalAdminDashboardViewProps> =
           <div className="w-10 h-10 rounded-full border-2 border-[#00daf6] p-0.5 shrink-0 overflow-hidden">
             <img
               className="w-full h-full rounded-full object-cover"
-              src={
-                user?.avatarUrl ||
-                'https://lh3.googleusercontent.com/aida-public/AB6AXuCj5uaq1J6F8fZDFw7ZPM_RiV0nl_U6bCdzjtesBc6_X1TSWfNtqEwlK5gVBH114HDp9p0UrhWCZZ1s1GDMoqiCoG5WwUCpJw-0EJS_YnkfrQ_A1MrA2zCvwN9upqwfZJ0ejNdUwOCUjg4wMqtZSi2pOixxOWEYGN-fYiTAPvhMl1uBmLgvp-QI-yLZWf-LaxqCv_dg97nja7JW6Afsi76tXPEr91j4sgbsf5ouVVOBaHlyWMPmpbmX5wzthypEoAKJnjusL__OEzU'
-              }
+              src={avatarFor(user?.avatarUrl, user?.name || '')}
               alt="Zema Admin"
             />
           </div>
@@ -356,7 +355,12 @@ export const NormalAdminDashboardView: React.FC<NormalAdminDashboardViewProps> =
             <OverviewPanel onNavigate={(tab) => setActiveTab((tab === 'support' ? 'announcements' : tab) as any)} />
           )}
           {activeTab === 'analytics' && <ExportPanel />}
-          {activeTab === 'artists' && <ApplicationsPanel />}
+          {activeTab === 'artists' && (
+            <div className="space-y-10">
+              <ApplicationsPanel />
+              <ArtistProfilesPanel canRemove={false} />
+            </div>
+          )}
           {activeTab === 'reports' && <ModerationPanel initialTab="reports" />}
           {activeTab === 'content' && <ModerationPanel />}
           {activeTab === 'announcements' && <TicketsPanel />}

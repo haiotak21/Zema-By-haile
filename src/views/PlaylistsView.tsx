@@ -1,6 +1,6 @@
 // Playlists: the signed-in user's own playlists and liked songs (real data from /api/playlists, /api/user/likes).
 import React, { useEffect, useState } from 'react';
-import { Play, Pause, Trash2, Plus, Heart, ListMusic, Pencil, Share2 } from 'lucide-react';
+import { Play, Pause, Trash2, Plus, Heart, ListMusic, ListPlus, Pencil, Share2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { usePlayer } from '../context/PlayerContext';
@@ -9,6 +9,7 @@ import { playlistPath } from '../lib/useUrlTab';
 import { shareLink } from '../lib/share';
 import { SongMenu } from '../components/SongMenu';
 import { tr } from '../utils/tr';
+import { emitLibraryChange, useLibraryChanges } from '../lib/libraryEvents';
 
 interface PlaylistSummary {
   id: string;
@@ -39,6 +40,7 @@ export const PlaylistsView: React.FC = () => {
   const [newTitle, setNewTitle] = useState('');
   const [renaming, setRenaming] = useState(false);
   const [renameText, setRenameText] = useState('');
+  const [refresh, setRefresh] = useState(0);
 
   const loadLists = () =>
     api
@@ -63,7 +65,7 @@ export const PlaylistsView: React.FC = () => {
       .then(setDetail)
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [selected, signedIn, lists?.length]);
+  }, [selected, signedIn, lists?.length, refresh]);
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -78,14 +80,22 @@ export const PlaylistsView: React.FC = () => {
     }
   };
 
+  // Removed from the list on screen at once; the server's answer then refreshes counts everywhere.
   const removeSong = async (songId: string) => {
+    setDetail((d) => (d ? { ...d, songs: d.songs.filter((s) => s.id !== songId) } : d));
     if (selected === LIKED) {
-      await api.post(`/api/songs/${songId}/like`).catch(() => {});
+      const r = await api.post<{ liked: boolean }>(`/api/songs/${songId}/like`).catch(() => null);
+      if (r) emitLibraryChange({ kind: 'like', songId, liked: r.liked });
     } else {
       await api.del(`/api/playlists/${selected}/songs/${songId}`).catch(() => {});
+      emitLibraryChange({ kind: 'playlist', playlistId: selected });
     }
-    setDetail((d) => (d ? { ...d, songs: d.songs.filter((s) => s.id !== songId) } : d));
   };
+  useLibraryChanges((c) => {
+    loadLists();
+    // Reload the open list when it is the one that changed.
+    if ((c.kind === 'like' && selected === LIKED) || (c.kind === 'playlist' && c.playlistId === selected)) setRefresh((n) => n + 1);
+  });
 
   const rename = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -142,7 +152,7 @@ export const PlaylistsView: React.FC = () => {
       <header>
         <h1 className="text-3xl md:text-4xl font-extrabold text-white tracking-tight">{tr('Playlists')}</h1>
         <p className="text-sm text-[#bac9cd] mt-1">
-          Add any song with the <ListMusic className="inline w-4 h-4" /> button in the player.
+          {tr('Add the song that is playing with the')} <ListPlus className="inline w-4 h-4" aria-label={tr('Add to playlist')} /> {tr('button in the player.')}
         </p>
       </header>
       {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
@@ -236,7 +246,7 @@ export const PlaylistsView: React.FC = () => {
 
               {songs.length === 0 ? (
                 <p className="text-sm text-[#859397] py-10 text-center border border-dashed border-white/10 rounded-xl">
-                  {selected === LIKED ? tr('Tap ♥ in the player to like songs.') : tr('Empty. Play a song and tap the playlist button in the player to add it here.')}
+                  {selected === LIKED ? tr('Tap ♥ in the player to like songs.') : tr('Empty. Play a song and tap the add-to-playlist button in the player to add it here.')}
                 </p>
               ) : (
                 <ul className="divide-y divide-white/5">

@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useRef } from 'r
 import { Song, Lyrics, Bitrate, NetworkCondition, OfflineTrack } from '../types';
 import { parseLRC } from '../utils/lrcParser';
 import { generatePentatonicBuffer } from '../utils/audioSynthesizer';
+import { useAuth } from './AuthContext';
 import { saveOfflineTrack, getOfflineTracks, getOfflineTrack, deleteOfflineTrack } from '../utils/indexedDB';
 
 interface PlayerContextType {
@@ -104,20 +105,48 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [isShuffle, setIsShuffle] = useState<boolean>(false);
   const [isRepeat, setIsRepeat] = useState<boolean>(false);
   // Play the next song in the queue when one ends (remembered on this device).
+  const { user, updateSettings } = useAuth();
+  /** Signed-in people keep their playback choices on every device. */
+  const saveToAccount = (s: Parameters<typeof updateSettings>[0]) => {
+    if (user && user.role !== 'guest') updateSettings(s);
+  };
   const [autoPlayNext, setAutoPlayNextState] = useState<boolean>(() => localStorage.getItem('zema_autoplay') !== '0');
   const setAutoPlayNext = (on: boolean) => {
     setAutoPlayNextState(on);
     localStorage.setItem('zema_autoplay', on ? '1' : '0');
+    saveToAccount({ autoPlayNext: on });
   };
   const endedRef = useRef<() => void>(() => {});
   const [playError, setPlayError] = useState<string | null>(null);
   // Each playSong call gets a number; a slow answer for a song that was already skipped is ignored.
   const playRequest = useRef(0);
+  /** Song whose play is counted as soon as sound really starts (not when it was only chosen). */
+  const pendingPlayCount = useRef<string | null>(null);
   const [sleepAt, setSleepAt] = useState<number | 'song' | null>(null);
   const setSleepTimer = (v: { minutes: number } | 'song' | null) => setSleepAt(v !== null && typeof v === 'object' ? Date.now() + v.minutes * 60_000 : (v as 'song' | null));
 
-  const [bitrate, setBitrateState] = useState<Bitrate>('auto');
-  const [dataSaver, setDataSaverState] = useState<boolean>(true);
+  // Playback choices are remembered on this device, and for signed-in people also in their account
+  // (the account wins when it loads). Data Saver is on until someone turns it off.
+  const saved = (() => {
+    try {
+      return JSON.parse(localStorage.getItem('zema_playback') || '{}') as { bitrate?: Bitrate; dataSaver?: boolean };
+    } catch {
+      return {};
+    }
+  })();
+  const [bitrate, setBitrateState] = useState<Bitrate>(saved.bitrate ?? 'auto');
+  const [dataSaver, setDataSaverState] = useState<boolean>(saved.dataSaver ?? true);
+  useEffect(() => {
+    localStorage.setItem('zema_playback', JSON.stringify({ bitrate, dataSaver }));
+  }, [bitrate, dataSaver]);
+  const accountSettings = user && user.role !== 'guest' ? user.settings : undefined;
+  useEffect(() => {
+    if (!accountSettings) return;
+    if (typeof accountSettings.dataSaver === 'boolean') setDataSaverState(accountSettings.dataSaver);
+    if (accountSettings.preferredQuality) setBitrateState(accountSettings.preferredQuality);
+    if (typeof accountSettings.autoPlayNext === 'boolean') setAutoPlayNextState(accountSettings.autoPlayNext);
+    // Only when a different account signs in or its saved values change, never on every render.
+  }, [user?.id, accountSettings?.dataSaver, accountSettings?.preferredQuality, accountSettings?.autoPlayNext]);
   const [network, setNetworkState] = useState<NetworkCondition>('good');
 
   const [currentLyrics, setCurrentLyrics] = useState<Lyrics | null>(null);
@@ -173,6 +202,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     audio.addEventListener('timeupdate', onTimeUpdate);
     audio.addEventListener('loadedmetadata', onLoadedMetadata);
     audio.addEventListener('ended', onEnded);
+    const onPlaying = () => {
+      const id = pendingPlayCount.current;
+      if (!id || audio.src.startsWith('data:')) return;
+      pendingPlayCount.current = null;
+      fetch(`/api/songs/${id}/play`, { method: 'POST' }).catch(() => {});
+    };
+    audio.addEventListener('playing', onPlaying);
 
     // iPhone/iPad Safari only lets sound start right after a tap. Songs start after a short network
     // request, which can exceed that window, so on the first tap we play a silent clip once: from then
@@ -213,6 +249,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       audio.removeEventListener('timeupdate', onTimeUpdate);
       audio.removeEventListener('loadedmetadata', onLoadedMetadata);
       audio.removeEventListener('ended', onEnded);
+      audio.removeEventListener('playing', onPlaying);
       audio.pause();
     };
   }, []);
@@ -249,8 +286,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   /** What to stream: the user's fixed choice, Data Saver, or automatic from the connection (minus step-downs). */
   const pickQuality = (level = stepDown): StreamQuality => {
-    if (bitrate !== 'auto') return bitrate === '96k' ? '64k' : (bitrate as StreamQuality);
     if (dataSaver) return '32k';
+    if (bitrate !== 'auto') return bitrate === '96k' ? '64k' : (bitrate as StreamQuality);
     const base = LADDER.indexOf(autoQuality());
     return LADDER[Math.max(0, base - level)];
   };
@@ -323,7 +360,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setCurrentLyrics(downloaded.lyrics ?? null);
       } else {
         fetchLyricsForSong(song.id);
-        fetch(`/api/songs/${song.id}/play`, { method: 'POST' }).catch(() => {});
+        pendingPlayCount.current = song.id; // counted when sound actually starts (see the 'playing' listener)
       }
     }
 
@@ -565,15 +602,15 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [Math.floor(currentTime / 5), duration, currentSong?.id]);
 
-  const setBitrate = (b: Bitrate) => setBitrateState(b);
+  const setBitrate = (b: Bitrate) => {
+    setBitrateState(b);
+    saveToAccount({ preferredQuality: b });
+  };
 
+  // Data Saver overrides the chosen quality while it is on; turning it off restores that choice.
   const setDataSaver = (ds: boolean) => {
     setDataSaverState(ds);
-    if (ds) {
-      setBitrateState('32k');
-    } else {
-      setBitrateState('auto');
-    }
+    saveToAccount({ dataSaver: ds });
   };
 
   const setNetwork = (net: NetworkCondition) => {

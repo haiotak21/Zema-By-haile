@@ -26,18 +26,32 @@ export const ProCheckoutModal: React.FC<{ isOpen: boolean; onClose: () => void; 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!isOpen) return;
     setError(null);
     setPlanId(initialPlan);
+    let done = false;
+    // Never leave people looking at "Loading prices…": after 12 seconds, say so and offer a retry.
+    const slow = setTimeout(() => !done && setError(tr('The prices are taking too long to load. Check your connection and try again.')), 12_000);
     api
       .get<{ configured: boolean; plans: Plan[] }>('/api/payments/plans')
       .then((d) => {
+        done = true;
+        setError(null);
         setPlans(d.plans);
         setConfigured(d.configured);
       })
-      .catch((e) => setError(e.message));
-  }, [isOpen, initialPlan]);
+      .catch((e) => ((done = true), setError(e.message)))
+      .finally(() => clearTimeout(slow));
+    return () => clearTimeout(slow);
+  }, [isOpen, initialPlan, attempt]);
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
   const signedIn = Boolean(user && user.role !== 'guest');
@@ -73,6 +87,13 @@ export const ProCheckoutModal: React.FC<{ isOpen: boolean; onClose: () => void; 
           </p>
         )}
 
+        {plans && !configured ? (
+          <div className="space-y-2 text-sm text-[#bac9cd]">
+            <p className="text-white font-bold">{tr('Zema Pro is coming soon')}</p>
+            <p>{tr("We're getting payments ready. Everything you use today stays free: listening, downloads, playlists and likes.")}</p>
+          </div>
+        ) : (
+        <>
         <div className="grid grid-cols-2 gap-3">
           {(plans || []).map((p) => (
             <button
@@ -94,14 +115,25 @@ export const ProCheckoutModal: React.FC<{ isOpen: boolean; onClose: () => void; 
         </div>
 
         <p className="text-[11px] text-[#bac9cd]">
-          Pay securely on Chapa with Telebirr, CBE Birr, M-Pesa or a bank card. Pro unlocks the AI music studio and Live Voice. It does not renew
-          automatically.
+          {tr('Pay on Chapa with Telebirr, CBE Birr, M-Pesa or a bank card. 70% of Pro money goes to the artists you play. The AI music studio and Live Voice are coming soon for Pro members. Pro does not renew automatically.')}
         </p>
+        </>
+        )}
 
-        {!configured && <p className="text-xs text-amber-300">{tr('Payments are not available yet. Please check back soon.')}</p>}
-        {error && <p className="text-xs text-red-300" role="alert">{error}</p>}
+        {error && (
+          <p className="text-xs text-red-300" role="alert">
+            {error}{' '}
+            <button type="button" onClick={() => (setPlans(null), setAttempt((a) => a + 1))} className="underline font-bold cursor-pointer">
+              {tr('Try again')}
+            </button>
+          </p>
+        )}
 
-        {signedIn ? (
+        {plans && !configured ? (
+          <button type="button" onClick={onClose} className="w-full py-3 bg-[#2a2a2c] text-white font-bold text-xs rounded-xl cursor-pointer">
+            {tr('OK')}
+          </button>
+        ) : signedIn ? (
           <button
             onClick={startCheckout}
             disabled={busy || !configured || !plans}

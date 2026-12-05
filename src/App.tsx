@@ -19,19 +19,21 @@ import { FloatingPlayer } from './components/FloatingPlayer';
 import { LyricsPane } from './components/LyricsPane';
 import { OnboardingModal } from './components/OnboardingModal';
 import { AudioQualityModal } from './components/AudioQualityModal';
-import { MusicGeneratorModal } from './components/MusicGeneratorModal';
-import { LiveVoiceModal } from './components/LiveVoiceModal';
 
 import { HomeView } from './views/HomeView';
 import { LandingView } from './views/LandingView';
 import { SearchView } from './views/SearchView';
 import { LibraryView } from './views/LibraryView';
 import { OfflineView } from './views/OfflineView';
-import { ArtistDashboardView } from './views/ArtistDashboardView';
-import { AdminDashboardView } from './views/AdminDashboardView';
 import { SettingsView } from './views/SettingsView';
 import { PlaylistsView } from './views/PlaylistsView';
-import { ArtistOnboardingView } from './views/ArtistOnboardingView';
+import { NotFoundPage } from './views/NotFoundPage';
+// Loaded only when opened, so listeners don't download the Studio, admin and AI code up front.
+const ArtistOnboardingView = React.lazy(() => import('./views/ArtistOnboardingView').then((m) => ({ default: m.ArtistOnboardingView })));
+const AdminDashboardView = React.lazy(() => import('./views/AdminDashboardView').then((m) => ({ default: m.AdminDashboardView })));
+const ArtistDashboardView = React.lazy(() => import('./views/ArtistDashboardView').then((m) => ({ default: m.ArtistDashboardView })));
+const LiveVoiceModal = React.lazy(() => import('./components/LiveVoiceModal').then((m) => ({ default: m.LiveVoiceModal })));
+const MusicGeneratorModal = React.lazy(() => import('./components/MusicGeneratorModal').then((m) => ({ default: m.MusicGeneratorModal })));
 
 function NoticeBanner({
   message,
@@ -146,12 +148,26 @@ function MainApp() {
   // /admin is only for staff and /studio only for artists (and staff). Every API behind them is also
   // checked on the server; this just keeps other people from seeing an empty shell.
   const signedIn = Boolean(user && user.role !== 'guest');
-  const blocked =
-    (urlTab === 'admin-panel' && !(signedIn && isStaff)) || (urlTab === 'artist-studio' && !(signedIn && canPreviewRole('artist')));
-  const currentTab = blocked ? (user ? 'home' : 'landing') : urlTab;
+  // Where a page someone may not open sends them instead, and whether the sign-in form opens.
+  let currentTab = urlTab;
+  let authMode: 'login' | 'signup' | null = null;
+  let authNotice: string | null = null;
+  let redirectTo: string | null = null;
+  if (urlTab === 'signin' || urlTab === 'signup') {
+    if (signedIn) (currentTab = 'home'), (redirectTo = '/home');
+    else (currentTab = 'landing'), (authMode = urlTab === 'signin' ? 'login' : 'signup');
+  } else if (urlTab === 'admin-panel' && !(signedIn && isStaff)) {
+    if (signedIn) (currentTab = 'home'), (redirectTo = '/home');
+    else (currentTab = 'landing'), (authMode = 'login'), (authNotice = tr('Sign in with your admin account.'));
+  } else if (urlTab === 'artist-studio' && !(signedIn && canPreviewRole('artist'))) {
+    if (signedIn) (currentTab = 'artist-onboarding'), (redirectTo = '/become-an-artist');
+    else (currentTab = 'landing'), (authMode = 'login'), (authNotice = tr('Sign in to open Artist Studio. New here? Create an account, then apply as an artist.'));
+  } else if (urlTab === 'support' && !signedIn) {
+    currentTab = 'landing'; // the public help page (answers, and sign in to message the team)
+  }
   React.useEffect(() => {
-    if (blocked && user) window.history.replaceState(null, '', '/home');
-  }, [blocked, user]);
+    if (redirectTo) window.history.replaceState(null, '', redirectTo);
+  }, [redirectTo]);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [showQualityModal, setShowQualityModal] = useState<boolean>(false);
   const [showMusicModal, setShowMusicModal] = useState<boolean>(false);
@@ -210,11 +226,12 @@ function MainApp() {
       </>
     );
   }
+  if (currentTab === 'not-found') return <NotFoundPage onHome={() => setCurrentTab(user ? 'home' : 'landing')} />;
   if (currentTab === 'terms') return <TermsPage onNavigate={setCurrentTab} />;
   if (currentTab === 'privacy') return <PrivacyPage onNavigate={setCurrentTab} />;
   if (currentTab === 'copyright') return <CopyrightPage onNavigate={setCurrentTab} />;
   if (currentTab === 'forgot-password') {
-    return <ForgotPasswordPage onBack={() => setCurrentTab('landing')} />;
+    return <ForgotPasswordPage onBack={() => setCurrentTab('signin')} />;
   }
   if (currentTab === 'reset-password') {
     return (
@@ -239,7 +256,7 @@ function MainApp() {
           setCurrentTab('home');
         }}
         onCancel={() => setCurrentTab('landing')}
-        onSwitchToLogin={() => setCurrentTab('landing')}
+        onSwitchToLogin={() => setCurrentTab('signin')}
       />
     );
   }
@@ -251,10 +268,7 @@ function MainApp() {
         <ArtistDashboardView onSwitchToListener={() => setCurrentTab('home')} />
         <FloatingPlayer openLyrics={() => setIsLyricsOpen(!isLyricsOpen)} />
         {isLyricsOpen && <LyricsPane onClose={() => setIsLyricsOpen(false)} />}
-        <LiveVoiceModal
-          isOpen={showVoiceModal}
-          onClose={() => setShowVoiceModal(false)}
-        />
+        {showVoiceModal && <LiveVoiceModal isOpen onClose={() => setShowVoiceModal(false)} />}
       </div>
     );
   }
@@ -275,10 +289,14 @@ function MainApp() {
     return (
       <div className="min-h-screen bg-[#131315] text-[#e5e1e4] font-sans antialiased select-none">
         <LandingView
+          authMode={authMode}
+          authNotice={authNotice}
           onNavigate={(tab) => {
             setCurrentTab(tab);
           }}
           onLoginSuccess={() => {
+            // Signed in from a page that needed it (Studio, admin): go back there.
+            if (urlTab === 'artist-studio' || urlTab === 'admin-panel') return setCurrentTab(urlTab);
             const saved = localStorage.getItem('zema_user');
             if (saved) {
               try {
@@ -361,6 +379,7 @@ function MainApp() {
       />
 
       {/* Lyria 3 AI Music Generator Studio Modal */}
+      {showMusicModal && (
       <MusicGeneratorModal
         isOpen={showMusicModal}
         onClose={() => setShowMusicModal(false)}
@@ -368,12 +387,10 @@ function MainApp() {
           playSong(track);
         }}
       />
+      )}
 
       {/* Zema 3.1 Live Voice Conversation Modal */}
-      <LiveVoiceModal
-        isOpen={showVoiceModal}
-        onClose={() => setShowVoiceModal(false)}
-      />
+      {showVoiceModal && <LiveVoiceModal isOpen onClose={() => setShowVoiceModal(false)} />}
 
       {/* User Onboarding Preferences Modal */}
       <OnboardingModal
@@ -389,7 +406,9 @@ export default function App() {
     <LanguageProvider>
       <AuthProvider>
         <PlayerProvider>
-          <MainApp />
+          <React.Suspense fallback={<div className="min-h-screen bg-[#131315]" aria-busy="true" />}>
+            <MainApp />
+          </React.Suspense>
         </PlayerProvider>
       </AuthProvider>
     </LanguageProvider>

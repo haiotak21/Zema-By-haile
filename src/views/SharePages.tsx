@@ -233,7 +233,7 @@ export const ArtistPage: React.FC<{ onNavigate: (to: string) => void }> = ({ onN
               </p>
               <h1 className="text-3xl md:text-5xl font-extrabold text-white">{artist.stageName}</h1>
               <p className="text-sm text-[#bac9cd]">
-                {artist.followers.toLocaleString()} {tr('followers ·')} {artist.genre}
+                {artist.followers.toLocaleString()} {artist.followers === 1 ? tr('follower') : tr('followers')} · {artist.genre}
               </p>
               <div className="flex flex-wrap gap-3 justify-center md:justify-start pt-2">
                 {songs.length > 0 && (

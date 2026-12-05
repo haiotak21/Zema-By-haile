@@ -50,19 +50,8 @@ export async function transcodeAndUploadTrack(songId: string, inputBuffer: Buffe
 
   const bitrates = ['32k', '64k', '128k', '192k'] as const;
   const fileUrls: Record<string, string> = {};
-
-  if (!ffmpegPath) {
-    console.warn('⚠️ [TRANSCODER]: FFmpeg binary missing, falling back to direct upload');
-    for (const br of bitrates) {
-      const s3Key = `tracks/${songId}/${br}.mp3`;
-      fileUrls[br] = await uploadMediaToR2(s3Key, inputBuffer, 'audio/mpeg');
-    }
-    return {
-      fileUrls: fileUrls as TranscodeResult['fileUrls'],
-      hlsMasterUrl: fileUrls['64k'],
-      durationSec: null,
-    };
-  }
+  // Never store one file under four quality names: that would quietly break Data Saver.
+  if (!ffmpegPath) throw new Error('Audio converter (ffmpeg) is missing on the server');
 
   const durationSec = await probeDurationSec(inputFilePath);
 
@@ -95,15 +84,7 @@ export async function transcodeAndUploadTrack(songId: string, inputBuffer: Buffe
     };
   } catch (err) {
     console.error('❌ [TRANSCODER ERROR]:', (err as Error).message);
-    for (const br of bitrates) {
-      const s3Key = `tracks/${songId}/${br}.mp3`;
-      fileUrls[br] = await uploadMediaToR2(s3Key, inputBuffer, 'audio/mpeg');
-    }
-    return {
-      fileUrls: fileUrls as TranscodeResult['fileUrls'],
-      hlsMasterUrl: fileUrls['64k'],
-      durationSec,
-    };
+    throw new Error(`Could not convert the audio: ${(err as Error).message}`);
   } finally {
     try {
       fs.rmSync(tmpDir, { recursive: true, force: true });

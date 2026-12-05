@@ -47,9 +47,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Brand Logo Header */}
       <div className="flex items-center gap-3 px-6 py-6 cursor-pointer" onClick={() => setCurrentTab('home')}>
         <img
-          src="https://lh3.googleusercontent.com/aida-public/AB6AXuCqy586gciMVF_3TRXfKA-D57KRSxF_3OgsdoA4w_loKJvkY8mfgfaLQWojbg9X8aweWwPiy56z7EtYNVk7-V81jRfg8i29Hjl7SXGtA02B9OLStzi4lgU2d2jfF8Uqs_fQGOQLseCENBFuE80b0WAKgEr2dey-5aPq4pRc463HI0H2QwnScjBJjMOoL5dXseBOSKS-IQ2ftsH7vzYsXt6Lkhe5RwWLgyiJKHQUew3XGw13NUY-A4HuOLXBC0jTGeW-VlbMS5vre00"
-          alt="Zema Red Logo"
-          className="w-auto object-contain h-16"
+          src="/brand/zema-logo.png"
+          alt="Zema"
+          className="w-auto object-contain h-8"
         />
       </div>
 

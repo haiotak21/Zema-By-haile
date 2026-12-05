@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { User, UserRole, Language } from '../types';
-import { signInWithGoogle, logoutFirebase } from '../lib/firebase';
+// Google sign-in (Firebase) is about 100 KB: it loads when a sign-in form opens, not with every page.
+let firebaseModule: Promise<typeof import('../lib/firebase')> | null = null;
+export const preloadGoogleSignIn = () => (firebaseModule ??= import('../lib/firebase'));
 
 // Session model: the server sets HttpOnly cookies (zema_token 15m, zema_refresh_token 7d).
 // The browser never sees or stores tokens; `fetch` sends the cookies automatically (same origin).
@@ -186,7 +188,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Kept between "choose your Google account" and "enter the code", so the Google window doesn't open twice.
   const googleTokenRef = useRef<string | null>(null);
   const loginWithGoogle = async (code?: string): Promise<User> => {
-    const idToken = (code && googleTokenRef.current) || (await (await signInWithGoogle()).getIdToken());
+    const idToken = (code && googleTokenRef.current) || (await (await (await preloadGoogleSignIn()).signInWithGoogle()).getIdToken());
     googleTokenRef.current = idToken;
     const data = await postJson('/api/auth/google', { idToken, code });
     googleTokenRef.current = null;
@@ -259,10 +261,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const updateSettings = (newSettings: Partial<User['settings']>) => {
     if (!user) return;
-    setUser({
-      ...user,
-      settings: { ...user.settings, ...newSettings },
-    });
+    // Functional update: two settings changed in a row must both be kept.
+    setUser((prev) => (prev ? { ...prev, settings: { ...prev.settings, ...newSettings } } : prev));
     // Persist for signed-in users so settings follow them to other devices.
     if (user.role !== 'guest') {
       fetch('/api/user/settings', {
@@ -282,7 +282,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // offline — cookies expire on their own
     }
     try {
-      await logoutFirebase();
+      if (firebaseModule) await (await firebaseModule).logoutFirebase();
     } catch {
       // not signed in with Google
     }

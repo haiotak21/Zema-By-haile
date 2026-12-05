@@ -1,5 +1,6 @@
 // Maps API users to the row shape the existing admin user tables render.
 import { api } from '../../../lib/api';
+import { avatarFor } from '../../../lib/covers';
 
 export interface RosterUser {
   id: string;
@@ -12,7 +13,6 @@ export interface RosterUser {
   createdAt: string;
 }
 
-const DEFAULT_AVATAR = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80';
 
 export async function loadRoster(): Promise<RosterUser[]> {
   const rows = await api.get<any[]>('/api/admin/users?limit=500');
@@ -23,7 +23,7 @@ export async function loadRoster(): Promise<RosterUser[]> {
     role: String(u.role).toUpperCase(),
     signupDate: new Date(u.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: '2-digit' }),
     status: String(u.status).toUpperCase(),
-    avatar: u.avatarUrl || DEFAULT_AVATAR,
+    avatar: avatarFor(u.avatarUrl, u.name),
     createdAt: u.createdAt,
   }));
 }

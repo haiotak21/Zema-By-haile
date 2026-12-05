@@ -3,9 +3,18 @@ import type { Artist as DbArtist, Song as DbSong, Lyric as DbLyric, Playlist as 
 import type { Artist, Song, Lyrics, Playlist, LRCLine } from '../src/types';
 
 export { DEFAULT_COVER } from '../src/lib/covers';
-import { DEFAULT_COVER } from '../src/lib/covers';
-export const DEFAULT_ARTIST_IMAGE =
-  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80';
+import { DEFAULT_COVER, avatarFor } from '../src/lib/covers';
+import { r2KeyFromUrl, r2StreamRoute } from './r2';
+
+/** Stored audio addresses as the browser should see them: our own route, never the private storage address. */
+function publicFileUrls(stored: unknown): Song['fileUrls'] {
+  const urls = { ...((stored as Record<string, string>) || {}) };
+  for (const [q, url] of Object.entries(urls)) {
+    const key = r2KeyFromUrl(url);
+    if (key) urls[q] = r2StreamRoute(key);
+  }
+  return urls as Song['fileUrls'];
+}
 
 export function toSongDTO(s: DbSong & { lyric?: { id: string } | null }): Song {
   return {
@@ -17,7 +26,7 @@ export function toSongDTO(s: DbSong & { lyric?: { id: string } | null }): Song {
     albumTitle: s.albumTitle,
     genre: s.genre,
     duration: s.duration,
-    fileUrls: (s.fileUrls as Song['fileUrls']) || {},
+    fileUrls: publicFileUrls(s.fileUrls),
     coverUrl: s.coverArtUrl || DEFAULT_COVER,
     lyricsId: s.lyric?.id,
     playCount: s.playCount,
@@ -36,7 +45,7 @@ export function toArtistDTO(a: DbArtist & { _count?: { followers: number } }): A
     name: a.name,
     stageName: a.stageName,
     bio: a.bio,
-    imageUrl: a.imageUrl || DEFAULT_ARTIST_IMAGE,
+    imageUrl: avatarFor(a.imageUrl, a.stageName),
     verified: a.verified,
     genre: a.genre,
     socialLinks: (a.socialLinks as Artist['socialLinks']) ?? undefined,

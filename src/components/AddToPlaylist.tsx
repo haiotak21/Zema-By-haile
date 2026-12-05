@@ -3,6 +3,7 @@ import { tr } from '../utils/tr';
 import React, { useEffect, useRef, useState } from 'react';
 import { ListPlus, Check, Plus } from 'lucide-react';
 import { api } from '../lib/api';
+import { emitLibraryChange } from '../lib/libraryEvents';
 
 interface Playlist {
   id: string;
@@ -36,6 +37,7 @@ export const AddToPlaylistButton: React.FC<{ songId: string; onMessage: (m: stri
     try {
       const updated = await api.post<Playlist>(`/api/playlists/${p.id}/songs`, { songId });
       setLists((l) => l?.map((x) => (x.id === p.id ? updated : x)) || null);
+      emitLibraryChange({ kind: 'playlist', playlistId: p.id });
       onMessage(`Added to "${p.title}"`);
       setOpen(false);
     } catch (err) {
@@ -52,6 +54,7 @@ export const AddToPlaylistButton: React.FC<{ songId: string; onMessage: (m: stri
     try {
       const p = await api.post<Playlist>('/api/playlists', { title: newTitle.trim(), songIds: [songId] });
       onMessage(`Added to new playlist "${p.title}"`);
+      emitLibraryChange({ kind: 'playlist', playlistId: p.id });
       setNewTitle('');
       setOpen(false);
     } catch (err) {
