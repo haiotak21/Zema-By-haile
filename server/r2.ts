@@ -4,7 +4,15 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 const s3Endpoint = process.env.S3_ENDPOINT;
 const accessKeyId = process.env.S3_ACCESS_KEY_ID;
 const secretAccessKey = process.env.S3_SECRET_ACCESS_KEY;
-export const bucketName = process.env.S3_BUCKET_NAME || 'zema-media';
+// Trimmed: a space pasted into the setting would otherwise make every stored address look foreign.
+export const bucketName = (process.env.S3_BUCKET_NAME || 'zema-media').trim();
+const endpointHost = (() => {
+  try {
+    return s3Endpoint ? new URL(s3Endpoint).host.toLowerCase() : '';
+  } catch {
+    return '';
+  }
+})();
 
 export const isR2Configured = Boolean(s3Endpoint && accessKeyId && secretAccessKey);
 
@@ -21,28 +29,43 @@ export const s3Client = isR2Configured
 
 export const R2_STREAM_PREFIX = '/api/audio/r2-stream/';
 
-/**
- * The storage key behind a stored audio address, or null if it isn't one of ours. Handles our own
- * stream route and the raw private R2 address (https://<account>.r2.cloudflarestorage.com/<bucket>/<key>),
- * which older versions saved and which a browser cannot open.
- */
-export function r2KeyFromUrl(url: string | null | undefined): string | null {
-  if (!url) return null;
-  if (url.startsWith(R2_STREAM_PREFIX)) return decodeURIComponent(url.slice(R2_STREAM_PREFIX.length).split('?')[0]);
-  const m = /^https?:\/\/[^/]+\.r2\.cloudflarestorage\.com\/([^/?#]+)\/([^?#]+)/.exec(url);
-  if (m && m[1] === bucketName) return decodeURIComponent(m[2]);
-  return null;
+export interface R2Location {
+  bucket: string;
+  key: string;
 }
 
-/** Our same-origin address for a storage key: it never exposes the storage account. */
-export const r2StreamRoute = (key: string) => `${R2_STREAM_PREFIX}${encodeURIComponent(key)}`;
+/**
+ * Where a stored audio address points in our storage, or null if it isn't ours. Handles our own
+ * stream route and the raw private R2 address (https://<account>.r2.cloudflarestorage.com/<bucket>/<key>),
+ * which older versions saved and which a browser cannot open. A raw address counts as ours when it is
+ * on our storage account (the S3_ENDPOINT host), whichever bucket it names.
+ */
+export function r2LocationFromUrl(url: string | null | undefined): R2Location | null {
+  if (!url) return null;
+  if (url.startsWith(R2_STREAM_PREFIX)) {
+    const [path, query = ''] = url.slice(R2_STREAM_PREFIX.length).split('?');
+    const bucket = new URLSearchParams(query).get('bucket');
+    return { bucket: bucket || bucketName, key: decodeURIComponent(path) };
+  }
+  const m = /^https?:\/\/([^/]+\.r2\.cloudflarestorage\.com)\/([^/?#]+)\/([^?#]+)/i.exec(url);
+  if (!m) return null;
+  const [, host, bucket, key] = m;
+  const ours = bucket === bucketName || (endpointHost !== '' && host.toLowerCase() === endpointHost);
+  return ours ? { bucket, key: decodeURIComponent(key) } : null;
+}
 
-export async function getPresignedR2StreamUrl(key: string, expiresInSeconds = 3600): Promise<string> {
+export const r2KeyFromUrl = (url: string | null | undefined): string | null => r2LocationFromUrl(url)?.key ?? null;
+
+/** Our same-origin address for a stored file: it never exposes the storage account. */
+export const r2StreamRoute = (key: string, bucket = bucketName) =>
+  `${R2_STREAM_PREFIX}${encodeURIComponent(key)}${bucket !== bucketName ? `?bucket=${encodeURIComponent(bucket)}` : ''}`;
+
+export async function getPresignedR2StreamUrl(key: string, expiresInSeconds = 3600, bucket = bucketName): Promise<string> {
   if (!s3Client || !isR2Configured) {
     return `/api/audio/synthesize/tizita`;
   }
   try {
-    const command = new GetObjectCommand({ Bucket: bucketName, Key: key });
+    const command = new GetObjectCommand({ Bucket: bucket, Key: key });
     const signedUrl = await getSignedUrl(s3Client, command, { expiresIn: expiresInSeconds });
     return signedUrl;
   } catch (err) {
@@ -77,10 +100,10 @@ export async function uploadMediaToR2(key: string, buffer: Buffer, contentType =
   }
 }
 
-export async function getAudioObjectStream(key: string, range?: string) {
+export async function getAudioObjectStream(key: string, range?: string, bucket = bucketName) {
   if (!s3Client || !isR2Configured) return null;
   try {
-    const command = new GetObjectCommand({ Bucket: bucketName, Key: key, Range: range });
+    const command = new GetObjectCommand({ Bucket: bucket, Key: key, Range: range });
     const data = await s3Client.send(command);
     return data;
   } catch (err) {

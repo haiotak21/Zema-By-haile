@@ -6,7 +6,7 @@ import { prisma } from '../db';
 import { h, str } from '../http';
 import { optionalAuth, isStaff } from '../auth/middleware';
 import { toSongDTO, toArtistDTO, toLyricsDTO } from '../dto';
-import { isR2Configured, getAudioObjectStream, getPresignedR2StreamUrl, r2KeyFromUrl } from '../r2';
+import { isR2Configured, getAudioObjectStream, getPresignedR2StreamUrl, r2LocationFromUrl, bucketName } from '../r2';
 import { searchCatalog } from '../search';
 
 export const catalogRouter = Router();
@@ -101,8 +101,8 @@ catalogRouter.get(
 
     // R2 objects: hand out a short-lived presigned URL so audio streams straight from R2.
     let streamUrl = rawUrl;
-    const key = r2KeyFromUrl(rawUrl);
-    if (key && isR2Configured) streamUrl = await getPresignedR2StreamUrl(key, 3600);
+    const loc = r2LocationFromUrl(rawUrl);
+    if (loc && isR2Configured) streamUrl = await getPresignedR2StreamUrl(loc.key, 3600, loc.bucket);
 
     res.json({
       songId: song.id,
@@ -129,15 +129,21 @@ catalogRouter.get(
     // tracks/<songId>/<quality>.mp3, or tracks/<songId>.mp3 from older uploads
     const match = /^tracks\/([A-Za-z0-9_-]+)(?:\/|\.mp3$)/.exec(key);
     if (!match || key.includes('..')) return res.status(404).json({ error: 'Not found' });
-    const song = await prisma.song.findUnique({ where: { id: match[1] }, select: { approved: true, artistId: true } });
+    const song = await prisma.song.findUnique({ where: { id: match[1] }, select: { approved: true, artistId: true, fileUrls: true } });
     if (!song) return res.status(404).json({ error: 'Not found' });
+    // Another bucket only when this song's own stored address names it (older uploads).
+    const bucket = typeof req.query.bucket === 'string' ? req.query.bucket : bucketName;
+    if (bucket !== bucketName) {
+      const stored = Object.values((song.fileUrls as Record<string, string>) || {}).map((u) => r2LocationFromUrl(u));
+      if (!stored.some((l) => l && l.bucket === bucket && l.key === key)) return res.status(404).json({ error: 'Not found' });
+    }
     if (!song.approved && !(await canManageSong(req, song))) {
       return res.status(403).json({ error: 'Track pending moderation approval.' });
     }
 
     // Byte ranges let the player jump to any second and let iPhones play at all.
     const range = /^bytes=\d*-\d*$/.test(String(req.headers.range || '')) ? String(req.headers.range) : undefined;
-    const obj = await getAudioObjectStream(key, range);
+    const obj = await getAudioObjectStream(key, range, bucket);
     if (!obj || !obj.Body) return res.status(404).json({ error: 'Audio not found' });
     res.setHeader('Content-Type', obj.ContentType || 'audio/mpeg');
     if (obj.ContentLength) res.setHeader('Content-Length', obj.ContentLength);

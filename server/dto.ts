@@ -4,14 +4,14 @@ import type { Artist, Song, Lyrics, Playlist, LRCLine } from '../src/types';
 
 export { DEFAULT_COVER } from '../src/lib/covers';
 import { DEFAULT_COVER, avatarFor } from '../src/lib/covers';
-import { r2KeyFromUrl, r2StreamRoute } from './r2';
+import { r2LocationFromUrl, r2StreamRoute } from './r2';
 
 /** Stored audio addresses as the browser should see them: our own route, never the private storage address. */
 function publicFileUrls(stored: unknown): Song['fileUrls'] {
   const urls = { ...((stored as Record<string, string>) || {}) };
   for (const [q, url] of Object.entries(urls)) {
-    const key = r2KeyFromUrl(url);
-    if (key) urls[q] = r2StreamRoute(key);
+    const loc = r2LocationFromUrl(url);
+    if (loc) urls[q] = r2StreamRoute(loc.key, loc.bucket);
   }
   return urls as Song['fileUrls'];
 }

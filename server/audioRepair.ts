@@ -2,7 +2,7 @@
 // nothing. On startup, each such song is converted once into real 32/64/128/192 kbps files.
 // The original file is left in storage untouched.
 import { prisma } from './db';
-import { isR2Configured, getAudioObjectStream, r2KeyFromUrl } from './r2';
+import { isR2Configured, getAudioObjectStream, r2LocationFromUrl, bucketName } from './r2';
 import { transcodeAndUploadTrack } from './transcoder';
 
 const QUALITIES = ['32k', '64k', '128k', '192k'] as const;
@@ -18,10 +18,10 @@ export function needsAudioRepair(fileUrls: unknown): boolean {
 export async function repairSongAudio(song: { id: string; fileUrls: unknown }): Promise<boolean> {
   const urls = (song.fileUrls as Record<string, string>) || {};
   const source = urls['192k'] || urls['128k'] || urls['64k'] || urls['32k'];
-  const key = r2KeyFromUrl(source);
-  if (!key) return false; // not in our storage (demo or generated audio)
-  const obj = await getAudioObjectStream(key);
-  if (!obj?.Body) throw new Error(`original file ${key} not found`);
+  const loc = r2LocationFromUrl(source);
+  if (!loc) return false; // not in our storage (demo or generated audio)
+  const obj = await getAudioObjectStream(loc.key, undefined, loc.bucket);
+  if (!obj?.Body) throw new Error(`original file ${loc.bucket}/${loc.key} not found`);
   const bytes = Buffer.from(await (obj.Body as { transformToByteArray(): Promise<Uint8Array> }).transformToByteArray());
   const media = await transcodeAndUploadTrack(song.id, bytes);
   await prisma.song.update({
@@ -36,6 +36,7 @@ export async function repairOldSongAudio(): Promise<void> {
   if (!isR2Configured) return;
   const songs = await prisma.song.findMany({ select: { id: true, title: true, fileUrls: true } });
   const broken = songs.filter((s) => needsAudioRepair(s.fileUrls));
+  console.log(`[AUDIO REPAIR]: ${broken.length} song(s) to convert; storage bucket "${bucketName}"`);
   for (const s of broken) {
     try {
       if (await repairSongAudio(s)) console.log(`✅ [AUDIO REPAIR]: "${s.title}" now has 32/64/128/192 kbps files`);
