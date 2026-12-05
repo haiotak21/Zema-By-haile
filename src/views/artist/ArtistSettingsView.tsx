@@ -30,7 +30,7 @@ const Msg: React.FC<{ tone: 'error' | 'ok'; children: React.ReactNode }> = ({ to
 );
 
 export const ArtistSettingsView: React.FC<{ onClose: () => void }> = ({ onClose }) => {
-  const { user } = useAuth();
+  const { user, setSessionUser } = useAuth();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [form, setForm] = useState({ stageName: '', bio: '', genre: '', instagram: '', tiktok: '', facebook: '', youtube: '' });
@@ -106,6 +106,7 @@ export const ArtistSettingsView: React.FC<{ onClose: () => void }> = ({ onClose 
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `Upload failed (${res.status})`);
       fill(data.profile);
+      if (data.user) setSessionUser(data.user); // the top bar shows the new photo straight away
       setPhotoMsg({ tone: 'ok', text: 'Photo updated.' });
     } catch (err) {
       setPhotoMsg({ tone: 'error', text: err instanceof Error ? err.message : String(err) });

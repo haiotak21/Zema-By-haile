@@ -13,7 +13,7 @@ import { cleanOccasions } from '../../src/lib/collections';
 
 export const artistRouter = Router();
 
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024, files: 2 } });
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 60 * 1024 * 1024, files: 2 } });
 
 // Audio plus an optional cover image. Multer errors (file too large, wrong field) would otherwise be an HTML 500.
 const audioUpload = (req: Request, res: Response, next: NextFunction) => {
@@ -23,7 +23,7 @@ const audioUpload = (req: Request, res: Response, next: NextFunction) => {
   ])(req, res, (err: any) => {
     if (!err) return next();
     if (err.code === 'LIMIT_FILE_SIZE') {
-      return res.status(413).json({ error: 'A file is too large (max 25 MB). Export the song as MP3 (320 kbps is fine) and try again.' });
+      return res.status(413).json({ error: 'A file is too large (max 60 MB). Export the song as MP3 or M4A (320 kbps is fine) and try again.' });
     }
     return res.status(400).json({ error: `Upload failed: ${err.message}` });
   });
@@ -41,7 +41,12 @@ artistRouter.post(
     const b = req.body || {};
     const audioFile = uploadedFile(req, 'audioFile');
     if (!audioFile) return res.status(400).json({ error: 'Please attach an audio file' });
-    if (!audioFile.mimetype.startsWith('audio/')) return res.status(400).json({ error: 'Only audio files can be uploaded' });
+    // Phones and browsers label the same file differently (an .m4a can be audio/mp4, audio/x-m4a or even
+    // video/mp4), so the name is accepted too. ffmpeg then decides whether it really is audio.
+    const audioName = /\.(mp3|m4a|aac|wav|flac|ogg|oga|opus|aif|aiff|wma|mp4)$/i.test(audioFile.originalname || '');
+    if (!audioFile.mimetype.startsWith('audio/') && !(audioName && /^(video\/mp4|application\/octet-stream|)$/.test(audioFile.mimetype))) {
+      return res.status(400).json({ error: 'Only audio files can be uploaded (MP3, M4A, WAV, FLAC, AAC or OGG).' });
+    }
 
     // Cover art is checked and processed BEFORE the slow audio conversion, so a bad image fails fast.
     let coverArtUrl = DEFAULT_COVER;
@@ -71,10 +76,13 @@ artistRouter.post(
     } catch (err) {
       console.error('❌ Transcode/upload failed:', (err as Error).message);
       const storage = /storage|Could not store/i.test((err as Error).message);
+      if ((err as { unreadable?: boolean }).unreadable) {
+        return res.status(400).json({ error: "This file couldn't be read as audio. Try exporting it again as MP3 or M4A.", code: 'UNREADABLE_AUDIO' });
+      }
       return res.status(storage ? 503 : 500).json({
         error: storage
           ? 'Song uploads are temporarily unavailable. Please try again later.'
-          : 'Could not process the audio file. Please try another file.',
+          : "Zema couldn't convert this song right now. Please try again in a minute; if it keeps failing, contact support.",
       });
     }
 
@@ -83,7 +91,7 @@ artistRouter.post(
       coverArtUrl = `/api/media/images/${img.id}`;
     }
 
-    const lyricsText = str(b.lyricsText, 20000);
+    const lyricsText = str(b.lyricsText, 20000).replace(/\r\n?/g, '\n'); // forms send Windows line endings
     const song = await prisma.song.create({
       data: {
         id: songId,

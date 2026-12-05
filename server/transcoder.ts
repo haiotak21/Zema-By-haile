@@ -1,11 +1,24 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
-import ffmpegPath from 'ffmpeg-static';
+import ffmpegStaticPath from 'ffmpeg-static';
 import { uploadMediaToR2 } from './r2';
 
 const execFileAsync = promisify(execFile);
+
+/**
+ * The ffmpeg program: the copy bundled by ffmpeg-static if it was really downloaded at install time,
+ * otherwise a system ffmpeg (installed in the Docker image), otherwise none.
+ */
+const ffmpegPath: string | null = (() => {
+  if (process.env.FFMPEG_PATH) return process.env.FFMPEG_PATH;
+  if (ffmpegStaticPath && fs.existsSync(ffmpegStaticPath)) return ffmpegStaticPath;
+  for (const p of ['/usr/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/opt/homebrew/bin/ffmpeg']) if (fs.existsSync(p)) return p;
+  return null;
+})();
+export const hasAudioConverter = () => Boolean(ffmpegPath);
 
 export interface TranscodeResult {
   fileUrls: {
@@ -40,18 +53,16 @@ export function parseFfmpegDuration(output: string): number | null {
 }
 
 export async function transcodeAndUploadTrack(songId: string, inputBuffer: Buffer): Promise<TranscodeResult> {
-  const tmpDir = path.join(process.cwd(), 'scratch', `transcode-${songId}`);
-  if (!fs.existsSync(tmpDir)) {
-    fs.mkdirSync(tmpDir, { recursive: true });
-  }
+  // Never store one file under four quality names: that would quietly break Data Saver.
+  if (!ffmpegPath) throw new Error('Audio converter (ffmpeg) is missing on the server');
+  // The system temp folder: the app folder is read-only for the server user in the Docker image.
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `zema-transcode-${songId.replace(/[^A-Za-z0-9_-]/g, '')}-`));
 
   const inputFilePath = path.join(tmpDir, 'input.raw');
   fs.writeFileSync(inputFilePath, inputBuffer);
 
   const bitrates = ['32k', '64k', '128k', '192k'] as const;
   const fileUrls: Record<string, string> = {};
-  // Never store one file under four quality names: that would quietly break Data Saver.
-  if (!ffmpegPath) throw new Error('Audio converter (ffmpeg) is missing on the server');
 
   const durationSec = await probeDurationSec(inputFilePath);
 
@@ -61,6 +72,9 @@ export async function transcodeAndUploadTrack(songId: string, inputBuffer: Buffe
       await execFileAsync(ffmpegPath, [
         '-y',
         '-i', inputFilePath,
+        // Audio only: cover pictures embedded in MP3/M4A files would otherwise go into the output.
+        '-map', '0:a:0',
+        '-vn',
         '-b:a', br,
         '-ac', '2',
         '-ar', '44100',
@@ -83,8 +97,13 @@ export async function transcodeAndUploadTrack(songId: string, inputBuffer: Buffe
       durationSec,
     };
   } catch (err) {
-    console.error('❌ [TRANSCODER ERROR]:', (err as Error).message);
-    throw new Error(`Could not convert the audio: ${(err as Error).message}`);
+    const stderr = String((err as { stderr?: string }).stderr || '');
+    console.error('❌ [TRANSCODER ERROR]:', (err as Error).message.split('\n')[0], stderr.slice(-600));
+    // A file ffmpeg can't read is the uploader's problem (400); anything else is ours (500).
+    const unreadable = /Invalid data found|does not contain any stream|matches no streams|could not find codec|Invalid argument/i.test(stderr);
+    throw Object.assign(new Error(unreadable ? 'UNREADABLE_AUDIO' : `Could not convert the audio: ${(err as Error).message.split('\n')[0]}`), {
+      unreadable,
+    });
   } finally {
     try {
       fs.rmSync(tmpDir, { recursive: true, force: true });

@@ -9,6 +9,7 @@ import { audit } from '../audit';
 import { artistForUser } from './catalog';
 import { processProfilePhoto, PHOTO_MAX_BYTES } from '../images';
 import { avatarFor } from '../../src/lib/covers';
+import { toPublicUser } from '../users';
 import { invalidateSearchIndex } from '../search';
 
 export const artistProfileRouter = Router();
@@ -54,6 +55,10 @@ artistProfileRouter.get(
   h(async (req, res) => {
     const artist = await artistForUser(req.user!.id);
     if (!artist) return res.status(404).json({ error: 'No artist profile is linked to this account.' });
+    // Photos uploaded before the account picture followed the artist photo: copy it over once.
+    if (artist.imageUrl?.startsWith(IMAGE_PREFIX)) {
+      await prisma.user.updateMany({ where: { id: req.user!.id, avatarUrl: null }, data: { avatarUrl: artist.imageUrl } });
+    }
     res.json({ profile: toProfile(artist) });
   })
 );
@@ -134,9 +139,15 @@ artistProfileRouter.post(
 
     const img = await prisma.profileImage.create({ data: { ownerId: req.user!.id, size: jpeg.length, data: jpeg } });
     const oldId = artist.imageUrl?.startsWith(IMAGE_PREFIX) ? artist.imageUrl.slice(IMAGE_PREFIX.length) : null;
-    const updated = await prisma.artist.update({ where: { id: artist.id }, data: { imageUrl: `${IMAGE_PREFIX}${img.id}` } });
+    const newUrl = `${IMAGE_PREFIX}${img.id}`;
+    const updated = await prisma.artist.update({ where: { id: artist.id }, data: { imageUrl: newUrl } });
+    // The artist's account picture (top bar, comments, admin lists) follows the artist photo, unless the
+    // person chose a different picture for their account (for example their Google photo).
+    const account = await prisma.user.findUniqueOrThrow({ where: { id: req.user!.id } });
+    const followsArtistPhoto = !account.avatarUrl || account.avatarUrl === artist.imageUrl;
+    const user = followsArtistPhoto ? await prisma.user.update({ where: { id: account.id }, data: { avatarUrl: newUrl } }) : account;
     if (oldId) await prisma.profileImage.deleteMany({ where: { id: oldId, ownerId: req.user!.id } });
-    res.json({ success: true, profile: toProfile(updated) });
+    res.json({ success: true, profile: toProfile(updated), user: toPublicUser(user) });
   })
 );
 

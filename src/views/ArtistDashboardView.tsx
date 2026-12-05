@@ -1,5 +1,5 @@
 import { MenuButton, useDrawer } from '../components/Drawer';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { ArtistUploadView } from './ArtistUploadView';
 import { SupportCenter } from '../components/SupportCenter';
@@ -16,6 +16,14 @@ interface ArtistDashboardViewProps {
 
 export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwitchToListener }) => {
   const { user, logout } = useAuth();
+  // The artist photo from their profile (artists who uploaded one before it also became the account picture).
+  const [artistPhoto, setArtistPhoto] = useState<string | null>(null);
+  useEffect(() => {
+    fetch('/api/artist/profile')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d?.profile?.hasCustomPhoto && setArtistPhoto(d.profile.imageUrl))
+      .catch(() => {});
+  }, [user?.avatarUrl]);
 
   // View Navigation State
   const [activeSection, setActiveSection] = useState<'dashboard' | 'music' | 'upload' | 'analytics' | 'revenue' | 'support'>('dashboard');
@@ -88,7 +96,7 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
               <img
                 alt="Profile Avatar"
                 className="w-full h-full object-cover"
-                src={avatarFor(user?.avatarUrl, user?.name || '')}
+                src={avatarFor(user?.avatarUrl || artistPhoto, user?.name || '')}
               />
             </div>
             {/* Profile Dropdown Menu */}

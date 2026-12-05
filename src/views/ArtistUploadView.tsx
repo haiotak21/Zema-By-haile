@@ -1,7 +1,7 @@
 import { OccasionPicker } from '../components/OccasionPicker';
 import React, { useState, useRef } from 'react';
-import { Song, LRCLine } from '../types';
-import { parseLRC } from '../utils/lrcParser';
+import { Song } from '../types';
+import { LyricsSyncEditor } from './artist/LyricsSyncEditor';
 
 interface ArtistUploadViewProps {
   onCancel: () => void;
@@ -39,37 +39,21 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
   const [scaleType, setScaleType] = useState<'tizita' | 'bati' | 'ambassel' | 'anchihoye' | 'modern'>('modern');
   const [occasions, setOccasions] = useState<string[]>([]);
   const [releaseDate, setReleaseDate] = useState<string>(new Date().toISOString().split('T')[0]);
-  const [labelPublisher, setLabelPublisher] = useState<string>('Zema Music Records');
-  const [isrcCode, setIsrcCode] = useState<string>('ET-ZMA-24-00189');
-  const [upcCode, setUpcCode] = useState<string>('880912345678');
-  const [copyrightOwner, setCopyrightOwner] = useState<string>('© 2026 Zephyr Music');
-  const [copyrightYear, setCopyrightYear] = useState<number>(2026);
+  const [labelPublisher, setLabelPublisher] = useState<string>('');
+  const [isrcCode, setIsrcCode] = useState<string>('');
+  const [upcCode, setUpcCode] = useState<string>('');
+  const [copyrightOwner, setCopyrightOwner] = useState<string>('');
+  const [copyrightYear, setCopyrightYear] = useState<number>(new Date().getFullYear());
   const [isExplicit, setIsExplicit] = useState<boolean>(false);
 
   // Contributors State
-  const [contributors, setContributors] = useState<Array<{ name: string; role: string }>>([
-    { name: 'Zephyr Vox (You)', role: 'Primary Artist, Producer' },
-    { name: 'Kirar Master Henok', role: 'Kirar Instrumentalist' },
-  ]);
+  const [contributors, setContributors] = useState<Array<{ name: string; role: string }>>([]);
   const [newContributorName, setNewContributorName] = useState<string>('');
   const [newContributorRole, setNewContributorRole] = useState<string>('Songwriter');
 
-  // Step 3: Lyrics & Sync State
-  const [rawLyricsText, setRawLyricsText] = useState<string>(
-    `[00:12.40] በእርጋታ የወረደው የዜማ ማዕበል\n[00:18.10] የእናት አገር ትዝታ በልብ ይንሸራሸራል\n[00:24.50] የኪራሩ ድምፅ የነፍስ ጸሎት ይሆናል\n[00:30.20] በአዲስ አበባ ምሽት ብርሃን ያበራል`
-  );
-  const [syncedLines, setSyncedLines] = useState<LRCLine[]>([
-    { time: 12.4, text: 'በእርጋታ የወረደው የዜማ ማዕበል' },
-    { time: 18.1, text: 'የእናት አገር ትዝታ በልብ ይንሸራሸራል' },
-    { time: 24.5, text: 'የኪራሩ ድምፅ የነፍስ ጸሎት ይሆናል' },
-    { time: 30.2, text: 'በአዲስ አበባ ምሽት ብርሃን ያበራል' },
-  ]);
-
-  // Audio Player Sync Simulation State
-  const [isPlaying, setIsPlaying] = useState<boolean>(false);
-  const [currentTime, setCurrentTime] = useState<number>(14.5);
+  // Step 3: lyrics, as LRC text ([mm:ss.cc] line) made by the timing tool; plain lines are allowed.
+  const [rawLyricsText, setRawLyricsText] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [autoSaveToast, setAutoSaveToast] = useState<boolean>(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -86,29 +70,17 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
+      if (file.size > 60 * 1024 * 1024) {
+        window.alert('This file is larger than 60 MB. Export the song as MP3 or M4A (320 kbps is fine) and choose it again.');
+        e.target.value = '';
+        return;
+      }
       setAudioFile(file);
       setAudioFileName(file.name);
       if (!trackTitle) {
         setTrackTitle(file.name.replace(/\.[^/.]+$/, ''));
       }
     }
-  };
-
-  const handleAutoFillLyrics = () => {
-    setRawLyricsText(
-      `[00:05.00] የትዝታ ዜማ በልብ ይሞላል\n[00:12.00] የኪራር ድምፅ የነፍስ ጸሎት ይሆናል\n[00:20.00] በአዲስ አበባ ሰማይ ኮከቦች ያበራሉ`
-    );
-    setSyncedLines([
-      { time: 5.0, text: 'የትዝታ ዜማ በልብ ይሞላል' },
-      { time: 12.0, text: 'የኪራር ድምፅ የነፍስ ጸሎት ይሆናል' },
-      { time: 20.0, text: 'በአዲስ አበባ ሰማይ ኮከቦች ያበራሉ' },
-    ]);
-  };
-
-  const handleSyncCurrentLine = (index: number) => {
-    const updated = [...syncedLines];
-    updated[index].time = Number(currentTime.toFixed(2));
-    setSyncedLines(updated.sort((a, b) => a.time - b.time));
   };
 
   const handleFinalSubmit = async () => {
@@ -154,19 +126,6 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
 
   return (
     <div className="bg-[#131315] text-[#e5e1e4] font-sans antialiased min-h-screen relative overflow-x-hidden selection:bg-[#00daf6] selection:text-black">
-      {/* Auto-save Toast Notification */}
-      {autoSaveToast && (
-        <div className="fixed top-8 right-8 bg-[#2a2a2c] border border-[#00daf6]/30 p-4 rounded-xl flex items-center gap-3 z-[100] shadow-2xl backdrop-blur-xl">
-          <div className="w-8 h-8 bg-[#00daf6]/20 rounded-full flex items-center justify-center text-[#00daf6]">
-            <span className="material-symbols-outlined text-sm">cloud_done</span>
-          </div>
-          <div>
-            <p className="text-sm font-medium text-white">Progress Auto-saved</p>
-            <p className="text-[10px] text-[#bac9cd]">Just now</p>
-          </div>
-        </div>
-      )}
-
       {/* Top Header & Progress Stepper */}
       <header className="w-full max-w-5xl mx-auto px-6 pt-10 pb-6 border-b border-[#3b494c]/30">
         <div className="flex items-center justify-between mb-8">
@@ -273,7 +232,7 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="audio/*"
+                  accept="audio/*,.mp3,.m4a,.aac,.wav,.flac,.ogg,.opus"
                   onChange={handleFileSelect}
                   className="hidden"
                 />
@@ -285,7 +244,7 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
                     {audioFileName ? audioFileName : 'Drag and drop your audio file'}
                   </h4>
                   <p className="text-xs text-[#bac9cd] mb-6 max-w-sm mx-auto">
-                    High-fidelity master formats preferred: WAV, FLAC, or high-bitrate MP3.
+                    MP3, M4A, WAV or FLAC. Zema makes the 32–192 kbps versions for listeners.
                   </p>
                   <button
                     type="button"
@@ -304,7 +263,7 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
                 <div>
                   <p className="text-sm font-bold text-white">Audio Quality Checklist</p>
                   <p className="text-xs text-[#bac9cd]">
-                    MP3, WAV, M4A or FLAC, up to 25 MB. For long songs, export as MP3 (320 kbps is fine).
+                    MP3, M4A, WAV, FLAC, AAC or OGG, up to 60 MB. For long WAV files, export as MP3 or M4A (320 kbps is fine).
                   </p>
                 </div>
               </div>
@@ -585,108 +544,7 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
         {/* =========================================================================
             STEP 3: LYRICS & INTERACTIVE LRC SYNC
            ========================================================================= */}
-        {currentStep === 3 && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 animate-fadeIn">
-            {/* Left: Lyrics Input */}
-            <div className="flex flex-col h-[520px] bg-[#201f22]/60 backdrop-blur-xl border border-[#3b494c]/30 rounded-2xl p-6">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="font-bold text-lg text-white flex items-center gap-2">
-                  <span className="material-symbols-outlined text-[#00daf6]">description</span>
-                  Amharic / English Lyrics Input
-                </h3>
-                <button
-                  type="button"
-                  onClick={handleAutoFillLyrics}
-                  className="bg-[#00daf6]/10 border border-[#00daf6] text-[#00daf6] px-3 py-1.5 rounded-lg text-xs font-mono flex items-center gap-1.5 hover:bg-[#00daf6]/20 cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-sm">auto_awesome</span>
-                  AI AUTO-FILL
-                </button>
-              </div>
-
-              <textarea
-                value={rawLyricsText}
-                onChange={(e) => {
-                  setRawLyricsText(e.target.value);
-                  setSyncedLines(parseLRC(e.target.value));
-                }}
-                className="w-full flex-1 bg-[#1c1b1d] border border-[#3b494c] rounded-xl p-4 text-sm font-mono text-white resize-none outline-none focus:border-[#00daf6]"
-                placeholder="Type or paste Amharic lyrics or LRC lines..."
-              />
-
-              <div className="pt-3 flex justify-between text-xs text-[#bac9cd]">
-                <span>Lines: {syncedLines.length}</span>
-                <span>Language: Amharic / Ge'ez</span>
-              </div>
-            </div>
-
-            {/* Right: Interactive Sync Tool */}
-            <div className="flex flex-col h-[520px] bg-[#201f22]/60 backdrop-blur-xl border border-[#3b494c]/30 rounded-2xl p-6">
-              <h3 className="font-bold text-lg text-white flex items-center gap-2 mb-4">
-                <span className="material-symbols-outlined text-[#00daf6]">timer</span>
-                LRC Sync Tool &amp; Waveform
-              </h3>
-
-              {/* Waveform Visualizer simulation */}
-              <div className="bg-[#1c1b1d] border border-[#3b494c] p-4 rounded-xl flex items-end justify-between gap-1 h-24 mb-4">
-                {[40, 70, 90, 60, 80, 100, 50, 70, 85, 95, 65, 80, 45, 90, 75, 60, 80, 100, 50].map((h, i) => (
-                  <div
-                    key={i}
-                    className="w-full bg-[#00daf6]/40 rounded-full transition-all duration-200"
-                    style={{ height: `${isPlaying ? Math.max(15, Math.floor(h * Math.random())) : h}%` }}
-                  />
-                ))}
-              </div>
-
-              {/* Time Controls */}
-              <div className="flex items-center justify-between bg-[#1c1b1d] p-3 rounded-xl border border-[#3b494c] mb-4">
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsPlaying(!isPlaying)}
-                    className="w-10 h-10 rounded-full bg-[#00daf6] text-[#00363e] flex items-center justify-center font-bold cursor-pointer hover:brightness-110"
-                  >
-                    <span className="material-symbols-outlined">{isPlaying ? 'pause' : 'play_arrow'}</span>
-                  </button>
-                  <span className="font-mono text-sm text-white ml-2">
-                    00:{(currentTime).toFixed(2)}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setCurrentTime((prev) => prev + 2.5)}
-                  className="px-3 py-1.5 bg-[#353437] text-white rounded-lg text-xs font-mono hover:bg-[#3b494c] cursor-pointer"
-                >
-                  +2.5s Seek
-                </button>
-              </div>
-
-              {/* Synced Lines Preview Table */}
-              <div className="flex-1 bg-[#1c1b1d] border border-[#3b494c] rounded-xl overflow-y-auto p-3 space-y-2">
-                {syncedLines.map((line, idx) => (
-                  <div
-                    key={idx}
-                    className="flex items-center justify-between p-2.5 bg-[#201f22] rounded-lg border border-[#3b494c]/40 hover:border-[#00daf6]/50 transition-colors"
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="font-mono text-xs text-[#00daf6] bg-[#00daf6]/10 px-2 py-0.5 rounded">
-                        [{line.time.toFixed(2)}s]
-                      </span>
-                      <span className="text-xs text-white font-medium">{line.text}</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleSyncCurrentLine(idx)}
-                      className="px-2.5 py-1 bg-[#00daf6]/20 border border-[#00daf6]/30 text-[#00daf6] rounded text-[10px] font-mono hover:bg-[#00daf6]/30 cursor-pointer"
-                    >
-                      SYNC NOW
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
+        {currentStep === 3 && <LyricsSyncEditor audioFile={audioFile} text={rawLyricsText} onChange={setRawLyricsText} />}
       </main>
 
       {/* Sticky Bottom Footer Navigation */}
@@ -702,16 +560,6 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
           </button>
 
           <div className="flex items-center gap-4">
-            <button
-              type="button"
-              onClick={() => {
-                setAutoSaveToast(true);
-                setTimeout(() => setAutoSaveToast(false), 2500);
-              }}
-              className="px-6 py-2.5 rounded-full text-[#bac9cd] hover:bg-[#353437] transition-all text-xs font-mono font-bold cursor-pointer"
-            >
-              SAVE AS DRAFT
-            </button>
 
             {currentStep < 3 ? (
               <button
