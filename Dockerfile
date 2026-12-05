@@ -25,4 +25,5 @@ USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 # Apply any new database migrations, then start. (Prisma takes a lock, so parallel starts are safe.)
-CMD ["sh", "-c", "npx prisma migrate deploy && exec node dist/server.cjs"]
+# One instance runs at a time on Render, so the migration lock is not needed (a stuck lock once blocked a deploy).
+CMD ["sh", "-c", "PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK=1 npx prisma migrate deploy && exec node dist/server.cjs"]
