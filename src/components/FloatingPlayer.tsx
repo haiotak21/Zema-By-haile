@@ -6,6 +6,7 @@ import { shareLink } from '../lib/share';
 import { AddToPlaylistButton } from './AddToPlaylist';
 import { QueuePanel } from './QueuePanel';
 import { SleepTimerButton } from './SleepTimerButton';
+import { FullScreenLyrics } from './FullScreenLyrics';
 import { albumPath, artistPath, goTo, isAlbum, songPath } from '../lib/useUrlTab';
 import { tr } from '../utils/tr';
 import { formatTime } from '../utils/lrcParser';
@@ -44,6 +45,8 @@ export const FloatingPlayer: React.FC<FloatingPlayerProps> = ({ openLyrics, abov
   } = usePlayer();
   const [showQueue, setShowQueue] = useState(false);
   const [full, setFull] = useState(false);
+  // Full screen only: lyrics next to the player (on phones, in place of the cover).
+  const [fullLyrics, setFullLyrics] = useState(false);
 
   const { user } = useAuth();
   const signedIn = Boolean(user && user.role !== 'guest');
@@ -181,6 +184,19 @@ export const FloatingPlayer: React.FC<FloatingPlayerProps> = ({ openLyrics, abov
       <MessageSquare className="w-5 h-5" />
     </button>
   );
+  // In the full-screen player the lyrics open right there, beside the song.
+  const fullLyricsButton = (
+    <button
+      type="button"
+      onClick={() => setFullLyrics((v) => !v)}
+      aria-pressed={fullLyrics}
+      className={`cursor-pointer shrink-0 transition-colors ${fullLyrics ? 'text-[#00ddfa]' : 'text-[#bac9cd] hover:text-white'}`}
+      title={tr(fullLyrics ? 'Hide lyrics' : 'Lyrics')}
+      aria-label={tr(fullLyrics ? 'Hide lyrics' : 'Lyrics')}
+    >
+      <MessageSquare className="w-5 h-5" fill={fullLyrics ? 'currentColor' : 'none'} />
+    </button>
+  );
   const queueButton = (
     <button type="button" onClick={() => setShowQueue(true)} className={icon} title={tr('Queue')} aria-label={tr('Queue')}>
       <ListMusic className="w-5 h-5" />
@@ -237,8 +253,14 @@ export const FloatingPlayer: React.FC<FloatingPlayerProps> = ({ openLyrics, abov
             <p className="text-xs text-[#bac9cd]">{tr('Now playing')}</p>
             {shareButton || <span className="w-5" />}
           </div>
-          <div className="flex-1 flex flex-col justify-center gap-6 w-full max-w-md mx-auto py-4">
-            <img src={currentSong.coverUrl} alt="" className="w-full max-h-[46dvh] aspect-square object-cover rounded-2xl shadow-2xl mx-auto" />
+          <div className={`flex-1 min-h-0 w-full mx-auto py-4 flex flex-col ${fullLyrics ? 'md:flex-row md:items-center gap-4 md:gap-16 max-w-6xl' : 'max-w-md'}`}>
+          {fullLyrics && (
+            <section aria-label={tr('Lyrics')} className="order-first md:order-last flex-1 min-h-[28dvh] md:min-h-0 h-[40dvh] md:h-[78dvh] min-w-0">
+              <FullScreenLyrics />
+            </section>
+          )}
+          <div className={`flex flex-col justify-center gap-6 w-full ${fullLyrics ? 'md:w-[26rem] shrink-0' : 'flex-1'}`}>
+            <img src={currentSong.coverUrl} alt="" className={`w-full max-h-[46dvh] aspect-square object-cover rounded-2xl shadow-2xl mx-auto ${fullLyrics ? 'hidden md:block' : ''}`} />
             <div className="flex items-center justify-between gap-4">
               <div className="min-w-0">
                 <h2 className="text-xl font-bold text-white truncate">{currentSong.title}</h2>
@@ -261,12 +283,13 @@ export const FloatingPlayer: React.FC<FloatingPlayerProps> = ({ openLyrics, abov
             {timeline}
             {transport(true)}
             <div className="flex items-center justify-around pt-2">
-              {lyricsButton}
+              {fullLyricsButton}
               {queueButton}
               {signedIn && isCatalogSong && <AddToPlaylistButton songId={currentSong.id} onMessage={flash} />}
               {downloadButton}
               <SleepTimerButton />
             </div>
+          </div>
           </div>
         </div>
       )}

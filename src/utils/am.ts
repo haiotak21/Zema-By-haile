@@ -431,4 +431,9 @@ export const AM: Record<string, string> = {
   'OK': 'እሺ',
   'follower': 'ተከታይ',
   'Supports the artists you play. AI music tools and the live voice assistant are coming soon. Paid in birr with Chapa.': 'የሚያዳምጧቸውን አርቲስቶች ይደግፋል። የኤአይ ሙዚቃ መሣሪያዎችና የድምፅ ረዳት በቅርቡ ይመጣሉ። በቻፓ በብር ይከፈላል።',
+  'No lyrics for this song yet.': 'ለዚህ ዘፈን ገና ግጥም የለም።',
+  'Lyrics timing': 'የግጥም ጊዜ',
+  'Show lyrics later': 'ግጥሙን ዘግይተህ አሳይ',
+  'Show lyrics earlier': 'ግጥሙን ቀድመህ አሳይ',
+  'Hide lyrics': 'ግጥሙን ደብቅ',
 };
