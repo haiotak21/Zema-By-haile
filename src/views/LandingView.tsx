@@ -248,7 +248,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
   const faqs = [
     {
       q: tr('How much data does Zema use?'),
-      a: tr('You choose. 32 kbps uses about 14 MB per hour, 64 kbps about 28 MB and 128 kbps about 56 MB. On Auto, Zema picks the quality from your connection and steps down instead of stopping when the network is slow. Data Saver keeps everything at 32 kbps.'),
+      a: tr('You choose. 32 kbps uses about 14 MB per hour, 64 kbps about 28 MB, 128 kbps about 56 MB and 320 kbps (very high) about 140 MB. On Auto, Zema picks the quality from your connection and steps down instead of stopping when the network is slow. Data Saver keeps everything at 32 kbps.'),
     },
     {
       q: tr('Is Zema free?'),
@@ -774,7 +774,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 { icon: Heart, title: tr('Liked songs'), text: tr('Tap ♥ in the player and the song is saved to your Liked songs, on every device you sign in to.') },
                 { icon: Layers, title: tr('Your playlists'), text: tr('Make as many playlists as you like, add songs straight from the player, rename them or remove songs any time.') },
                 { icon: WifiOff, title: tr('Offline downloads'), text: tr('Download songs to your phone or computer and play them with no internet and no data. Choose the download quality to save space.') },
-                { icon: Wifi, title: tr('Data saving'), text: tr('Pick 32, 64, 128 or 192 kbps, or leave it on Auto and Zema follows your connection. 32 kbps is about 14 MB per hour.') },
+                { icon: Wifi, title: tr('Data saving'), text: tr('Pick 32, 64, 128, 192 or 320 kbps, or leave it on Auto: the best sound on Wi-Fi and 4G, less on slow connections. 32 kbps is about 14 MB per hour.') },
               ].map(({ icon: Icon, title, text }) => (
                 <div key={title} className="bg-[#201f22]/60 border border-[#a2eeff]/10 hover:border-[#00ddfa]/40 rounded-3xl p-8 transition-all">
                   <Icon className="text-[#00ddfa] w-9 h-9 mb-4" />
@@ -811,7 +811,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   <h3 className="text-xl font-bold text-white">{tr('Free')}</h3>
                   <div className="text-3xl font-extrabold text-white">{tr('0 ETB')}</div>
                   <ul className="space-y-3 pt-4 border-t border-white/10 text-sm text-[#bac9cd]">
-                    {[tr('Every song on Zema'), tr('Up to 192 kbps quality'), tr('Offline downloads'), tr('Playlists and likes'), tr('No ads')].map((f) => (
+                    {[tr('Every song on Zema'), tr('Up to 320 kbps quality'), tr('Offline downloads'), tr('Playlists and likes'), tr('No ads')].map((f) => (
                       <li key={f} className="flex items-center gap-2">
                         <Check className="w-4 h-4 text-emerald-400 shrink-0" />
                         <span>{f}</span>

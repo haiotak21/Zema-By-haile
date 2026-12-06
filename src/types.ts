@@ -2,7 +2,7 @@ export type UserRole = 'listener' | 'artist' | 'pro' | 'admin' | 'superadmin' | 
 
 export type Language = 'en' | 'am' | 'om' | 'ti';
 
-export type Bitrate = 'auto' | '32k' | '64k' | '96k' | '128k' | '192k';
+export type Bitrate = 'auto' | '32k' | '64k' | '96k' | '128k' | '192k' | '320k';
 
 export type NetworkCondition = 'good' | 'slow' | 'offline';
 
@@ -85,6 +85,8 @@ export interface Song {
     '64k'?: string;
     '128k'?: string;
     '192k'?: string;
+    /** Very high quality; only songs uploaded since it was added have it. */
+    '320k'?: string;
   };
   coverUrl: string;
   lyricsId?: string;

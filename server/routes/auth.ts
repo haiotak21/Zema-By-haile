@@ -399,7 +399,7 @@ authRouter.post(
   })
 );
 
-const QUALITIES = ['auto', '32k', '64k', '96k', '128k', '192k'];
+const QUALITIES = ['auto', '32k', '64k', '96k', '128k', '192k', '320k'];
 
 // Persist the user's playback settings (data saver, quality, language, autoplay).
 authRouter.patch(

@@ -3,6 +3,7 @@ import { Song, Lyrics, Bitrate, NetworkCondition, OfflineTrack } from '../types'
 import { parseLRC } from '../utils/lrcParser';
 import { generatePentatonicBuffer } from '../utils/audioSynthesizer';
 import { useAuth } from './AuthContext';
+import { QUALITY_LADDER, bestFileFor, type StreamQuality } from '../lib/quality';
 import { saveOfflineTrack, getOfflineTracks, getOfflineTrack, deleteOfflineTrack } from '../utils/indexedDB';
 
 interface PlayerContextType {
@@ -28,11 +29,11 @@ interface PlayerContextType {
   downloadProgress: Record<string, number>; // songId -> percentage
   /** Last download error (shown to the user), keyed by song id. */
   downloadErrors: Record<string, string>;
-  /** The quality actually being streamed right now ('32k' | '64k' | '128k' | '192k'). */
+  /** The quality being asked for right now ('32k' … '320k'); older songs without it play their best file. */
   effectiveQuality: StreamQuality;
   /** Quality used for downloads (Data Saver forces 32k). Remembered on this device. */
-  downloadQuality: '32k' | '64k' | '128k';
-  setDownloadQuality: (q: '32k' | '64k' | '128k') => void;
+  downloadQuality: DownloadQuality;
+  setDownloadQuality: (q: DownloadQuality) => void;
 
   /** Why the current song couldn't play (shown to the user), or null. */
   playError: string | null;
@@ -71,8 +72,8 @@ interface PlayerContextType {
 
 const PlayerContext = createContext<PlayerContextType | undefined>(undefined);
 
-type StreamQuality = '32k' | '64k' | '128k' | '192k';
-const LADDER: StreamQuality[] = ['32k', '64k', '128k', '192k'];
+type DownloadQuality = '32k' | '64k' | '128k' | '192k' | '320k';
+const LADDER: StreamQuality[] = [...QUALITY_LADDER];
 
 interface NetInfo {
   effectiveType?: 'slow-2g' | '2g' | '3g' | '4g';
@@ -87,7 +88,8 @@ function autoQuality(): StreamQuality {
   const c = netInfo();
   if (c?.saveData || c?.effectiveType === 'slow-2g' || c?.effectiveType === '2g') return '32k';
   if (c?.effectiveType === '3g') return '64k';
-  return '128k';
+  // Wi-Fi / 4G (or unknown): the best quality. Playback steps down by itself if it keeps stopping to load.
+  return '320k';
 }
 const connectionState = (): NetworkCondition => {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'offline';
@@ -135,7 +137,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   })();
   const [bitrate, setBitrateState] = useState<Bitrate>(saved.bitrate ?? 'auto');
-  const [dataSaver, setDataSaverState] = useState<boolean>(saved.dataSaver ?? true);
+  const [dataSaver, setDataSaverState] = useState<boolean>(saved.dataSaver ?? false);
   useEffect(() => {
     localStorage.setItem('zema_playback', JSON.stringify({ bitrate, dataSaver }));
   }, [bitrate, dataSaver]);
@@ -164,11 +166,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [stepDown, setStepDown] = useState(0);
   const stallTimesRef = useRef<number[]>([]);
   const [netTick, setNetTick] = useState(0); // re-render when the connection changes
-  const [downloadQuality, setDownloadQualityState] = useState<'32k' | '64k' | '128k'>(() => {
+  const [downloadQuality, setDownloadQualityState] = useState<DownloadQuality>(() => {
     const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('zema_download_quality') : null;
-    return saved === '32k' || saved === '128k' ? saved : '64k';
+    return (QUALITY_LADDER as readonly string[]).includes(saved || '') ? (saved as DownloadQuality) : '320k';
   });
-  const setDownloadQuality = (q: '32k' | '64k' | '128k') => {
+  const setDownloadQuality = (q: DownloadQuality) => {
     setDownloadQualityState(q);
     localStorage.setItem('zema_download_quality', q);
   };
@@ -296,7 +298,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   /** Loads the stream URL for a quality (presigned R2 URL when available). */
   const streamUrlFor = async (song: Song, quality: StreamQuality): Promise<string | undefined> => {
-    let url = song.fileUrls?.[quality] || song.fileUrls?.['128k'] || song.fileUrls?.['64k'] || song.fileUrls?.['32k'];
+    let url = bestFileFor(song.fileUrls, quality);
     try {
       const r = await fetch(`/api/songs/${song.id}/stream?quality=${quality}`);
       if (r.ok) {
@@ -380,7 +382,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const quality = pickQuality();
     let audioUrl = isCatalogSong
       ? await streamUrlFor(song, quality)
-      : song.fileUrls?.['128k'] || song.fileUrls?.['64k'] || song.fileUrls?.['32k'];
+      : bestFileFor(song.fileUrls, '320k');
 
     if (request !== playRequest.current) return;
 
@@ -628,7 +630,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const downloadSong = async (song: Song) => {
     if (downloadProgress[song.id] !== undefined) return;
     const quality = dataSaver ? '32k' : downloadQuality;
-    const src = song.fileUrls?.[quality] || song.fileUrls?.['64k'] || song.fileUrls?.['32k'] || song.fileUrls?.['128k'];
+    const src = bestFileFor(song.fileUrls, quality);
     setDownloadErrors((e) => {
       const copy = { ...e };
       delete copy[song.id];

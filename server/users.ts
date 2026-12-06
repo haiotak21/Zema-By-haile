@@ -13,8 +13,9 @@ export class EmailTakenError extends Error {
 }
 
 export const DEFAULT_SETTINGS: UserSettings = {
-  dataSaver: true,
-  preferredQuality: '64k',
+  // Best sound by default (Auto picks the highest level the connection can carry); Data Saver is a choice.
+  dataSaver: false,
+  preferredQuality: 'auto',
   language: 'en',
   autoPlayNext: true,
 };

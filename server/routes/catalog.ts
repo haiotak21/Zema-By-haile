@@ -8,6 +8,7 @@ import { optionalAuth, isStaff } from '../auth/middleware';
 import { toSongDTO, toArtistDTO, toLyricsDTO } from '../dto';
 import { isR2Configured, getAudioObjectStream, getPresignedR2StreamUrl, r2LocationFromUrl, bucketName } from '../r2';
 import { searchCatalog } from '../search';
+import { bestFileFor } from '../../src/lib/quality';
 
 export const catalogRouter = Router();
 
@@ -97,7 +98,7 @@ catalogRouter.get(
 
     const quality = String(req.query.quality || '64k');
     const urls = (song.fileUrls as Record<string, string>) || {};
-    const rawUrl = urls[quality] || urls['64k'] || urls['128k'] || '/api/audio/synthesize/tizita';
+    const rawUrl = bestFileFor(urls, quality) || '/api/audio/synthesize/tizita';
 
     // R2 objects: hand out a short-lived presigned URL so audio streams straight from R2.
     let streamUrl = rawUrl;

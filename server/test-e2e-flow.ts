@@ -1135,6 +1135,9 @@ async function run() {
       const { needsAudioRepair } = await import('./audioRepair');
       const { toSongDTO, toArtistDTO } = await import('./dto');
       const { isKnownPath } = await import('../src/lib/routes');
+      const { bestFileFor } = await import('../src/lib/quality');
+      const older = { '32k': 'a', '64k': 'b', '128k': 'c', '192k': 'd' };
+      check(bestFileFor(older, '320k') === 'd' && bestFileFor({ ...older, '320k': 'e' }, '320k') === 'e' && bestFileFor({ '128k': 'c' }, '32k') === 'c', 'Very high quality falls back to the best file an older song has');
       const raw = 'https://abc123.r2.cloudflarestorage.com/zema-media/tracks/song-x.mp3';
       check(r2KeyFromUrl(raw) === 'tracks/song-x.mp3' && r2KeyFromUrl('/api/audio/r2-stream/tracks%2Fs%2F32k.mp3') === 'tracks/s/32k.mp3', 'Old private storage addresses are understood');
       check(r2KeyFromUrl('https://evil.example/zema-media/tracks/x.mp3') === null && r2KeyFromUrl('https://abc.r2.cloudflarestorage.com/other-bucket/x.mp3') === null, 'Only our own storage is treated as ours');

@@ -26,6 +26,7 @@ export interface TranscodeResult {
     '64k': string;
     '128k': string;
     '192k': string;
+    '320k': string;
   };
   hlsMasterUrl: string;
   /** Length in whole seconds, read from the file. Null if it couldn't be determined. */
@@ -61,7 +62,7 @@ export async function transcodeAndUploadTrack(songId: string, inputBuffer: Buffe
   const inputFilePath = path.join(tmpDir, 'input.raw');
   fs.writeFileSync(inputFilePath, inputBuffer);
 
-  const bitrates = ['32k', '64k', '128k', '192k'] as const;
+  const bitrates = ['32k', '64k', '128k', '192k', '320k'] as const;
   const fileUrls: Record<string, string> = {};
 
   const durationSec = await probeDurationSec(inputFilePath);
@@ -89,7 +90,7 @@ export async function transcodeAndUploadTrack(songId: string, inputBuffer: Buffe
     // The player streams these MP3 files directly (with automatic quality), so no HLS playlist is made.
     const hlsMasterUrl = fileUrls['128k'];
 
-    console.log(`✅ [FFMPEG TRANSCODER]: Transcoded track ${songId} into 32k, 64k, 128k and 192k MP3`);
+    console.log(`✅ [FFMPEG TRANSCODER]: Transcoded track ${songId} into 32k, 64k, 128k, 192k and 320k MP3`);
 
     return {
       fileUrls: fileUrls as TranscodeResult['fileUrls'],

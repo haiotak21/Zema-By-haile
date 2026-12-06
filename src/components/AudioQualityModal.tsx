@@ -16,11 +16,12 @@ export const AudioQualityModal: React.FC<AudioQualityModalProps> = ({ isOpen, on
 
   // Data use ≈ kbps × 3600 / 8 / 1024 MB per hour.
   const bitrates: { id: Bitrate; label: string; desc: string }[] = [
-    { id: 'auto', label: tr('Auto (recommended)'), desc: '32 kbps on 2G or Data Saver, 64 kbps on 3G, 128 kbps on 4G / Wi-Fi. Drops a level if music keeps stopping to load.' },
+    { id: 'auto', label: tr('Auto (recommended)'), desc: tr('Very high quality on Wi-Fi and 4G, 64 kbps on 3G, 32 kbps on 2G. Drops a level if music keeps stopping to load.') },
     { id: '32k', label: tr('32 kbps · about 14 MB per hour'), desc: tr('Lowest data use; fine for slow 2G connections') },
     { id: '64k', label: tr('64 kbps · about 28 MB per hour'), desc: tr('Good for 3G') },
     { id: '128k', label: tr('128 kbps · about 56 MB per hour'), desc: tr('Clear sound on 4G / Wi-Fi') },
-    { id: '192k', label: tr('192 kbps · about 84 MB per hour'), desc: tr('Highest quality') },
+    { id: '192k', label: tr('192 kbps · about 84 MB per hour'), desc: tr('High quality') },
+    { id: '320k', label: tr('320 kbps · about 140 MB per hour'), desc: tr('Very high quality, for Wi-Fi') },
   ];
 
   return (

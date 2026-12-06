@@ -211,6 +211,7 @@ export const SettingsView: React.FC = () => {
             <option value="64k">{tr('64 kbps · about 28 MB per hour')}</option>
             <option value="128k">{tr('128 kbps · about 56 MB per hour')}</option>
             <option value="192k">{tr('192 kbps · about 84 MB per hour')}</option>
+            <option value="320k">{tr('320 kbps · very high · about 140 MB per hour')}</option>
           </select>
         </label>
         <Toggle on={dataSaver} onChange={setSaver} label={tr('Data Saver')} hint={tr('Always stream and download at 32 kbps (about 14 MB per hour).')} />
@@ -221,10 +222,12 @@ export const SettingsView: React.FC = () => {
         <h2 id="st-dl" className="font-bold text-white text-lg">{tr('Downloads')}</h2>
         <label className="block text-sm">
           <span className="text-white font-semibold">{tr('Download quality')}</span>
-          <select className={`${field} mt-1`} value={dataSaver ? '32k' : downloadQuality} disabled={dataSaver} onChange={(e) => setDownloadQuality(e.target.value as '32k' | '64k' | '128k')}>
+          <select className={`${field} mt-1`} value={dataSaver ? '32k' : downloadQuality} disabled={dataSaver} onChange={(e) => setDownloadQuality(e.target.value as '32k' | '64k' | '128k' | '192k' | '320k')}>
             <option value="32k">{tr('Data saver · 32 kbps (about 1 MB per 4-minute song)')}</option>
             <option value="64k">{tr('Standard · 64 kbps (about 2 MB per song)')}</option>
-            <option value="128k">{tr('High · 128 kbps (about 4 MB per song)')}</option>
+            <option value="128k">{tr('Good · 128 kbps (about 4 MB per song)')}</option>
+            <option value="192k">{tr('High · 192 kbps (about 6 MB per song)')}</option>
+            <option value="320k">{tr('Very high · 320 kbps (about 9 MB per song)')}</option>
           </select>
         </label>
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
