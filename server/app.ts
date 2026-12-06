@@ -23,6 +23,9 @@ import { royaltiesRouter } from './routes/royalties';
 import { notificationsRouter } from './routes/notifications';
 import { artistProfileRouter } from './routes/artistProfile';
 import { artistMusicRouter } from './routes/artistMusic';
+import { promotionsRouter } from './routes/promotions';
+import { newsRouter } from './routes/news';
+import { podcastsRouter } from './routes/podcasts';
 import { isR2Configured } from './r2';
 
 const WEBHOOK_PATHS = new Set(['/api/payments/chapa/webhook']);
@@ -116,6 +119,9 @@ export function createApp() {
   app.use(notificationsRouter);
   app.use(artistProfileRouter);
   app.use(artistMusicRouter);
+  app.use(promotionsRouter);
+  app.use(newsRouter);
+  app.use(podcastsRouter);
 
   // Unknown API routes get JSON 404s (not the SPA's index.html).
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));

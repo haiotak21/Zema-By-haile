@@ -96,6 +96,8 @@ export interface Song {
   isTrending?: boolean;
   releaseDate: string;
   scaleType?: 'tizita' | 'bati' | 'ambassel' | 'anchihoye' | 'modern';
+  /** A podcast episode played in the same player: its id is "ep-<episode id>" and artistId is the show's id. */
+  kind?: 'episode';
 }
 
 export interface Playlist {

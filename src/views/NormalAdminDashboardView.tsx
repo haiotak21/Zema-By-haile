@@ -8,6 +8,8 @@ import { ApplicationsPanel, ModerationPanel } from './admin/live/ModerationPanel
 import { avatarFor } from '../lib/covers';
 import { ArtistProfilesPanel } from './admin/live/ArtistProfilesPanel';
 import { TicketsPanel, AnnouncementsPanel, StaffPanel, AccountSecurityPanel } from './admin/live/PeoplePanels';
+import { NewsPanel } from './admin/live/NewsPanel';
+import { PodcastsPanel } from './admin/live/PodcastsPanel';
 import { loadRoster, setUserStatus, type RosterUser } from './admin/live/roster';
 
 interface NormalAdminDashboardViewProps {
@@ -19,7 +21,7 @@ export const NormalAdminDashboardView: React.FC<NormalAdminDashboardViewProps> =
 
   // Navigation State for Normal Admin (Moderator / Staff)
   const [activeTab, setActiveTab] = useState<
-    'users' | 'overview' | 'artists' | 'content' | 'reports' | 'analytics' | 'announcements' | 'settings' | 'status' | 'notifications' | 'cdn' | 'live-chat'
+    'users' | 'overview' | 'artists' | 'content' | 'reports' | 'analytics' | 'announcements' | 'news' | 'podcasts' | 'settings' | 'status' | 'notifications' | 'cdn' | 'live-chat'
   >('users');
 
   // Search & Filter State
@@ -266,6 +268,30 @@ export const NormalAdminDashboardView: React.FC<NormalAdminDashboardViewProps> =
 
           <button
             type="button"
+            onClick={() => setActiveTab('news')}
+            className={`w-full flex items-center gap-3 px-3 py-3 rounded-lg font-medium transition-colors cursor-pointer text-left ${activeTab === 'news'
+                ? 'text-[#00daf6] font-bold border-r-2 border-[#00daf6] bg-[#2a2a2a]'
+                : 'text-[#bac9cd] hover:bg-[#2a2a2a]'
+              }`}
+          >
+            <span className="material-symbols-outlined">newspaper</span>
+            <span>News & alerts</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('podcasts')}
+            className={`w-full flex items-center gap-3 px-3 py-3 rounded-lg font-medium transition-colors cursor-pointer text-left ${activeTab === 'podcasts'
+                ? 'text-[#00daf6] font-bold border-r-2 border-[#00daf6] bg-[#2a2a2a]'
+                : 'text-[#bac9cd] hover:bg-[#2a2a2a]'
+              }`}
+          >
+            <span className="material-symbols-outlined">podcasts</span>
+            <span>Podcasts</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveTab('settings')}
             className={`w-full flex items-center gap-3 px-3 py-3 rounded-lg font-medium transition-colors cursor-pointer text-left ${activeTab === 'settings'
               ? 'text-[#00daf6] font-bold border-r-2 border-[#00daf6] bg-[#2a2a2a]'
@@ -364,6 +390,8 @@ export const NormalAdminDashboardView: React.FC<NormalAdminDashboardViewProps> =
           {activeTab === 'reports' && <ModerationPanel initialTab="reports" />}
           {activeTab === 'content' && <ModerationPanel />}
           {activeTab === 'announcements' && <TicketsPanel />}
+          {activeTab === 'news' && <NewsPanel />}
+          {activeTab === 'podcasts' && <PodcastsPanel />}
           {activeTab === 'settings' && <AccountSecurityPanel />}
           {activeTab === 'status' && <HealthPanel />}
 

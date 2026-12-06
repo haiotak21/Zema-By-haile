@@ -3,7 +3,10 @@ import React, { useEffect, useState } from 'react';
 import { api } from './lib/api';
 import { artistPath, useUrlTab } from './lib/useUrlTab';
 import { TermsPage, PrivacyPage, CopyrightPage } from './views/legal/LegalPages';
-import { SongPage, ArtistPage, AlbumPage, PlaylistPage, CollectionPage } from './views/SharePages';
+import { SongPage, ArtistPage, AlbumPage, PlaylistPage, CollectionPage, Shell } from './views/SharePages';
+import { PodcastsPage, PodcastShowPage } from './views/content/PodcastPages';
+import { NewsPage } from './views/content/NewsPages';
+import { SiteAlertStrip } from './components/SiteAlertStrip';
 import { SupportCenter } from './components/SupportCenter';
 import { VerifyEmailPage, ForgotPasswordPage, ResetPasswordPage } from './views/auth/AccountPages';
 import type { User } from './types';
@@ -176,10 +179,12 @@ function MainApp() {
     user ? !user.onboardingCompleted : false
   );
 
+  // Staff land in the admin panel, except on shared pages (a song, a podcast, a news post) they opened.
+  const PUBLIC_PAGES = ['song', 'artist', 'album', 'playlist', 'collection', 'podcast', 'podcasts', 'news'];
   React.useEffect(() => {
     if (user) {
       if (user.role === 'admin' || user.role === 'superadmin') {
-        if (currentTab !== 'admin-panel') setCurrentTab('admin-panel');
+        if (currentTab !== 'admin-panel' && !PUBLIC_PAGES.includes(currentTab)) setCurrentTab('admin-panel');
       }
     }
   }, [user?.role]);
@@ -204,6 +209,12 @@ function MainApp() {
         return <SettingsView />;
       case 'support':
         return <SupportCenter />;
+      case 'podcasts':
+        return <PodcastsPage />;
+      case 'podcast':
+        return <PodcastShowPage onNavigate={setCurrentTab} />;
+      case 'news':
+        return <NewsPage />;
       default:
         return <HomeView onNavigateToArtist={(id) => setCurrentTab(artistPath(id))} />;
     }
@@ -215,6 +226,21 @@ function MainApp() {
   }
   // Legal pages are public.
   // Shared song / artist links open for everyone, signed in or not.
+  // Podcasts and news: in the app for signed-in people, as a public page for everyone else (and staff).
+  const ContentPage = currentTab === 'podcasts' ? PodcastsPage : currentTab === 'podcast' ? PodcastShowPage : currentTab === 'news' ? NewsPage : null;
+  if (ContentPage && (!signedIn || isStaff)) {
+    return (
+      <>
+        <Shell onNavigate={setCurrentTab}>
+          <SiteAlertStrip className="mb-6" />
+          <ContentPage onNavigate={setCurrentTab} />
+        </Shell>
+        <FloatingPlayer aboveNav={Boolean(user) && !isStaff} openLyrics={() => setIsLyricsOpen(!isLyricsOpen)} />
+        {user && !isStaff && <MobileNav currentTab={currentTab} setCurrentTab={setCurrentTab} openQuality={() => setCurrentTab('settings')} />}
+        {isLyricsOpen && <LyricsPane onClose={() => setIsLyricsOpen(false)} />}
+      </>
+    );
+  }
   const SharePage = { song: SongPage, artist: ArtistPage, album: AlbumPage, playlist: PlaylistPage, collection: CollectionPage }[currentTab];
   if (SharePage) {
     return (
@@ -362,6 +388,7 @@ function MainApp() {
 
       {/* Main Content Area */}
       <main className="pt-24 pb-44 md:pb-32 px-4 md:px-8 md:ml-72 min-h-screen bg-[#131315]">
+        <SiteAlertStrip className="mb-6" />
         {renderView()}
       </main>
 

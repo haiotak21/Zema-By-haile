@@ -125,23 +125,34 @@ catalogRouter.get(
   optionalAuth,
   h(async (req, res) => {
     const key = req.params.key;
+
+    if (key.includes('..')) return res.status(404).json({ error: 'Not found' });
+    let bucket = bucketName;
+    // podcasts/<episodeId>/<quality>.mp3: a published episode of a published show (staff see all).
+    const episodeMatch = /^podcasts\/([A-Za-z0-9_-]+)\/[0-9]+k\.mp3$/.exec(key);
+    if (episodeMatch) {
+      const ep = await prisma.podcastEpisode.findUnique({ where: { id: episodeMatch[1] }, select: { publishAt: true, show: { select: { published: true } } } });
+      if (!ep) return res.status(404).json({ error: 'Not found' });
+      if (!isStaff(req) && (!ep.show.published || ep.publishAt > new Date())) return res.status(404).json({ error: 'Not found' });
+    } else {
+      // tracks/<songId>/<quality>.mp3, or tracks/<songId>.mp3 from older uploads
+      const match = /^tracks\/([A-Za-z0-9_-]+)(?:\/|\.mp3$)/.exec(key);
+      if (!match) return res.status(404).json({ error: 'Not found' });
+      const song = await prisma.song.findUnique({ where: { id: match[1] }, select: { approved: true, artistId: true, fileUrls: true } });
+      if (!song) return res.status(404).json({ error: 'Not found' });
+      // Another bucket only when this song's own stored address names it (older uploads).
+      bucket = typeof req.query.bucket === 'string' ? req.query.bucket : bucketName;
+      if (bucket !== bucketName) {
+        const stored = Object.values((song.fileUrls as Record<string, string>) || {}).map((u) => r2LocationFromUrl(u));
+        if (!stored.some((l) => l && l.bucket === bucket && l.key === key)) return res.status(404).json({ error: 'Not found' });
+      }
+      if (!song.approved && !(await canManageSong(req, song))) {
+        return res.status(403).json({ error: 'Track pending moderation approval.' });
+      }
+    }
+
+    // Without storage (development) there is nothing to stream: a generated tune stands in.
     if (!isR2Configured) return res.redirect('/api/audio/synthesize/tizita');
-
-    // tracks/<songId>/<quality>.mp3, or tracks/<songId>.mp3 from older uploads
-    const match = /^tracks\/([A-Za-z0-9_-]+)(?:\/|\.mp3$)/.exec(key);
-    if (!match || key.includes('..')) return res.status(404).json({ error: 'Not found' });
-    const song = await prisma.song.findUnique({ where: { id: match[1] }, select: { approved: true, artistId: true, fileUrls: true } });
-    if (!song) return res.status(404).json({ error: 'Not found' });
-    // Another bucket only when this song's own stored address names it (older uploads).
-    const bucket = typeof req.query.bucket === 'string' ? req.query.bucket : bucketName;
-    if (bucket !== bucketName) {
-      const stored = Object.values((song.fileUrls as Record<string, string>) || {}).map((u) => r2LocationFromUrl(u));
-      if (!stored.some((l) => l && l.bucket === bucket && l.key === key)) return res.status(404).json({ error: 'Not found' });
-    }
-    if (!song.approved && !(await canManageSong(req, song))) {
-      return res.status(403).json({ error: 'Track pending moderation approval.' });
-    }
-
     // Byte ranges let the player jump to any second and let iPhones play at all.
     const range = /^bytes=\d*-\d*$/.test(String(req.headers.range || '')) ? String(req.headers.range) : undefined;
     const obj = await getAudioObjectStream(key, range, bucket);

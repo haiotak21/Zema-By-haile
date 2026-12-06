@@ -20,6 +20,8 @@ export const TAB_TO_PATH: Record<string, string> = {
   copyright: '/copyright',
   signin: '/signin',
   signup: '/signup',
+  podcasts: '/podcasts',
+  news: '/news',
 };
 export const PATH_TO_TAB: Record<string, string> = {
   ...Object.fromEntries(Object.entries(TAB_TO_PATH).map(([t, p]) => [p, t])),
@@ -28,8 +30,9 @@ export const PATH_TO_TAB: Record<string, string> = {
   '/premium': 'landing',
 };
 
-// Pages with an id in the path: /song/<id>, /artist/<id>, /album/<song id>, /playlist/<id>, /collection/<slug>.
-export const DYNAMIC = /^\/(song|artist|album|playlist|collection)\/([A-Za-z0-9_-]{1,64})$/;
+// Pages with an id in the path: /song/<id>, /artist/<id>, /album/<song id>, /playlist/<id>, /collection/<slug>,
+// /podcast/<id>, /news/<id> (the news list and one post are both the 'news' page).
+export const DYNAMIC = /^\/(song|artist|album|playlist|collection|podcast|news)\/([A-Za-z0-9_-]{1,64})$/;
 
 /** Whether a path is a real page of the app (the server answers 404 for the others). */
 export function isKnownPath(pathname: string): boolean {

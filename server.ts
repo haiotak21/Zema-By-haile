@@ -14,6 +14,7 @@ import { metaForPath, injectMeta, isSharePath } from './server/shareMeta';
 import { publicBaseUrl } from './server/http';
 import { reportError } from './server/errorAlerts';
 import { repairOldSongAudio } from './server/audioRepair';
+import { startScheduledPublishing } from './server/scheduled';
 import { isKnownPath } from './src/lib/routes';
 
 const PORT = Number(process.env.PORT || 3000);
@@ -77,6 +78,8 @@ async function startServer() {
     console.log(`Zema Express & WebSocket Server running on http://0.0.0.0:${PORT}`);
     // Give the server a moment to settle, then fix older songs that have only one audio quality.
     setTimeout(() => repairOldSongAudio().catch((err) => console.error('❌ [AUDIO REPAIR]:', err.message)), 15_000).unref();
+    // Scheduled news posts and podcast episodes send their notifications when they go live.
+    startScheduledPublishing();
   });
 }
 

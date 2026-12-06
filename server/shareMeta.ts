@@ -22,9 +22,11 @@ const ARTIST_PATH = /^\/artist\/([A-Za-z0-9_-]{1,64})\/?$/;
 
 const ALBUM_PATH = /^\/album\/([A-Za-z0-9_-]{1,64})\/?$/;
 const PLAYLIST_PATH = /^\/playlist\/([A-Za-z0-9_-]{1,64})\/?$/;
+const PODCAST_PATH = /^\/podcast\/([A-Za-z0-9_-]{1,64})\/?$/;
+const NEWS_PATH = /^\/news\/([A-Za-z0-9_-]{1,64})\/?$/;
 
 /** Is this one of the shareable page paths? */
-export const isSharePath = (path: string) => [SONG_PATH, ARTIST_PATH, ALBUM_PATH, PLAYLIST_PATH].some((r) => r.test(path));
+export const isSharePath = (path: string) => [SONG_PATH, ARTIST_PATH, ALBUM_PATH, PLAYLIST_PATH, PODCAST_PATH, NEWS_PATH].some((r) => r.test(path));
 
 /** Meta tags for a page path (falls back to the site defaults). Never throws. */
 export async function metaForPath(path: string, base: string): Promise<PageMeta> {
@@ -65,6 +67,30 @@ export async function metaForPath(path: string, base: string): Promise<PageMeta>
         description: clip(list.description?.trim() || `${list.songIds.length} songs on Zema.`, 200),
         image: absolute(base, first?.coverArtUrl) || fallback.image,
         url: `${base}/playlist/${list.id}`,
+        type: 'website',
+      };
+    }
+    const pod = PODCAST_PATH.exec(path);
+    if (pod) {
+      const show = await prisma.podcastShow.findFirst({ where: { id: pod[1], published: true } });
+      if (!show) return fallback;
+      return {
+        title: clip(`${show.title} — podcast on Zema`, 90),
+        description: clip(show.description.trim() || `Hosted by ${show.host}. Listen on Zema.`, 200),
+        image: absolute(base, show.coverUrl) || fallback.image,
+        url: `${base}/podcast/${show.id}`,
+        type: 'website',
+      };
+    }
+    const news = NEWS_PATH.exec(path);
+    if (news) {
+      const post = await prisma.newsPost.findFirst({ where: { id: news[1], publishAt: { lte: new Date() } } });
+      if (!post) return fallback;
+      return {
+        title: clip(post.title, 90),
+        description: clip(post.summary.trim() || post.body.replace(/\s+/g, ' '), 200),
+        image: absolute(base, post.coverUrl) || fallback.image,
+        url: `${base}/news/${post.id}`,
         type: 'website',
       };
     }

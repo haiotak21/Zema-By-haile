@@ -20,6 +20,8 @@ import { splitLargestRemainder, monthBounds, periodOf } from './royalties';
 import { normaliseEthiopianPhone } from './payoutMethods';
 import { metaForPath, injectMeta, isSharePath } from './shareMeta';
 import { phoneticKey, skeleton, invalidateSearchIndex } from './search';
+import { runScheduledPublishing } from './scheduled';
+import { isKnownPath as isKnownAppPath } from '../src/lib/routes';
 
 const PORT = 3008;
 const CHAPA_PORT = 3018;
@@ -1169,6 +1171,156 @@ async function run() {
       await copycat.signIn(`copycat_${RUN}@zema.test`, 'copycat-pass-123');
       const taken = await copycat.req('/api/artist/apply', { method: 'POST', body: applicationForm({ stageName: 'teddy renamed' }, TINY_PNG, 'id.png') });
       check(taken.status === 409 && taken.data.code === 'STAGE_NAME_TAKEN', 'Applying with an existing artist name is refused', taken.data);
+    }
+
+    console.log('\n📣 Promotions, news and podcasts');
+    {
+      const fan = new Browser();
+      await createUser({ name: 'Fan', email: `fan2_${RUN}@zema.test`, passwordHash: await hashPassword('fan2-pass-12345') });
+      await fan.signIn(`fan2_${RUN}@zema.test`, 'fan2-pass-12345');
+      const pro = new Browser();
+      const proUser = await createUser({ name: 'Pro Fan', email: `profan_${RUN}@zema.test`, passwordHash: await hashPassword('profan-pass-123') });
+      await prisma.user.update({ where: { id: proUser.id }, data: { proExpiresAt: new Date(Date.now() + 86400_000) } });
+      await pro.signIn(`profan_${RUN}@zema.test`, 'profan-pass-123');
+
+      // --- Banners and ads (superadmin only) ---
+      const promoForm = (fields: Record<string, string>, withImage = true) => {
+        const f = new FormData();
+        for (const [k, v] of Object.entries(fields)) f.append(k, v);
+        if (withImage) f.append('image', new Blob([coverBytes], { type: 'image/png' }), 'banner.png');
+        return f;
+      };
+      check((await adminBrowser.req('/api/admin/promotions', { method: 'POST', body: promoForm({ title: 'X' }) })).status === 403, 'Only the superadmin can create banners and ads');
+      check((await fan.req('/api/admin/promotions')).status === 403, 'Listeners cannot see the ad list');
+      const noImage = await superadmin.req('/api/admin/promotions', { method: 'POST', body: promoForm({ title: 'No picture' }, false) });
+      check(noImage.status === 400, 'A banner needs a picture', noImage.data);
+      const evilLink = await superadmin.req('/api/admin/promotions', { method: 'POST', body: promoForm({ title: 'Evil', link: 'javascript:alert(1)' }) });
+      check(evilLink.status === 400, 'javascript: links are refused', evilLink.data);
+      const protoRel = await superadmin.req('/api/admin/promotions', { method: 'POST', body: promoForm({ title: 'Evil', link: '//evil.example' }) });
+      check(protoRel.status === 400, 'Links to other sites must be full https addresses');
+      const promo = await superadmin.req('/api/admin/promotions', { method: 'POST', body: promoForm({ title: 'New album out now', link: '/song/abc', placement: 'home_top' }) });
+      check(promo.status === 201 && promo.data.imageUrl?.startsWith('/api/media/images/') && promo.data.status === 'running', 'Superadmin creates a promotion with a picture', promo.data);
+      const banner = await fetch(`${BASE_URL}${promo.data.imageUrl}`);
+      check(banner.status === 200 && banner.headers.get('content-type') === 'image/jpeg', 'The banner picture is served');
+      const ad = await superadmin.req('/api/admin/promotions', {
+        method: 'POST',
+        body: promoForm({ title: 'Buy coffee', link: 'https://coffee.example/shop', isAd: 'true', advertiser: 'Coffee Co', priceEtb: '5000' }),
+      });
+      check(ad.status === 201 && ad.data.isAd && ad.data.priceEtb === 5000, 'Superadmin creates a paid ad', ad.data);
+      const later = await superadmin.req('/api/admin/promotions', { method: 'POST', body: promoForm({ title: 'Next week', startsAt: new Date(Date.now() + 7 * 86400_000).toISOString() }) });
+      check(later.data.status === 'scheduled', 'A banner can be scheduled for later');
+      const backwards = await superadmin.req('/api/admin/promotions', { method: 'POST', body: promoForm({ title: 'Bad dates', endsAt: new Date(Date.now() - 86400_000).toISOString() }) });
+      check(backwards.status === 400, 'An end date before the start is refused');
+      const forAnon = await anon.req('/api/promotions?placement=home_top');
+      const ids = (r: any) => (r.data as any[]).map((p) => p.id);
+      check(forAnon.status === 200 && ids(forAnon).includes(promo.data.id) && ids(forAnon).includes(ad.data.id) && !ids(forAnon).includes(later.data.id), 'Visitors see running banners and ads, not scheduled ones', forAnon.data);
+      check(!('priceEtb' in forAnon.data[0]) && !('advertiser' in forAnon.data[0]) && !('impressions' in forAnon.data[0]), 'Prices and numbers are not sent to the app');
+      const forPro = await pro.req('/api/promotions?placement=home_top');
+      check(ids(forPro).includes(promo.data.id) && !ids(forPro).includes(ad.data.id), 'Pro members see promotions but no paid ads', forPro.data);
+      check((await anon.req('/api/promotions?placement=search')).data.length === 0, 'Banners only show in their own place');
+      await anon.req('/api/promotions/seen', { method: 'POST', json: { ids: [ad.data.id, 'not-an-id'] } });
+      await anon.req(`/api/promotions/${ad.data.id}/click`, { method: 'POST' });
+      const adStats = (await superadmin.req('/api/admin/promotions')).data;
+      const adRow = adStats.promotions.find((p: any) => p.id === ad.data.id);
+      check(adRow?.impressions === 1 && adRow.clicks === 1 && adRow.clickRate === 100 && adStats.totals.adRevenueEtb === 5000, 'Views, taps and ad income are counted', adRow);
+      const paused = await superadmin.req(`/api/admin/promotions/${ad.data.id}`, { method: 'PATCH', json: { active: false } });
+      check(paused.data.status === 'paused' && !ids(await anon.req('/api/promotions?placement=home_top')).includes(ad.data.id), 'A paused ad stops showing');
+      const oldImage = promo.data.imageUrl.split('/').pop();
+      const replaced = await superadmin.req(`/api/admin/promotions/${promo.data.id}`, { method: 'PATCH', body: promoForm({ subtitle: 'Listen now' }) });
+      check(replaced.status === 200 && replaced.data.subtitle === 'Listen now' && replaced.data.imageUrl !== promo.data.imageUrl && !(await prisma.profileImage.findUnique({ where: { id: oldImage } })), 'Changing the picture deletes the old one');
+      check((await superadmin.req(`/api/admin/promotions/${later.data.id}`, { method: 'DELETE' })).status === 200 && !(await prisma.promotion.findUnique({ where: { id: later.data.id } })), 'A banner can be deleted');
+
+      // --- News and the urgent strip (both admin types) ---
+      check((await fan.req('/api/admin/news', { method: 'POST', json: { title: 'x', body: 'y' } })).status === 403, 'Listeners cannot post news');
+      const fanBefore = await prisma.notification.count({ where: { user: { email: `fan2_${RUN}@zema.test` }, type: 'news' } });
+      const newsForm = (fields: Record<string, string>) => {
+        const f = new FormData();
+        for (const [k, v] of Object.entries(fields)) f.append(k, v);
+        return f;
+      };
+      const post = await adminBrowser.req('/api/admin/news', { method: 'POST', body: newsForm({ title: 'Zema is live', body: 'We launched.\n\nWelcome!', category: 'zema', notifyAudience: 'listener' }) });
+      check(post.status === 201 && post.data.status === 'published' && post.data.notifiedAt, 'An admin publishes news and the notification goes out at once', post.data);
+      const fanNews = await prisma.notification.findMany({ where: { user: { email: `fan2_${RUN}@zema.test` }, type: 'news' } });
+      check(fanNews.length === fanBefore + 1 && fanNews.some((n) => n.link === `/news/${post.data.id}`), 'Listeners got the news notification with a link');
+      const artistsGot = await prisma.notification.count({ where: { type: 'news', refId: post.data.id, user: { role: { not: 'listener' } } } });
+      check(artistsGot === 0, 'Only the chosen group is notified');
+      const sched = await superadmin.req('/api/admin/news', {
+        method: 'POST',
+        body: newsForm({ title: 'Concert on Friday', body: 'Details soon.', category: 'events', notifyAudience: 'all', publishAt: new Date(Date.now() + 3600_000).toISOString() }),
+      });
+      check(sched.data.status === 'scheduled' && !sched.data.notifiedAt, 'A post can be scheduled; its notification waits', sched.data);
+      const publicList = await anon.req('/api/news');
+      check(publicList.data.posts.some((p: any) => p.id === post.data.id) && !publicList.data.posts.some((p: any) => p.id === sched.data.id), 'Scheduled posts are not public yet');
+      check((await anon.req(`/api/news/${sched.data.id}`)).status === 404 && (await adminBrowser.req(`/api/news/${sched.data.id}`)).status === 200, 'Only staff can open a scheduled post');
+      check((await anon.req(`/api/news/${post.data.id}`)).data.body.includes('Welcome!'), 'Anyone can read a published post');
+      // Time passes: the scheduler sends it once.
+      await prisma.newsPost.update({ where: { id: sched.data.id }, data: { publishAt: new Date(Date.now() - 1000) } });
+      await runScheduledPublishing();
+      await runScheduledPublishing();
+      const sent = await prisma.notification.count({ where: { refId: sched.data.id } });
+      const activeUsers = await prisma.user.count({ where: { status: 'active' } });
+      check(sent === activeUsers, 'When a scheduled post goes live, everyone is notified exactly once', { sent, activeUsers });
+      const edited = await adminBrowser.req(`/api/admin/news/${sched.data.id}`, { method: 'PATCH', body: newsForm({ notifyAudience: 'artist', title: 'Concert on Saturday' }) });
+      check(edited.data.title === 'Concert on Saturday' && edited.data.notifyAudience === 'all', 'A sent notification cannot be sent again to another group');
+      check((await anon.req('/api/news?category=events')).data.posts.every((p: any) => p.category === 'events'), 'News can be filtered by category');
+      check((await adminBrowser.req(`/api/admin/news/${post.data.id}`, { method: 'DELETE' })).status === 200 && (await prisma.notification.count({ where: { refId: post.data.id } })) === 0, 'Deleting a post removes its notifications');
+
+      const alertRes = await adminBrowser.req('/api/admin/site-alerts', { method: 'POST', json: { message: 'Maintenance tonight', tone: 'danger', link: 'javascript:x' } });
+      check(alertRes.status === 400, 'Urgent strip links are checked too');
+      const strip = await adminBrowser.req('/api/admin/site-alerts', { method: 'POST', json: { message: 'Maintenance tonight', tone: 'danger' } });
+      check(strip.status === 201 && (await anon.req('/api/site-alerts')).data.some((a: any) => a.id === strip.data.id), 'The urgent strip shows to everyone');
+      await adminBrowser.req(`/api/admin/site-alerts/${strip.data.id}/end`, { method: 'POST' });
+      check(!(await anon.req('/api/site-alerts')).data.some((a: any) => a.id === strip.data.id), 'Ending it takes it down at once');
+
+      // --- Podcasts (staff upload; anyone listens) ---
+      const showForm = new FormData();
+      showForm.append('title', 'Addis Talks');
+      showForm.append('host', 'Hana');
+      showForm.append('category', 'Talk');
+      showForm.append('cover', new Blob([coverBytes], { type: 'image/png' }), 'cover.png');
+      check((await fan.req('/api/admin/podcasts', { method: 'POST', body: showForm })).status === 403, 'Listeners cannot create podcasts');
+      const show = await adminBrowser.req('/api/admin/podcasts', { method: 'POST', body: showForm });
+      check(show.status === 201 && show.data.coverUrl.startsWith('/api/media/images/'), 'An admin creates a show with a cover', show.data);
+      check(!(await anon.req('/api/podcasts')).data.some((s: any) => s.id === show.data.id), 'A show without episodes is not listed yet');
+      await fan.req(`/api/podcasts/${show.data.id}/follow`, { method: 'POST' });
+      const epForm = (title: string, publishAt?: string) => {
+        const f = new FormData();
+        f.append('title', title);
+        f.append('episodeNumber', '1');
+        if (publishAt) f.append('publishAt', publishAt);
+        f.append('audioFile', tinyWav(), 'ep.wav');
+        return f;
+      };
+      const notAudio = new FormData();
+      notAudio.append('title', 'Bad');
+      notAudio.append('audioFile', new Blob([Buffer.from('hello')], { type: 'text/plain' }), 'notes.txt');
+      check((await adminBrowser.req(`/api/admin/podcasts/${show.data.id}/episodes`, { method: 'POST', body: notAudio })).status === 400, 'Only audio files are accepted as episodes');
+      const ep1 = await adminBrowser.req(`/api/admin/podcasts/${show.data.id}/episodes`, { method: 'POST', body: epForm('Episode one') });
+      check(ep1.status === 201 && ep1.data.title === 'Episode one', 'An admin uploads an episode', ep1.data);
+      const stored = await prisma.podcastEpisode.findUniqueOrThrow({ where: { id: ep1.data.id } });
+      check(Object.keys(stored.fileUrls as object).sort().join(',') === '128k,64k', 'Episodes are stored in two speech qualities');
+      const followerNote = await prisma.notification.findFirst({ where: { type: 'new_episode', refId: ep1.data.id, user: { email: `fan2_${RUN}@zema.test` } } });
+      check(followerNote?.link === `/podcast/${show.data.id}`, 'Followers are told about a new episode', followerNote);
+      const ep2 = await adminBrowser.req(`/api/admin/podcasts/${show.data.id}/episodes`, { method: 'POST', body: epForm('Episode two', new Date(Date.now() + 86400_000).toISOString()) });
+      const showPage = await anon.req(`/api/podcasts/${show.data.id}`);
+      check(showPage.status === 200 && showPage.data.episodes.length === 1 && showPage.data.show.followers === 1, 'Visitors see live episodes only', showPage.data);
+      check((await adminBrowser.req(`/api/podcasts/${show.data.id}`)).data.episodes.length === 2, 'Staff also see scheduled episodes');
+      check((await anon.req('/api/podcasts')).data.some((s: any) => s.id === show.data.id && s.episodeCount === 1), 'The show is listed once it has an episode');
+      const stream = await anon.req(`/api/podcasts/episodes/${ep1.data.id}/stream?quality=128k`);
+      check(stream.status === 200 && typeof stream.data.streamUrl === 'string', 'An episode can be streamed', stream.data);
+      check((await anon.req(`/api/podcasts/episodes/${ep2.data.id}/stream`)).status === 404, 'A scheduled episode cannot be streamed yet');
+      check((await anon.req(`/api/audio/r2-stream/podcasts%2F${ep2.data.id}%2F128k.mp3`)).status !== 200, 'Nor fetched through the audio proxy');
+      await anon.req(`/api/podcasts/episodes/${ep1.data.id}/play`, { method: 'POST' });
+      await anon.req(`/api/podcasts/episodes/${ep1.data.id}/play`, { method: 'POST' });
+      check((await prisma.podcastEpisode.findUniqueOrThrow({ where: { id: ep1.data.id } })).playCount === 1, 'A play is counted once, not on every resume');
+      check((await fan.req('/api/user/podcasts')).data.some((s: any) => s.id === show.data.id), 'Followed shows are listed for the listener');
+      await adminBrowser.req(`/api/admin/podcasts/${show.data.id}`, { method: 'PATCH', json: { published: false } });
+      check((await anon.req(`/api/podcasts/${show.data.id}`)).status === 404 && (await anon.req(`/api/podcasts/episodes/${ep1.data.id}/stream`)).status === 404, 'A hidden show and its episodes disappear for listeners');
+      await adminBrowser.req(`/api/admin/podcasts/${show.data.id}`, { method: 'PATCH', json: { published: true } });
+      const meta = await metaForPath(`/podcast/${show.data.id}`, BASE_URL);
+      check(meta.title.includes('Addis Talks') && isKnownAppPath(`/podcast/${show.data.id}`) && isKnownAppPath('/podcasts') && isKnownAppPath('/news') && isKnownAppPath(`/news/${sched.data.id}`), 'Podcast and news pages have addresses and link previews');
+      check((await adminBrowser.req(`/api/admin/podcasts/episodes/${ep2.data.id}`, { method: 'DELETE' })).status === 200, 'An episode can be deleted');
+      check((await adminBrowser.req(`/api/admin/podcasts/${show.data.id}`, { method: 'DELETE' })).status === 200 && (await prisma.podcastEpisode.count({ where: { showId: show.data.id } })) === 0, 'Deleting a show deletes its episodes');
     }
 
     console.log('\n🚪 Logout');

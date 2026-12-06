@@ -95,6 +95,13 @@ const BADGE: Record<string, string> = {
   urgent: 'bg-red-500/15 text-red-300 border-red-500/30',
   medium_risk: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
   low_risk: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+  running: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+  published: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+  scheduled: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+  paused: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+  hidden: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+  ended: 'bg-[#2a2a2a] text-[#859397] border-[#3b494c]/40',
+  paid_ad: 'bg-[#FFD700]/15 text-[#FFD700] border-[#FFD700]/30',
 };
 
 export const Badge: React.FC<{ value: string }> = ({ value }) => (

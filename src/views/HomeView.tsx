@@ -9,6 +9,10 @@ import { collectionPath, goTo } from '../lib/useUrlTab';
 import { COLLECTIONS } from '../lib/collections';
 import { SongRows } from '../components/SongRows';
 import { tr } from '../utils/tr';
+import { PromoBanner } from '../components/PromoBanner';
+import { NewsCard } from './content/NewsPages';
+import { PodcastCard } from './content/PodcastPages';
+import type { NewsItem, PodcastShow } from '../lib/content';
 
 
 export const HomeView: React.FC<{ onNavigateToArtist?: (artistId: string) => void }> = ({
@@ -26,6 +30,12 @@ export const HomeView: React.FC<{ onNavigateToArtist?: (artistId: string) => voi
   const [songs, setSongs] = useState<Song[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [artists, setArtists] = useState<Artist[]>([]);
+  const [news, setNews] = useState<NewsItem[]>([]);
+  const [podcasts, setPodcasts] = useState<PodcastShow[]>([]);
+  useEffect(() => {
+    api.get<{ posts: NewsItem[] }>('/api/news?limit=3').then((r) => setNews(r.posts)).catch(() => {});
+    api.get<PodcastShow[]>('/api/podcasts').then(setPodcasts).catch(() => {});
+  }, []);
 
   useEffect(() => {
     fetchData();
@@ -79,6 +89,9 @@ export const HomeView: React.FC<{ onNavigateToArtist?: (artistId: string) => voi
           {tr('No songs have been published yet. Approved songs will appear here.')}
         </p>
       )}
+
+      {/* Banners and ads from the admin's Promotions section */}
+      <PromoBanner placement="home_top" />
 
       {/* Hero Carousel Section */}
       {heroSong && (
@@ -206,6 +219,38 @@ export const HomeView: React.FC<{ onNavigateToArtist?: (artistId: string) => voi
           })}
         </div>
       </section>
+      )}
+
+      <PromoBanner placement="home_middle" />
+
+      {podcasts.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex justify-between items-end">
+            <h3 className="text-xl font-bold text-white">{tr('Podcasts')}</h3>
+            <button type="button" onClick={() => goTo('/podcasts')} className="text-[#00daf6] text-sm font-bold hover:underline cursor-pointer">{t('viewAll')}</button>
+          </div>
+          <div className="flex gap-4 overflow-x-auto no-scrollbar pb-2">
+            {podcasts.slice(0, 10).map((p) => (
+              <div key={p.id} className="w-36 shrink-0">
+                <PodcastCard show={p} />
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {news.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex justify-between items-end">
+            <h3 className="text-xl font-bold text-white">{tr('Latest news')}</h3>
+            <button type="button" onClick={() => goTo('/news')} className="text-[#00daf6] text-sm font-bold hover:underline cursor-pointer">{t('viewAll')}</button>
+          </div>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {news.map((p) => (
+              <NewsCard key={p.id} post={p} compact />
+            ))}
+          </div>
+        </section>
       )}
 
       {forYou.length > 0 && (

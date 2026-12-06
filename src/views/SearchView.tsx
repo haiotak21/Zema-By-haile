@@ -1,4 +1,5 @@
 // Search & browse on real data. Typing uses the phonetic search (Ge'ez ↔ Latin, typos); with no query
+import { PromoBanner } from '../components/PromoBanner';
 // you can browse genres from the catalog, popular artists and new releases.
 import React, { useEffect, useMemo, useState } from 'react';
 import { Play, Pause, Heart, X } from 'lucide-react';
@@ -209,6 +210,8 @@ export const SearchView: React.FC<SearchViewProps> = ({ query, setQuery }) => {
           </button>
         )}
       </header>
+      {/* While browsing (not while looking at results). */}
+      {!q && <PromoBanner placement="search" />}
 
       {q ? (
         <>

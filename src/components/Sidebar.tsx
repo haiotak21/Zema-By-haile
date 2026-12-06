@@ -1,5 +1,6 @@
 import React from 'react';
-import { Home, Search, Library, Music, Download, Mic2, ShieldCheck, Settings, Radio, Wand2, Mic, Sparkles } from 'lucide-react';
+import { Home, Search, Library, Music, Download, Mic2, ShieldCheck, Settings, Radio, Wand2, Mic, Sparkles, Podcast, Newspaper } from 'lucide-react';
+import { tr } from '../utils/tr';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { usePlayer } from '../context/PlayerContext';
@@ -25,6 +26,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'home', label: t('home'), icon: Home },
     { id: 'search', label: t('search'), icon: Search },
     { id: 'library', label: t('library'), icon: Library },
+    { id: 'podcasts', label: tr('Podcasts'), icon: Podcast },
+    { id: 'news', label: tr('News'), icon: Newspaper },
   ];
 
   const contentItems = [

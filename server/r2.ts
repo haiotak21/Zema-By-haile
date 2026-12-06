@@ -1,4 +1,4 @@
-import { S3Client, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 const s3Endpoint = process.env.S3_ENDPOINT;
@@ -109,5 +109,19 @@ export async function getAudioObjectStream(key: string, range?: string, bucket =
   } catch (err) {
     console.error(`❌ [R2 STREAM FETCH ERROR]:`, (err as Error).message);
     return null;
+  }
+}
+
+/** Deletes stored files by their saved addresses (ours only). Never throws: a leftover file costs little. */
+export async function deleteMediaFromR2(urls: string[]): Promise<void> {
+  if (!s3Client || !isR2Configured) return;
+  for (const url of urls) {
+    const loc = r2LocationFromUrl(url);
+    if (!loc) continue;
+    try {
+      await s3Client.send(new DeleteObjectCommand({ Bucket: loc.bucket, Key: loc.key }));
+    } catch (err) {
+      console.error(`⚠️ [R2 DELETE]: could not delete ${loc.key}:`, (err as Error).message);
+    }
   }
 }

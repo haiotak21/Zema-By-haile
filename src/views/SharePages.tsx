@@ -13,7 +13,7 @@ import { tr } from '../utils/tr';
 import { shareLink } from '../lib/share';
 import type { Song, Artist } from '../types';
 
-const Shell: React.FC<{ onNavigate: (to: string) => void; children: React.ReactNode }> = ({ onNavigate, children }) => {
+export const Shell: React.FC<{ onNavigate: (to: string) => void; children: React.ReactNode }> = ({ onNavigate, children }) => {
   const { user } = useAuth();
   const signedIn = Boolean(user && user.role !== 'guest');
   return (

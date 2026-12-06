@@ -10,6 +10,9 @@ import { ApplicationsPanel, ModerationPanel } from './admin/live/ModerationPanel
 import { avatarFor } from '../lib/covers';
 import { ArtistProfilesPanel } from './admin/live/ArtistProfilesPanel';
 import { TicketsPanel, AnnouncementsPanel, StaffPanel, AccountSecurityPanel } from './admin/live/PeoplePanels';
+import { PromotionsPanel } from './admin/live/PromotionsPanel';
+import { NewsPanel } from './admin/live/NewsPanel';
+import { PodcastsPanel } from './admin/live/PodcastsPanel';
 import { loadRoster, setUserStatus, type RosterUser } from './admin/live/roster';
 
 interface SuperAdminDashboardViewProps {
@@ -21,7 +24,7 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
 
   // Navigation State for Super Admin
   const [activeTab, setActiveTab] = useState<
-    'users' | 'overview' | 'artists' | 'content' | 'support' | 'reports' | 'analytics' | 'admins' | 'revenue' | 'ad' | 'announcements' | 'settings' | 'security' | 'errors' | 'cdn-sync' | 'notifications' | 'system-status' | 'lyrics' | 'audit-log'
+    'users' | 'overview' | 'artists' | 'content' | 'support' | 'promotions' | 'news' | 'podcasts' | 'reports' | 'analytics' | 'admins' | 'revenue' | 'ad' | 'announcements' | 'settings' | 'security' | 'errors' | 'cdn-sync' | 'notifications' | 'system-status' | 'lyrics' | 'audit-log'
   >('users');
 
   // Search & Filter State
@@ -293,6 +296,42 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
 
           <button
             type="button"
+            onClick={() => setActiveTab('promotions')}
+            className={`w-full flex items-center gap-3 px-3 py-3 rounded-lg font-medium transition-colors cursor-pointer text-left ${activeTab === 'promotions'
+                ? 'text-[#00daf6] font-bold border-r-2 border-[#00daf6] bg-[#2a2a2a]'
+                : 'text-[#bac9cd] hover:bg-[#2a2a2a]'
+              }`}
+          >
+            <span className="material-symbols-outlined">ads_click</span>
+            <span>Promotions & ads</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('news')}
+            className={`w-full flex items-center gap-3 px-3 py-3 rounded-lg font-medium transition-colors cursor-pointer text-left ${activeTab === 'news'
+                ? 'text-[#00daf6] font-bold border-r-2 border-[#00daf6] bg-[#2a2a2a]'
+                : 'text-[#bac9cd] hover:bg-[#2a2a2a]'
+              }`}
+          >
+            <span className="material-symbols-outlined">newspaper</span>
+            <span>News & alerts</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('podcasts')}
+            className={`w-full flex items-center gap-3 px-3 py-3 rounded-lg font-medium transition-colors cursor-pointer text-left ${activeTab === 'podcasts'
+                ? 'text-[#00daf6] font-bold border-r-2 border-[#00daf6] bg-[#2a2a2a]'
+                : 'text-[#bac9cd] hover:bg-[#2a2a2a]'
+              }`}
+          >
+            <span className="material-symbols-outlined">podcasts</span>
+            <span>Podcasts</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveTab('announcements')}
             className={`w-full flex items-center gap-3 px-3 py-3 rounded-lg font-medium transition-colors cursor-pointer text-left ${activeTab === 'announcements'
                 ? 'text-[#00daf6] font-bold border-r-2 border-[#00daf6] bg-[#2a2a2a]'
@@ -435,6 +474,9 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
           {activeTab === 'content' && <ModerationPanel />}
           {activeTab === 'support' && <TicketsPanel />}
           {activeTab === 'announcements' && <AnnouncementsPanel />}
+          {activeTab === 'promotions' && <PromotionsPanel />}
+          {activeTab === 'news' && <NewsPanel />}
+          {activeTab === 'podcasts' && <PodcastsPanel />}
           {activeTab === 'security' && <AccountSecurityPanel />}
           {activeTab === 'errors' && <ErrorsPanel />}
           {activeTab === 'system-status' && <HealthPanel />}

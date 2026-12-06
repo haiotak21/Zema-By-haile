@@ -61,6 +61,7 @@ model User {
   notifications   Notification[]
   generatedTracks GeneratedTrack[]
   tips            Tip[]
+  podcastFollows  PodcastFollow[]
 
   @@index([phone])
 }
@@ -549,4 +550,125 @@ model ErrorEvent {
   resolvedAt  DateTime?
 
   @@index([resolvedAt, lastSeen])
+}
+
+// -----------------------------------------------------------------------------
+// PROMOTIONS, NEWS & PODCASTS
+// -----------------------------------------------------------------------------
+
+/// A banner in the app: Zema's own promotion (shown to everyone) or a paid ad (hidden from Pro members).
+model Promotion {
+  id             String    @id @default(uuid())
+  title          String
+  subtitle       String    @default("")
+  /// Wide picture for computers (/api/media/images/<id>); optional narrower one for phones.
+  imageUrl       String
+  mobileImageUrl String?
+  /// What tapping it opens: an app path (/song/…, /podcast/…) or an outside https address. "" = nothing.
+  link           String    @default("")
+  /// "home_top" | "home_middle" | "search"
+  placement      String    @default("home_top")
+  isAd           Boolean   @default(false)
+  /// Who paid for it, and how much (ETB), for the superadmin's own records.
+  advertiser     String?
+  priceEtb       Int       @default(0)
+  startsAt       DateTime  @default(now())
+  endsAt         DateTime?
+  active         Boolean   @default(true)
+  sortOrder      Int       @default(0)
+  impressions    Int       @default(0)
+  clicks         Int       @default(0)
+  createdBy      String
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([placement, active])
+}
+
+/// A news post (Zema updates, new releases, events). Visible once publishAt has passed.
+model NewsPost {
+  id             String    @id @default(uuid())
+  title          String
+  summary        String    @default("")
+  body           String
+  coverUrl       String?
+  /// "zema" | "releases" | "events" | "artists"
+  category       String    @default("zema")
+  pinned         Boolean   @default(false)
+  publishAt      DateTime  @default(now())
+  /// Who gets a notification when it goes live: null = nobody, "all" | "listener" | "artist" | "pro".
+  notifyAudience String?
+  notifiedAt     DateTime?
+  authorId       String
+  authorName     String    @default("Zema")
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([publishAt])
+}
+
+/// A short urgent message shown as a strip at the top of the app (maintenance, outages).
+model SiteAlert {
+  id        String    @id @default(uuid())
+  message   String
+  link      String?
+  /// "info" | "warning" | "danger"
+  tone      String    @default("warning")
+  startsAt  DateTime  @default(now())
+  endsAt    DateTime?
+  createdBy String
+  createdAt DateTime  @default(now())
+
+  @@index([startsAt])
+}
+
+model PodcastShow {
+  id          String   @id @default(uuid())
+  title       String
+  host        String
+  description String   @default("")
+  category    String   @default("")
+  coverUrl    String?
+  /// Hidden shows are only visible to staff.
+  published   Boolean  @default(true)
+  createdBy   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  episodes  PodcastEpisode[]
+  followers PodcastFollow[]
+}
+
+model PodcastEpisode {
+  id            String    @id @default(uuid())
+  showId        String
+  title         String
+  description   String    @default("")
+  episodeNumber Int?
+  /// Length in seconds.
+  duration      Int       @default(0)
+  /// Stored audio per quality, like Song.fileUrls ("64k", "128k").
+  fileUrls      Json
+  publishAt     DateTime  @default(now())
+  playCount     Int       @default(0)
+  /// Set once followers were told about it.
+  announcedAt   DateTime?
+  createdAt     DateTime  @default(now())
+
+  show PodcastShow @relation(fields: [showId], references: [id], onDelete: Cascade)
+
+  @@index([showId, publishAt])
+  @@index([publishAt, announcedAt])
+}
+
+model PodcastFollow {
+  userId    String
+  showId    String
+  createdAt DateTime @default(now())
+
+  user User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  show PodcastShow @relation(fields: [showId], references: [id], onDelete: Cascade)
+
+  @@id([userId, showId])
+  @@index([showId])
 }

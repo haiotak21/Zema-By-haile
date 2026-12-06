@@ -54,15 +54,27 @@ export function parseFfmpegDuration(output: string): number | null {
 }
 
 export async function transcodeAndUploadTrack(songId: string, inputBuffer: Buffer): Promise<TranscodeResult> {
-  // Never store one file under four quality names: that would quietly break Data Saver.
+  const { fileUrls, durationSec } = await transcodeAudio(`tracks/${songId}`, inputBuffer, ['32k', '64k', '128k', '192k', '320k']);
+  // The player streams these MP3 files directly (with automatic quality), so no HLS playlist is made.
+  console.log(`✅ [FFMPEG TRANSCODER]: Transcoded track ${songId} into 32k, 64k, 128k, 192k and 320k MP3`);
+  return { fileUrls: fileUrls as TranscodeResult['fileUrls'], hlsMasterUrl: fileUrls['128k'], durationSec };
+}
+
+/** Podcast episodes are speech: two qualities are enough (64k for slow connections, 128k otherwise). */
+export async function transcodeAndUploadEpisode(episodeId: string, inputBuffer: Buffer) {
+  return transcodeAudio(`podcasts/${episodeId}`, inputBuffer, ['64k', '128k']);
+}
+
+/** Converts audio to MP3 at each bitrate and stores them as <keyPrefix>/<bitrate>.mp3. */
+async function transcodeAudio(keyPrefix: string, inputBuffer: Buffer, bitrates: string[]): Promise<{ fileUrls: Record<string, string>; durationSec: number | null }> {
+  // Never store one file under several quality names: that would quietly break Data Saver.
   if (!ffmpegPath) throw new Error('Audio converter (ffmpeg) is missing on the server');
   // The system temp folder: the app folder is read-only for the server user in the Docker image.
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `zema-transcode-${songId.replace(/[^A-Za-z0-9_-]/g, '')}-`));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `zema-transcode-${keyPrefix.replace(/[^A-Za-z0-9_-]/g, '')}-`));
 
   const inputFilePath = path.join(tmpDir, 'input.raw');
   fs.writeFileSync(inputFilePath, inputBuffer);
 
-  const bitrates = ['32k', '64k', '128k', '192k', '320k'] as const;
   const fileUrls: Record<string, string> = {};
 
   const durationSec = await probeDurationSec(inputFilePath);
@@ -83,20 +95,9 @@ export async function transcodeAndUploadTrack(songId: string, inputBuffer: Buffe
       ]);
 
       const transcodedBuffer = fs.readFileSync(outPath);
-      const s3Key = `tracks/${songId}/${br}.mp3`;
-      fileUrls[br] = await uploadMediaToR2(s3Key, transcodedBuffer, 'audio/mpeg');
+      fileUrls[br] = await uploadMediaToR2(`${keyPrefix}/${br}.mp3`, transcodedBuffer, 'audio/mpeg');
     }
-
-    // The player streams these MP3 files directly (with automatic quality), so no HLS playlist is made.
-    const hlsMasterUrl = fileUrls['128k'];
-
-    console.log(`✅ [FFMPEG TRANSCODER]: Transcoded track ${songId} into 32k, 64k, 128k, 192k and 320k MP3`);
-
-    return {
-      fileUrls: fileUrls as TranscodeResult['fileUrls'],
-      hlsMasterUrl,
-      durationSec,
-    };
+    return { fileUrls, durationSec };
   } catch (err) {
     const stderr = String((err as { stderr?: string }).stderr || '');
     console.error('❌ [TRANSCODER ERROR]:', (err as Error).message.split('\n')[0], stderr.slice(-600));

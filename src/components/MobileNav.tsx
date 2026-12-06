@@ -1,6 +1,6 @@
 // Phone menu: a bar at the bottom with the main screens, and a "More" sheet with everything else.
 import React, { useState } from 'react';
-import { Home, Search, Library, Menu, Music, Download, Settings, LifeBuoy, Mic2, ShieldCheck, Gauge, Wand2, Mic, LogOut, LogIn, X } from 'lucide-react';
+import { Home, Search, Library, Menu, Music, Download, Settings, LifeBuoy, Mic2, ShieldCheck, Gauge, Wand2, Mic, LogOut, LogIn, X, Podcast, Newspaper } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { tr } from '../utils/tr';
@@ -17,6 +17,8 @@ export const MobileNav: React.FC<{ currentTab: string; setCurrentTab: (t: string
     { id: 'library', label: t('library'), icon: Library },
   ];
   const rest = [
+    { id: 'podcasts', label: tr('Podcasts'), icon: Podcast },
+    { id: 'news', label: tr('News'), icon: Newspaper },
     { id: 'playlists', label: t('playlists'), icon: Music },
     { id: 'offline', label: t('offlineDownloads'), icon: Download },
     { id: 'settings', label: t('settings'), icon: Settings },

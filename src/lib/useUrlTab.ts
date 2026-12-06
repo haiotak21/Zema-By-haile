@@ -24,6 +24,8 @@ export const artistPath = (id: string) => `/artist/${encodeURIComponent(id)}`;
 export const albumPath = (songId: string) => `/album/${encodeURIComponent(songId)}`;
 export const playlistPath = (id: string) => `/playlist/${encodeURIComponent(id)}`;
 export const collectionPath = (slug: string) => `/collection/${encodeURIComponent(slug)}`;
+export const podcastPath = (id: string) => `/podcast/${encodeURIComponent(id)}`;
+export const newsPath = (id: string) => `/news/${encodeURIComponent(id)}`;
 export const isAlbum = (title?: string) => Boolean(title?.trim()) && !/^singles?$/i.test(title!.trim());
 /** Go to a path from anywhere (the app listens for popstate). */
 export const goTo = (path: string) => {

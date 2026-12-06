@@ -12,7 +12,12 @@ const execFileAsync = promisify(execFile);
 export const PHOTO_MAX_BYTES = 6 * 1024 * 1024;
 
 /** Returns the processed JPEG, or an error message for the user. */
-export async function processProfilePhoto(input: Buffer): Promise<{ jpeg?: Buffer; error?: string }> {
+export function processProfilePhoto(input: Buffer): Promise<{ jpeg?: Buffer; error?: string }> {
+  return processImage(input, 512, 512);
+}
+
+/** Crops an image to exactly width×height (filling it, centred) as a metadata-free JPEG. Used for banners and news covers too. */
+export async function processImage(input: Buffer, width: number, height: number): Promise<{ jpeg?: Buffer; error?: string }> {
   const type = sniffIdDocType(input);
   if (!type || type === 'application/pdf') return { error: 'The photo must be a JPG, PNG or WebP image.' };
   if (!ffmpegPath) return { error: 'Photo processing is not available on this server.' };
@@ -26,7 +31,7 @@ export async function processProfilePhoto(input: Buffer): Promise<{ jpeg?: Buffe
       [
         '-y', '-hide_banner', '-loglevel', 'error',
         '-i', inPath,
-        '-vf', 'scale=512:512:force_original_aspect_ratio=increase,crop=512:512',
+        '-vf', `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}`,
         '-frames:v', '1',
         '-map_metadata', '-1',
         '-q:v', '4',

@@ -1,13 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Volume2, VolumeX, Heart, MessageSquare, Download, ListMusic, Maximize2, Check, X, Share2, ChevronDown } from 'lucide-react';
-import { usePlayer } from '../context/PlayerContext';
+import { Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Volume2, VolumeX, Heart, MessageSquare, Download, ListMusic, Maximize2, Check, X, Share2, ChevronDown, RotateCcw, RotateCw } from 'lucide-react';
+import { usePlayer, isEpisode } from '../context/PlayerContext';
 import { useAuth } from '../context/AuthContext';
 import { shareLink } from '../lib/share';
 import { AddToPlaylistButton } from './AddToPlaylist';
 import { QueuePanel } from './QueuePanel';
 import { SleepTimerButton } from './SleepTimerButton';
 import { FullScreenLyrics } from './FullScreenLyrics';
-import { albumPath, artistPath, goTo, isAlbum, songPath } from '../lib/useUrlTab';
+import { albumPath, artistPath, goTo, isAlbum, songPath, podcastPath } from '../lib/useUrlTab';
 import { tr } from '../utils/tr';
 import { formatTime } from '../utils/lrcParser';
 import { emitLibraryChange, useLibraryChanges } from '../lib/libraryEvents';
@@ -42,6 +42,9 @@ export const FloatingPlayer: React.FC<FloatingPlayerProps> = ({ openLyrics, abov
     downloadProgress,
     downloadErrors,
     playError,
+    playbackRate,
+    setPlaybackRate,
+    skipBy,
   } = usePlayer();
   const [showQueue, setShowQueue] = useState(false);
   const [full, setFull] = useState(false);
@@ -57,7 +60,9 @@ export const FloatingPlayer: React.FC<FloatingPlayerProps> = ({ openLyrics, abov
   const [shareMsg, setShareMsg] = useState<string | null>(null);
   const [isDismissed, setIsDismissed] = useState<boolean>(false);
   // AI previews and private AI tracks aren't catalog songs: they can't be liked or shared.
-  const isCatalogSong = Boolean(currentSong && !currentSong.id.startsWith('ai-'));
+  const episode = isEpisode(currentSong);
+  const isCatalogSong = Boolean(currentSong && !currentSong.id.startsWith('ai-') && !episode);
+  const showFullLyrics = fullLyrics && !episode;
 
   // The heart shows the real, saved like state.
   useEffect(() => {
@@ -122,7 +127,9 @@ export const FloatingPlayer: React.FC<FloatingPlayerProps> = ({ openLyrics, abov
 
   const share = async () => {
     if (!currentSong) return;
-    const r = await shareLink({
+    const r = episode
+      ? await shareLink({ title: currentSong.artistName, text: `Listen to "${currentSong.title}" from ${currentSong.artistName} on Zema`, url: podcastPath(currentSong.artistId) })
+      : await shareLink({
       title: `${currentSong.title} — ${currentSong.artistName}`,
       text: `Listen to "${currentSong.title}" by ${currentSong.artistName} on Zema`,
       url: songPath(currentSong.id),
@@ -156,7 +163,7 @@ export const FloatingPlayer: React.FC<FloatingPlayerProps> = ({ openLyrics, abov
         <Heart className={size} fill={isLiked ? 'currentColor' : 'none'} />
       </button>
     );
-  const shareButton = isCatalogSong && (
+  const shareButton = (isCatalogSong || episode) && (
     <button type="button" onClick={share} className={icon} title={tr('Share')} aria-label={tr('Share this song')}>
       <Share2 className="w-5 h-5" />
     </button>
@@ -179,13 +186,13 @@ export const FloatingPlayer: React.FC<FloatingPlayerProps> = ({ openLyrics, abov
       )}
     </button>
   );
-  const lyricsButton = (
+  const lyricsButton = !episode && (
     <button type="button" onClick={() => (setFull(false), openLyrics())} className={icon} title={tr('Lyrics')} aria-label={tr('Lyrics')}>
       <MessageSquare className="w-5 h-5" />
     </button>
   );
   // In the full-screen player the lyrics open right there, beside the song.
-  const fullLyricsButton = (
+  const fullLyricsButton = !episode && (
     <button
       type="button"
       onClick={() => setFullLyrics((v) => !v)}
@@ -207,7 +214,38 @@ export const FloatingPlayer: React.FC<FloatingPlayerProps> = ({ openLyrics, abov
       {isPlaying ? <Pause className={`${ic} fill-black`} /> : <Play className={`${ic} fill-black ml-0.5`} />}
     </button>
   );
-  const transport = (big: boolean) => (
+  // Podcast episodes: 15-second skips instead of shuffle and repeat, plus a speed button.
+  const SPEEDS = [1, 1.25, 1.5, 2, 0.75];
+  const speedButton = episode && (
+    <button
+      type="button"
+      onClick={() => setPlaybackRate(SPEEDS[(SPEEDS.indexOf(playbackRate) + 1) % SPEEDS.length] ?? 1)}
+      className="text-xs font-bold text-[#bac9cd] hover:text-white border border-white/20 rounded-full px-2 py-0.5 cursor-pointer tabular-nums shrink-0"
+      title={tr('Playback speed')}
+      aria-label={`${tr('Playback speed')}: ${playbackRate}×`}
+    >
+      {playbackRate}×
+    </button>
+  );
+  const skipButton = (sec: number, big: boolean) => (
+    <button type="button" onClick={() => skipBy(sec)} className={`${icon} relative`} title={tr(sec < 0 ? 'Back 15 seconds' : 'Forward 15 seconds')} aria-label={tr(sec < 0 ? 'Back 15 seconds' : 'Forward 15 seconds')}>
+      {sec < 0 ? <RotateCcw className={big ? 'w-7 h-7' : 'w-5 h-5'} /> : <RotateCw className={big ? 'w-7 h-7' : 'w-5 h-5'} />}
+      <span className="absolute inset-0 flex items-center justify-center text-[8px] font-bold">15</span>
+    </button>
+  );
+  const transport = (big: boolean) => episode ? (
+    <div className={`flex items-center ${big ? 'justify-between w-full' : 'gap-6'}`}>
+      {skipButton(-15, big)}
+      <button type="button" onClick={prevTrack} className={icon} title={tr('Previous')} aria-label={tr('Previous')}>
+        <SkipBack className={big ? 'w-8 h-8' : 'w-5 h-5'} />
+      </button>
+      {playButton(big ? 'w-16 h-16 rounded-full' : 'w-14 h-10 rounded-xl', big ? 'w-7 h-7' : 'w-5 h-5')}
+      <button type="button" onClick={nextTrack} className={icon} title={tr('Next')} aria-label={tr('Next')}>
+        <SkipForward className={big ? 'w-8 h-8' : 'w-5 h-5'} />
+      </button>
+      {skipButton(15, big)}
+    </div>
+  ) : (
     <div className={`flex items-center ${big ? 'justify-between w-full' : 'gap-6'}`}>
       <button type="button" onClick={toggleShuffle} aria-pressed={isShuffle} className={`cursor-pointer ${isShuffle ? 'text-[#00ddfa]' : 'text-[#bac9cd] hover:text-white'}`} title={tr('Shuffle')} aria-label={tr('Shuffle')}>
         <Shuffle className={big ? 'w-5 h-5' : 'w-4 h-4'} />
@@ -258,20 +296,20 @@ export const FloatingPlayer: React.FC<FloatingPlayerProps> = ({ openLyrics, abov
             <p className="text-xs text-[#bac9cd]">{tr('Now playing')}</p>
             {shareButton || <span className="w-5" />}
           </div>
-          <div className={`flex-1 min-h-0 w-full mx-auto py-4 flex flex-col ${fullLyrics ? 'md:flex-row md:items-center gap-4 md:gap-16 max-w-6xl' : 'max-w-md'}`}>
-          {fullLyrics && (
+          <div className={`flex-1 min-h-0 w-full mx-auto py-4 flex flex-col ${showFullLyrics ? 'md:flex-row md:items-center gap-4 md:gap-16 max-w-6xl' : 'max-w-md'}`}>
+          {showFullLyrics && (
             <section aria-label={tr('Lyrics')} className="order-first md:order-last flex-1 min-h-[28dvh] md:min-h-0 h-[40dvh] md:h-[78dvh] min-w-0">
               <FullScreenLyrics />
             </section>
           )}
-          <div className={`flex flex-col justify-center gap-6 w-full ${fullLyrics ? 'md:w-[26rem] shrink-0' : 'flex-1'}`}>
+          <div className={`flex flex-col justify-center gap-6 w-full ${showFullLyrics ? 'md:w-[26rem] shrink-0' : 'flex-1'}`}>
             {/* The cover grows when the song plays and shrinks back when it pauses (like Apple Music). */}
             <img
               src={currentSong.coverUrl}
               alt=""
               className={`w-full max-h-[46dvh] aspect-square object-cover rounded-2xl mx-auto transition-transform duration-500 ease-[cubic-bezier(0.34,1.56,0.64,1)] motion-reduce:transition-none ${
                 isPlaying ? 'scale-100 shadow-[0_25px_60px_rgba(0,0,0,0.6)]' : 'scale-[0.82] shadow-xl'
-              } ${fullLyrics ? 'hidden md:block' : ''}`}
+              } ${showFullLyrics ? 'hidden md:block' : ''}`}
             />
             <div className="flex items-center justify-between gap-4">
               <div className="min-w-0">
@@ -286,6 +324,10 @@ export const FloatingPlayer: React.FC<FloatingPlayerProps> = ({ openLyrics, abov
                       </>
                     )}
                   </p>
+                ) : episode ? (
+                  <p className="text-sm text-[#bac9cd] truncate">
+                    <button type="button" onClick={() => open(podcastPath(currentSong.artistId))} className="hover:underline cursor-pointer">{currentSong.artistName}</button>
+                  </p>
                 ) : (
                   <p className="text-sm text-[#bac9cd] truncate">{currentSong.artistName}</p>
                 )}
@@ -295,6 +337,7 @@ export const FloatingPlayer: React.FC<FloatingPlayerProps> = ({ openLyrics, abov
             {timeline}
             {transport(true)}
             <div className="flex items-center justify-around pt-2">
+              {speedButton}
               {fullLyricsButton}
               {queueButton}
               {signedIn && isCatalogSong && <AddToPlaylistButton songId={currentSong.id} onMessage={flash} />}
@@ -344,6 +387,7 @@ export const FloatingPlayer: React.FC<FloatingPlayerProps> = ({ openLyrics, abov
           <div className="w-full max-w-lg">{timeline}</div>
         </div>
         <div className="flex items-center justify-end gap-3.5 w-1/4">
+          {speedButton}
           {lyricsButton}
           {downloadButton}
           {queueButton}

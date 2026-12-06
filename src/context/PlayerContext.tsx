@@ -68,6 +68,35 @@ interface PlayerContextType {
   removeDownload: (songId: string) => Promise<void>;
   refreshOfflineTracks: () => Promise<void>;
   fetchLyricsForSong: (songId: string) => Promise<void>;
+  /** Playback speed for podcast episodes (songs always play at 1×). Remembered on this device. */
+  playbackRate: number;
+  setPlaybackRate: (rate: number) => void;
+  /** Jump forward or back by some seconds (podcast ±15 s buttons). */
+  skipBy: (seconds: number) => void;
+}
+
+/** Podcast episodes are played as "songs" with this id prefix. */
+export const isEpisode = (s: Pick<Song, 'id'> | null | undefined) => Boolean(s?.id.startsWith('ep-'));
+const episodeId = (s: Pick<Song, 'id'>) => s.id.slice(3);
+/** Where each episode was left off, on this device (episode id → seconds). */
+const EP_POS_KEY = 'zema_episode_positions';
+const readPositions = (): Record<string, number> => {
+  try {
+    return JSON.parse(localStorage.getItem(EP_POS_KEY) || '{}');
+  } catch {
+    return {};
+  }
+};
+export function episodePosition(id: string): number {
+  return readPositions()[id] || 0;
+}
+function saveEpisodePosition(id: string, seconds: number | null) {
+  const all = readPositions();
+  if (seconds === null) delete all[id];
+  else all[id] = Math.floor(seconds);
+  // Keep the 200 most recent.
+  const entries = Object.entries(all).slice(-200);
+  localStorage.setItem(EP_POS_KEY, JSON.stringify(Object.fromEntries(entries)));
 }
 
 const PlayerContext = createContext<PlayerContextType | undefined>(undefined);
@@ -122,8 +151,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [playError, setPlayError] = useState<string | null>(null);
   // Each playSong call gets a number; a slow answer for a song that was already skipped is ignored.
   const playRequest = useRef(0);
-  /** Song whose play is counted as soon as sound really starts (not when it was only chosen). */
+  /** Where to report a play as soon as sound really starts (not when it was only chosen). */
   const pendingPlayCount = useRef<string | null>(null);
+  const [playbackRate, setPlaybackRateState] = useState<number>(() => Number(localStorage.getItem('zema_podcast_speed')) || 1);
+  const playbackRateRef = useRef(playbackRate);
+  const currentSongRef = useRef<Song | null>(null);
+  currentSongRef.current = currentSong;
   const [sleepAt, setSleepAt] = useState<number | 'song' | null>(null);
   const setSleepTimer = (v: { minutes: number } | 'song' | null) => setSleepAt(v !== null && typeof v === 'object' ? Date.now() + v.minutes * 60_000 : (v as 'song' | null));
 
@@ -183,8 +216,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     audio.volume = volume;
     audioRef.current = audio;
 
+    let lastSaved = 0;
     const onTimeUpdate = () => {
       setCurrentTime(audio.currentTime);
+      // Remember where a podcast episode was left off (every 5 seconds of listening).
+      const song = currentSongRef.current;
+      if (song && isEpisode(song) && Math.abs(audio.currentTime - lastSaved) >= 5 && !audio.src.startsWith('data:')) {
+        lastSaved = audio.currentTime;
+        const nearEnd = audio.duration && audio.duration - audio.currentTime < 30;
+        saveEpisodePosition(episodeId(song), nearEnd || audio.currentTime < 10 ? null : audio.currentTime);
+      }
     };
 
     const onLoadedMetadata = () => {
@@ -205,10 +246,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     audio.addEventListener('loadedmetadata', onLoadedMetadata);
     audio.addEventListener('ended', onEnded);
     const onPlaying = () => {
-      const id = pendingPlayCount.current;
-      if (!id || audio.src.startsWith('data:')) return;
+      const url = pendingPlayCount.current;
+      if (!url || audio.src.startsWith('data:')) return;
       pendingPlayCount.current = null;
-      fetch(`/api/songs/${id}/play`, { method: 'POST' }).catch(() => {});
+      fetch(url, { method: 'POST' }).catch(() => {});
     };
     audio.addEventListener('playing', onPlaying);
 
@@ -300,7 +341,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const streamUrlFor = async (song: Song, quality: StreamQuality): Promise<string | undefined> => {
     let url = bestFileFor(song.fileUrls, quality);
     try {
-      const r = await fetch(`/api/songs/${song.id}/stream?quality=${quality}`);
+      const r = await fetch(
+        isEpisode(song) ? `/api/podcasts/episodes/${episodeId(song)}/stream?quality=${quality}` : `/api/songs/${song.id}/stream?quality=${quality}`
+      );
       if (r.ok) {
         const d = await r.json();
         if (d.streamUrl) url = d.streamUrl;
@@ -355,15 +398,19 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (newQueue) setQueue(newQueue);
 
     // Private AI tracks and AI previews aren't catalog songs: no lyrics, play counts or stream lookup.
-    const isCatalogSong = !song.id.startsWith('ai-');
+    const episode = isEpisode(song);
+    const isCatalogSong = !song.id.startsWith('ai-') && !episode;
 
     if (isCatalogSong) {
       if (downloaded && network === 'offline') {
         setCurrentLyrics(downloaded.lyrics ?? null);
       } else {
         fetchLyricsForSong(song.id);
-        pendingPlayCount.current = song.id; // counted when sound actually starts (see the 'playing' listener)
+        pendingPlayCount.current = `/api/songs/${song.id}/play`; // counted when sound actually starts (see the 'playing' listener)
       }
+    } else if (episode) {
+      setCurrentLyrics(null);
+      pendingPlayCount.current = `/api/podcasts/episodes/${episodeId(song)}/play`;
     }
 
     if (objectUrlRef.current) {
@@ -380,19 +427,30 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     // Stream at the quality that suits the connection (see pickQuality).
     stallTimesRef.current = [];
     const quality = pickQuality();
-    let audioUrl = isCatalogSong
+    let audioUrl = isCatalogSong || episode
       ? await streamUrlFor(song, quality)
       : bestFileFor(song.fileUrls, '320k');
 
     if (request !== playRequest.current) return;
 
+    if (episode && !audioUrl) {
+      setPlayError("This episode couldn't be played. Check your connection and try again.");
+      return;
+    }
     // Only the demo songs have no recording; they get a generated tune. A real song never does.
-    if (!audioUrl || audioUrl.includes('/api/audio/synthesize')) {
+    if (!episode && (!audioUrl || audioUrl.includes('/api/audio/synthesize'))) {
       audioUrl = generatePentatonicBuffer(song.scaleType || 'tizita', song.duration || 210);
     }
 
     if (audioRef.current) {
-      audioRef.current.src = audioUrl;
+      const audio = audioRef.current;
+      audio.src = audioUrl!;
+      // Episodes play at the chosen speed and pick up where they were left off; songs always at 1×.
+      const rate = episode ? playbackRateRef.current : 1;
+      audio.defaultPlaybackRate = rate;
+      audio.playbackRate = rate;
+      const resumeAt = episode ? episodePosition(episodeId(song)) : 0;
+      if (resumeAt > 0) audio.addEventListener('loadedmetadata', () => (audio.currentTime = resumeAt), { once: true });
       audioRef.current.play().then(() => setIsPlaying(true)).catch((err: DOMException) => {
         if (request !== playRequest.current || err?.name === 'AbortError') return; // another song was chosen
         setIsPlaying(false);
@@ -453,6 +511,24 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   };
 
+  const skipBy = (seconds: number) => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const end = Number.isFinite(audio.duration) ? audio.duration : Infinity;
+    seek(Math.max(0, Math.min(end - 1, audio.currentTime + seconds)));
+  };
+
+  const setPlaybackRate = (rate: number) => {
+    const r = Math.min(Math.max(rate, 0.5), 2.5);
+    playbackRateRef.current = r;
+    setPlaybackRateState(r);
+    localStorage.setItem('zema_podcast_speed', String(r));
+    if (audioRef.current && isEpisode(currentSongRef.current)) {
+      audioRef.current.defaultPlaybackRate = r;
+      audioRef.current.playbackRate = r;
+    }
+  };
+
   const setVolume = (vol: number) => {
     setVolumeState(vol);
     if (audioRef.current) {
@@ -472,6 +548,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   endedRef.current = () => {
     const audio = audioRef.current;
+    if (currentSong && isEpisode(currentSong)) saveEpisodePosition(episodeId(currentSong), null); // finished
     if (sleepAt === 'song') {
       setSleepAt(null);
       setIsPlaying(false);
@@ -547,13 +624,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [sleepAt, Math.floor(currentTime / 5)]);
 
   // ---- Lock screen, notification and headset controls ----
-  const controls = useRef({ play: () => {}, pause: () => {}, next: () => {}, prev: () => {}, seek: (_t: number) => {} });
+  const controls = useRef({ play: () => {}, pause: () => {}, next: () => {}, prev: () => {}, seek: (_t: number) => {}, skip: (_s: number) => {} });
   controls.current = {
     play: () => void audioRef.current?.play().then(() => setIsPlaying(true)).catch(() => {}),
     pause: () => pauseSong(),
     next: () => nextTrack(),
     prev: () => prevTrack(),
     seek: (t) => seek(t),
+    skip: (sec) => skipBy(sec),
   };
   useEffect(() => {
     const ms = navigator.mediaSession;
@@ -570,6 +648,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     on('nexttrack', () => controls.current.next());
     on('previoustrack', () => controls.current.prev());
     on('seekto', (d) => d.seekTime !== undefined && controls.current.seek(d.seekTime));
+    on('seekforward', (d) => controls.current.skip(d.seekOffset || 15));
+    on('seekbackward', (d) => controls.current.skip(-(d.seekOffset || 15)));
     // The phone itself can pause music (a call, headphones pulled out): show that in the app too.
     const audio = audioRef.current;
     const onPause = () => audio && !audio.ended && setIsPlaying(false);
@@ -598,7 +678,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     if (!navigator.mediaSession?.setPositionState || !currentSong || !Number.isFinite(duration) || duration <= 0) return;
     try {
-      navigator.mediaSession.setPositionState({ duration, position: Math.min(currentTime, duration), playbackRate: 1 });
+      navigator.mediaSession.setPositionState({ duration, position: Math.min(currentTime, duration), playbackRate: isEpisode(currentSong) ? playbackRate : 1 });
     } catch {
       // ignore: only the progress bar on the lock screen
     }
@@ -752,6 +832,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         removeDownload,
         refreshOfflineTracks,
         fetchLyricsForSong,
+        playbackRate,
+        setPlaybackRate,
+        skipBy,
       }}
     >
       {children}
