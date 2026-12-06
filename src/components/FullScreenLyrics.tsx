@@ -27,10 +27,12 @@ export const FullScreenLyrics: React.FC = () => {
 
   return (
     <div className="h-full flex flex-col min-h-0">
-      <div ref={box} className="relative flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-5 py-[30%] pr-2 [mask-image:linear-gradient(transparent,black_12%,black_88%,transparent)]">
+      <div ref={box} className="group relative flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-7 md:space-y-10 py-[30%] pr-2 [scrollbar-width:none] [mask-image:linear-gradient(transparent,black_10%,black_88%,transparent)]">
         {lines.map((line, i) => {
           const active = i === activeLrcIndex;
-          const past = i < activeLrcIndex;
+          // Lines further from the one being sung are softer, so the eye stays on the current line.
+          const distance = activeLrcIndex < 0 ? 2 : Math.abs(i - activeLrcIndex);
+          const blur = active ? 'blur-0' : distance === 1 ? 'blur-[1.5px]' : 'blur-[3px]';
           return (
             <button
               key={i}
@@ -38,8 +40,8 @@ export const FullScreenLyrics: React.FC = () => {
               data-line={i}
               onClick={() => seek(Math.max(0, line.time - lyricOffset))}
               aria-current={active ? 'true' : undefined}
-              className={`block w-full text-left font-bold leading-snug transition-all duration-300 cursor-pointer ${
-                active ? 'text-white text-2xl md:text-4xl' : past ? 'text-white/35 text-xl md:text-3xl hover:text-white/60' : 'text-white/55 text-xl md:text-3xl hover:text-white/80'
+              className={`block w-full text-left font-extrabold tracking-tight leading-[1.15] text-[1.7rem] md:text-5xl transition-all duration-500 ease-out cursor-pointer origin-left group-hover:blur-0 ${blur} ${
+                active ? 'text-white opacity-100 scale-100' : 'text-white opacity-35 scale-[0.97] hover:opacity-70'
               }`}
             >
               {line.text}
@@ -48,7 +50,7 @@ export const FullScreenLyrics: React.FC = () => {
         })}
       </div>
       {/* Some recordings start a little earlier or later than the lyric times: nudge them. */}
-      <div className="shrink-0 flex items-center justify-end gap-2 pt-3 text-xs text-[#bac9cd]">
+      <div className="shrink-0 flex items-center justify-end gap-2 pt-3 text-xs text-white/60">
         <span>
           {tr('Lyrics timing')} {lyricOffset > 0 ? '+' : ''}
           {lyricOffset.toFixed(1)}s

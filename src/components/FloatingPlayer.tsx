@@ -247,7 +247,12 @@ export const FloatingPlayer: React.FC<FloatingPlayerProps> = ({ openLyrics, abov
 
       {/* Full-screen player */}
       {full && (
-        <div role="dialog" aria-label={tr('Now playing')} className="fixed inset-0 z-[60] bg-gradient-to-b from-[#1d2a2e] to-[#0b0b0b] flex flex-col px-6 pt-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] overflow-y-auto">
+        <div role="dialog" aria-label={tr('Now playing')} className="fixed inset-0 z-[60] isolate bg-[#0b0b0b] flex flex-col px-6 pt-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] overflow-y-auto">
+          {/* Background: the song's own cover, hugely blurred, so every song gets its own colours. */}
+          <div aria-hidden className="fixed inset-0 -z-10 overflow-hidden pointer-events-none">
+            <img src={currentSong.coverUrl} alt="" className="absolute inset-0 w-full h-full object-cover scale-150 blur-[90px] saturate-150 opacity-70" />
+            <div className="absolute inset-0 bg-gradient-to-b from-black/35 via-black/45 to-black/70" />
+          </div>
           <div className="flex items-center justify-between h-12 shrink-0">
             <button type="button" onClick={() => setFull(false)} aria-label={tr('Close')} className={icon}><ChevronDown className="w-7 h-7" /></button>
             <p className="text-xs text-[#bac9cd]">{tr('Now playing')}</p>
