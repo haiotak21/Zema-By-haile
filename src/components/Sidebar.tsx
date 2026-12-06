@@ -8,8 +8,9 @@ import { usePlayer } from '../context/PlayerContext';
 interface SidebarProps {
   currentTab: string;
   setCurrentTab: (tab: string) => void;
-  openMusicModal: () => void;
-  openVoiceModal: () => void;
+  /** Left out for people without Pro: the AI section is hidden. */
+  openMusicModal?: () => void;
+  openVoiceModal?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -84,7 +85,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </nav>
         </section>
 
-        {/* AI Studio Innovations */}
+        {/* AI Studio Innovations (Pro only) */}
+        {openMusicModal && openVoiceModal && (
         <section>
           <p className="px-4 text-[10px] font-bold text-amber-400/80 uppercase tracking-[0.2em] mb-3 flex items-center gap-1.5">
             <Wand2 className="w-3 h-3 text-amber-400" /> AI Innovations
@@ -125,6 +127,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           </div>
         </section>
+        )}
 
         {/* Your Content Section */}
         <section>

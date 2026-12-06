@@ -3,6 +3,7 @@ import { X, Sparkles, Plus, Minus, RefreshCw, Send, Loader2 } from 'lucide-react
 import { usePlayer } from '../context/PlayerContext';
 import { useLanguage } from '../context/LanguageContext';
 import { formatTime } from '../utils/lrcParser';
+import { useAuth } from '../context/AuthContext';
 
 interface LyricsPaneProps {
   onClose: () => void;
@@ -11,6 +12,9 @@ interface LyricsPaneProps {
 export const LyricsPane: React.FC<LyricsPaneProps> = ({ onClose }) => {
   const { currentSong, currentLyrics, activeLrcIndex, lyricOffset, setLyricOffset, currentTime } = usePlayer();
   const { t } = useLanguage();
+  const { user } = useAuth();
+  // The AI translation is a Pro feature (staff have Pro too); free listeners don't see it.
+  const hasAI = Boolean(user?.isPro) || user?.role === 'admin' || user?.role === 'superadmin';
 
   const activeLineRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -156,7 +160,7 @@ export const LyricsPane: React.FC<LyricsPaneProps> = ({ onClose }) => {
       </div>
 
       {/* AI Action Footer */}
-      {currentLyrics && (
+      {hasAI && currentLyrics && (
         <div className="pt-3 border-t border-white/5">
           <button
             onClick={handleAiTranslate}

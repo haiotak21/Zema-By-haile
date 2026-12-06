@@ -1,6 +1,7 @@
-// Home: a greeting and filters (All · Music · Podcasts · News), quick tiles for what the person plays
-// most, the Spotlight (admin banners and ads, or the featured song) next to their personal Zema Mixes,
-// then rows to scroll: Jump back in, Trending, New releases, Podcasts, collections, artists and news.
+// Home: the big banner at the top (the song an admin pinned, rotating with the admin's banners and ads),
+// a greeting and filters (All · Music · Podcasts · News), quick tiles for what the person plays most,
+// their Zema Mixes, then rows to scroll: Jump back in, Trending, New releases, Podcasts, collections,
+// artists and news.
 import React, { useEffect, useMemo, useState } from 'react';
 import { Play, Pause, Sparkles, Mic2, ShieldCheck } from 'lucide-react';
 import type { Song, Artist } from '../types';
@@ -84,7 +85,6 @@ export const HomeView: React.FC<{ onNavigateToArtist?: (artistId: string) => voi
   const [collections, setCollections] = useState<{ slug: string; count: number; coverUrl: string | null }[]>([]);
   const [news, setNews] = useState<NewsItem[]>([]);
   const [podcasts, setPodcasts] = useState<PodcastShow[]>([]);
-  const [promoCount, setPromoCount] = useState<number | null>(null);
   // Artists see their own released songs; staff get a way back to the admin panel. Same Home for everyone.
   const isArtist = user?.role === 'artist';
   const isStaffUser = user?.role === 'admin' || user?.role === 'superadmin';
@@ -216,6 +216,27 @@ export const HomeView: React.FC<{ onNavigateToArtist?: (artistId: string) => voi
     <div className="pb-16 -mx-4 md:-mx-8">
       {/* Top: greeting, filters and quick tiles on a soft Zema-coloured glow */}
       <div className="px-4 md:px-8 pt-2 pb-8 bg-gradient-to-b from-[#0f3d45]/90 via-[#13262a]/60 to-transparent rounded-t-2xl">
+        {/* The top banner: the pinned (featured) song, plus any banners and ads the admin added */}
+        {(filter === 'all' || filter === 'music') && (
+          <PromoBanner
+            placement="home_top"
+            fill
+            className="h-[340px] md:h-[420px] mb-7"
+            lead={
+              featured ? (
+                <HeroSong
+                  song={featured}
+                  playing={currentSong?.id === featured.id && isPlaying}
+                  onPlay={() => (currentSong?.id === featured.id ? togglePlay() : playSong(featured, [featured, ...byPlays.filter((x) => x.id !== featured.id)]))}
+                  onArtist={() => openArtist(featured.artistId)}
+                  label={featured.isFeatured ? tr('Featured on Zema') : t('trendingEthiopia')}
+                  playLabel={t('playNow')}
+                  artistLabel={t('viewProfile')}
+                />
+              ) : undefined
+            }
+          />
+        )}
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <h1 className="text-2xl md:text-3xl font-extrabold text-white tracking-tight">
             {greeting}
@@ -252,44 +273,22 @@ export const HomeView: React.FC<{ onNavigateToArtist?: (artistId: string) => voi
           <p className="text-center text-[#bac9cd] py-20 border border-dashed border-white/10 rounded-2xl">{tr('No songs have been published yet. Approved songs will appear here.')}</p>
         )}
 
-        {/* Spotlight (banners and ads from the admin, or the featured song) beside Made for you */}
-        {showMusic && (featured || mixes.length > 0 || promoCount) ? (
-          <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] gap-8 items-stretch">
-            <section className="space-y-3 min-w-0 flex flex-col">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-[#FFD700]" />
-                <h2 className="text-2xl font-extrabold text-white tracking-tight">{tr('Spotlight')}</h2>
-              </div>
-              <div className="flex-1 min-h-[220px]">
-                <PromoBanner placement="home_top" fill className="h-full" onLoaded={setPromoCount} />
-                {promoCount === 0 && featured && (
-                  <FeaturedCard
-                    song={featured}
-                    playing={currentSong?.id === featured.id && isPlaying}
-                    onPlay={() => (currentSong?.id === featured.id ? togglePlay() : playSong(featured, [featured, ...byPlays.filter((x) => x.id !== featured.id)]))}
-                    onArtist={() => openArtist(featured.artistId)}
-                    label={t('trendingEthiopia')}
-                  />
-                )}
-              </div>
-            </section>
-            {mixes.length > 0 && (
-              <Shelf eyebrow={signedIn ? tr('Made for') : undefined} title={signedIn ? user!.name : tr('Mixes to start with')}>
-                {mixes.map((m, i) => (
-                  <MediaCard
-                    key={m.id}
-                    image={<MixCover cover={m.cover} n={i + 1} />}
-                    title={tr('Zema Mix {n}', { n: String(i + 1).padStart(2, '0') })}
-                    subtitle={tr('{names} and more', { names: m.artists.slice(0, 3).join(', ') })}
-                    onOpen={() => playList(m.songs)}
-                    onPlay={() => playList(m.songs)}
-                    playing={isPlayingList(m.songs.map((s) => s.id))}
-                  />
-                ))}
-              </Shelf>
-            )}
-          </div>
-        ) : null}
+        {/* Made for you: personal Zema Mixes */}
+        {showMusic && mixes.length > 0 && (
+          <Shelf eyebrow={signedIn ? tr('Made for') : undefined} title={signedIn ? user!.name : tr('Mixes to start with')}>
+            {mixes.map((m, i) => (
+              <MediaCard
+                key={m.id}
+                image={<MixCover cover={m.cover} n={i + 1} />}
+                title={tr('Zema Mix {n}', { n: String(i + 1).padStart(2, '0') })}
+                subtitle={tr('{names} and more', { names: m.artists.slice(0, 3).join(', ') })}
+                onOpen={() => playList(m.songs)}
+                onPlay={() => playList(m.songs)}
+                playing={isPlayingList(m.songs.map((s) => s.id))}
+              />
+            ))}
+          </Shelf>
+        )}
 
         {showMusic && jumpBack.length > 0 && (
           <Shelf title={tr('Jump back in')} onShowAll={() => goTo('/library')}>
@@ -471,26 +470,44 @@ const MixCover: React.FC<{ cover: string; n: number }> = ({ cover, n }) => (
   </span>
 );
 
-/** When no banner is running, the Spotlight shows the featured song. */
-const FeaturedCard: React.FC<{ song: Song; playing: boolean; onPlay: () => void; onArtist: () => void; label: string }> = ({ song, playing, onPlay, onArtist, label }) => (
-  <div className="relative h-full min-h-[220px] rounded-2xl overflow-hidden border border-white/10 bg-gradient-to-br from-[#00687a] via-[#0d3a42] to-[#3d3315]">
-    <img src={song.coverUrl} alt="" className="absolute right-0 top-0 h-full w-1/2 object-cover opacity-80 [mask-image:linear-gradient(to_left,black_40%,transparent)]" referrerPolicy="no-referrer" />
-    <div className="relative h-full flex flex-col justify-between p-6 md:p-7 max-w-[70%]">
-      <div>
-        <p className="text-[11px] font-bold uppercase tracking-widest text-[#FFD700]">{label}</p>
-        <h3 className="mt-2 text-3xl md:text-4xl font-black text-white leading-tight line-clamp-2">{song.title}</h3>
-        {song.amharicTitle && !song.title.includes(song.amharicTitle) && <p className="text-[#FFD700] font-serif text-lg">{song.amharicTitle}</p>}
-        <p className="mt-2 text-sm text-white/80 line-clamp-1">
-          {song.artistName} · {song.genre}
-        </p>
+/** The big top banner for the pinned song: its cover fills the banner, with title, artist and Play. */
+const HeroSong: React.FC<{ song: Song; playing: boolean; onPlay: () => void; onArtist: () => void; label: string; playLabel: string; artistLabel: string }> = ({
+  song,
+  playing,
+  onPlay,
+  onArtist,
+  label,
+  playLabel,
+  artistLabel,
+}) => (
+  <div className="relative h-full overflow-hidden group">
+    <div className="absolute inset-0 bg-cover bg-center transition-transform duration-700 group-hover:scale-105" style={{ backgroundImage: `url('${song.coverUrl}')` }} />
+    <div className="absolute inset-0 bg-gradient-to-t from-[#0b0b0b] via-[#0b0b0b]/60 to-transparent" />
+    <div className="absolute inset-0 bg-gradient-to-r from-[#0b0b0b]/70 via-transparent to-transparent" />
+    <div className="absolute bottom-0 left-0 p-5 md:p-8 w-full md:w-2/3">
+      <div className="flex items-center gap-2 mb-4 bg-black/40 backdrop-blur-md w-fit px-3 py-1 rounded-full border border-[#FFD700]/30">
+        <Sparkles className="w-4 h-4 text-[#FFD700]" />
+        <span className="text-[#FFD700] text-[10px] font-bold uppercase tracking-widest">{label}</span>
       </div>
-      <div className="flex items-center gap-3 mt-5 flex-wrap">
-        <button type="button" onClick={onPlay} className="px-6 h-11 rounded-full bg-[#00ddfa] text-[#001f25] font-bold flex items-center gap-2 hover:scale-105 transition cursor-pointer">
-          {playing ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}
-          {tr(playing ? 'Pause' : 'Play now')}
+      <h2 className="text-3xl md:text-5xl font-extrabold text-white mb-2 leading-tight tracking-tight line-clamp-2">
+        {song.title}{' '}
+        {song.amharicTitle && !song.title.includes(song.amharicTitle) && <span className="text-[#FFD700] font-normal font-serif">({song.amharicTitle})</span>}
+      </h2>
+      <p className="text-[#bac9cd] text-sm md:text-base mb-6 md:mb-8 line-clamp-2 max-w-xl leading-relaxed">
+        {song.artistName} · {song.genre}
+        {isAlbum(song.albumTitle) ? ` · ${song.albumTitle}` : ''}
+      </p>
+      <div className="flex items-center gap-3 md:gap-4">
+        <button
+          type="button"
+          onClick={onPlay}
+          className="bg-[#FFD700] hover:bg-[#ffe234] text-black px-6 md:px-10 py-3 whitespace-nowrap rounded-full font-bold flex items-center gap-2 hover:scale-105 active:scale-95 transition-all shadow-lg shadow-[#FFD700]/20 cursor-pointer"
+        >
+          {playing ? <Pause className="w-5 h-5 fill-black" /> : <Play className="w-5 h-5 fill-black ml-0.5" />}
+          <span>{playing ? tr('Pause') : playLabel}</span>
         </button>
-        <button type="button" onClick={onArtist} className="px-5 h-11 rounded-full border border-white/30 text-white font-bold hover:bg-white/10 cursor-pointer">
-          {tr('View artist')}
+        <button type="button" onClick={onArtist} className="border border-white/20 backdrop-blur-md text-white px-5 md:px-8 py-3 whitespace-nowrap rounded-full font-bold hover:bg-white/10 transition-all cursor-pointer">
+          {artistLabel}
         </button>
       </div>
     </div>

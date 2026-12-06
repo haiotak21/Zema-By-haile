@@ -10,8 +10,9 @@ import { tr } from '../utils/tr';
 // Each banner counts as seen once per visit, not on every slide or re-render.
 const seenThisVisit = new Set<string>();
 
-/** `fill`: fills its box (a card on Home) instead of keeping the banner's own shape. `onEmpty` is told when there is nothing to show. */
-export const PromoBanner: React.FC<{ placement: 'home_top' | 'home_middle' | 'search'; className?: string; fill?: boolean; onLoaded?: (count: number) => void }> = ({ placement, className = '', fill = false, onLoaded }) => {
+/** `fill`: fills its box instead of keeping the banner's own shape. `onLoaded` is told how many banners there are.
+ *  `lead`: a first slide of our own (Home's pinned song) that rotates with the admin's banners. */
+export const PromoBanner: React.FC<{ placement: 'home_top' | 'home_middle' | 'search'; className?: string; fill?: boolean; onLoaded?: (count: number) => void; lead?: React.ReactNode }> = ({ placement, className = '', fill = false, onLoaded, lead }) => {
   const { user } = useAuth();
   const [promos, setPromos] = useState<Promo[]>([]);
   const [index, setIndex] = useState(0);
@@ -30,7 +31,10 @@ export const PromoBanner: React.FC<{ placement: 'home_top' | 'home_middle' | 'se
     // Pro status can change who sees ads.
   }, [placement, user?.id, (user as { proExpiresAt?: string | null } | null)?.proExpiresAt]);
 
-  const current = promos[index];
+  const offset = lead ? 1 : 0;
+  const total = promos.length + offset;
+  const onLead = Boolean(lead) && index === 0;
+  const current = onLead ? undefined : promos[index - offset];
   useEffect(() => {
     if (!current || seenThisVisit.has(current.id)) return;
     seenThisVisit.add(current.id);
@@ -38,15 +42,15 @@ export const PromoBanner: React.FC<{ placement: 'home_top' | 'home_middle' | 'se
   }, [current?.id]);
 
   useEffect(() => {
-    if (promos.length < 2 || paused) return;
-    const t = setInterval(() => setIndex((i) => (i + 1) % promos.length), 6000);
+    if (total < 2 || paused) return;
+    const t = setInterval(() => setIndex((i) => (i + 1) % total), 7000);
     return () => clearInterval(t);
-  }, [promos.length, paused]);
+  }, [total, paused]);
 
-  if (!current) return null;
-  const go = (by: number) => setIndex((i) => (i + by + promos.length) % promos.length);
+  if (!current && !onLead) return null;
+  const go = (by: number) => setIndex((i) => (i + by + total) % total);
   const click = () => {
-    if (!current.link) return;
+    if (!current?.link) return;
     api.post(`/api/promotions/${current.id}/click`).catch(() => {});
     openLink(current.link);
   };
@@ -67,6 +71,9 @@ export const PromoBanner: React.FC<{ placement: 'home_top' | 'home_middle' | 'se
         if (Math.abs(dx) > 40) go(dx < 0 ? 1 : -1);
       }}
     >
+      {onLead ? (
+        <div key="lead" className="h-full animate-fadeIn">{lead}</div>
+      ) : current && (
       <button
         type="button"
         onClick={click}
@@ -92,7 +99,8 @@ export const PromoBanner: React.FC<{ placement: 'home_top' | 'home_middle' | 'se
           <span className="absolute top-3 left-3 text-[10px] font-bold uppercase tracking-wider bg-black/60 text-white/90 px-2 py-0.5 rounded">{tr('Ad')}</span>
         )}
       </button>
-      {promos.length > 1 && (
+      )}
+      {total > 1 && (
         <>
           <button type="button" onClick={() => go(-1)} aria-label={tr('Previous')} className="hidden md:flex absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/50 text-white items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer">
             <ChevronLeft className="w-5 h-5" />
@@ -101,12 +109,12 @@ export const PromoBanner: React.FC<{ placement: 'home_top' | 'home_middle' | 'se
             <ChevronRight className="w-5 h-5" />
           </button>
           <div className="absolute top-3 right-3 flex gap-1.5">
-            {promos.map((p, i) => (
+            {Array.from({ length: total }, (_, i) => (
               <button
-                key={p.id}
+                key={i}
                 type="button"
                 onClick={() => setIndex(i)}
-                aria-label={`${i + 1} / ${promos.length}`}
+                aria-label={`${i + 1} / ${total}`}
                 aria-current={i === index}
                 className={`h-1.5 rounded-full transition-all cursor-pointer ${i === index ? 'w-5 bg-white' : 'w-1.5 bg-white/50'}`}
               />

@@ -9,6 +9,8 @@ import { NewsPage } from './views/content/NewsPages';
 import { SiteAlertStrip } from './components/SiteAlertStrip';
 import { LikedSongsPage } from './views/LikedSongsPage';
 import { PlaylistDetailPage } from './views/PlaylistDetailPage';
+import { ArtistDetailPage } from './views/ArtistDetailPage';
+import { AlbumDetailPage } from './views/AlbumDetailPage';
 import { SupportCenter } from './components/SupportCenter';
 import { VerifyEmailPage, ForgotPasswordPage, ResetPasswordPage } from './views/auth/AccountPages';
 import type { User } from './types';
@@ -153,6 +155,8 @@ function MainApp() {
   // /admin is only for staff and /studio only for artists (and staff). Every API behind them is also
   // checked on the server; this just keeps other people from seeing an empty shell.
   const signedIn = Boolean(user && user.role !== 'guest');
+  // AI features (Lyria studio, Live Voice, lyrics translation) are shown to Pro members only.
+  const hasAI = Boolean(user?.isPro) || isStaff;
   // Where a page someone may not open sends them instead, and whether the sign-in form opens.
   let currentTab = urlTab;
   let authMode: 'login' | 'signup' | null = null;
@@ -215,6 +219,10 @@ function MainApp() {
         return <LikedSongsPage />;
       case 'playlist':
         return <PlaylistDetailPage />;
+      case 'artist':
+        return <ArtistDetailPage onNavigate={setCurrentTab} />;
+      case 'album':
+        return <AlbumDetailPage onNavigate={setCurrentTab} />;
       case 'podcasts':
         return <PodcastsPage />;
       case 'podcast':
@@ -247,9 +255,9 @@ function MainApp() {
       </>
     );
   }
-  // Playlists open inside the app for signed-in listeners (their own are edited there); a public page for others.
-  const inAppPlaylist = currentTab === 'playlist' && signedIn && !isStaff;
-  const SharePage = { song: SongPage, artist: ArtistPage, album: AlbumPage, playlist: inAppPlaylist ? undefined : PlaylistPage, collection: CollectionPage }[currentTab];
+  // Playlists, artists and albums open inside the app for signed-in listeners; a public page for others.
+  const inApp = signedIn && !isStaff;
+  const SharePage = { song: SongPage, artist: inApp ? undefined : ArtistPage, album: inApp ? undefined : AlbumPage, playlist: inApp ? undefined : PlaylistPage, collection: CollectionPage }[currentTab];
   if (SharePage) {
     return (
       <>
@@ -362,8 +370,8 @@ function MainApp() {
       <Sidebar
         currentTab={currentTab}
         setCurrentTab={setCurrentTab}
-        openMusicModal={() => setShowMusicModal(true)}
-        openVoiceModal={() => setShowVoiceModal(true)}
+        openMusicModal={hasAI ? () => setShowMusicModal(true) : undefined}
+        openVoiceModal={hasAI ? () => setShowVoiceModal(true) : undefined}
       />
 
       {/* Top Navbar */}
@@ -377,8 +385,8 @@ function MainApp() {
           if (currentTab !== 'search') setCurrentTab('search');
         }}
         openQualityModal={() => setShowQualityModal(true)}
-        openMusicModal={() => setShowMusicModal(true)}
-        openVoiceModal={() => setShowVoiceModal(true)}
+        openMusicModal={hasAI ? () => setShowMusicModal(true) : undefined}
+        openVoiceModal={hasAI ? () => setShowVoiceModal(true) : undefined}
       />
 
       {appNotice && <NoticeBanner tone="info" message={appNotice} onClose={() => setAppNotice(null)} />}
@@ -402,7 +410,7 @@ function MainApp() {
 
       {/* Floating Bottom Music Player Bar */}
       <FloatingPlayer aboveNav openLyrics={() => setIsLyricsOpen(!isLyricsOpen)} />
-      <MobileNav currentTab={currentTab} setCurrentTab={setCurrentTab} openQuality={() => setShowQualityModal(true)} openMusic={() => setShowMusicModal(true)} openVoice={() => setShowVoiceModal(true)} />
+      <MobileNav currentTab={currentTab} setCurrentTab={setCurrentTab} openQuality={() => setShowQualityModal(true)} openMusic={hasAI ? () => setShowMusicModal(true) : undefined} openVoice={hasAI ? () => setShowVoiceModal(true) : undefined} />
 
       {/* Synchronized LRC Lyrics Side Drawer */}
       {isLyricsOpen && <LyricsPane onClose={() => setIsLyricsOpen(false)} />}
@@ -414,7 +422,7 @@ function MainApp() {
       />
 
       {/* Lyria 3 AI Music Generator Studio Modal */}
-      {showMusicModal && (
+      {hasAI && showMusicModal && (
       <MusicGeneratorModal
         isOpen={showMusicModal}
         onClose={() => setShowMusicModal(false)}
@@ -425,7 +433,7 @@ function MainApp() {
       )}
 
       {/* Zema 3.1 Live Voice Conversation Modal */}
-      {showVoiceModal && <LiveVoiceModal isOpen onClose={() => setShowVoiceModal(false)} />}
+      {hasAI && showVoiceModal && <LiveVoiceModal isOpen onClose={() => setShowVoiceModal(false)} />}
 
       {/* User Onboarding Preferences Modal */}
       <OnboardingModal

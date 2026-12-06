@@ -592,6 +592,7 @@ async function run() {
     const buyer = new Browser();
     await buyer.signUp('Pro Buyer', `buyer_${RUN}@zema.test`, 'buyer-pass-123');
     check((await buyer.req('/api/ai/generate-music', { method: 'POST', json: { prompt: 'x' } })).data.code === 'PRO_REQUIRED', 'Not Pro before paying');
+    check((await buyer.req('/api/ai/amharic-helper', { method: 'POST', json: { prompt: 'x' } })).data.code === 'PRO_REQUIRED', 'Lyrics AI helper is Pro-only (free listeners are refused)');
     const plans = await anon.req('/api/payments/plans');
     check(plans.data.configured === true && plans.data.plans.length === 2, 'Plans listed', plans.data);
     const unverifiedCheckout = await buyer.req('/api/payments/checkout', { method: 'POST', json: { plan: 'pro_monthly' } });

@@ -11,8 +11,9 @@ interface NavbarProps {
   searchQuery: string;
   setSearchQuery: (q: string) => void;
   openQualityModal: () => void;
-  openMusicModal: () => void;
-  openVoiceModal: () => void;
+  /** Left out for people without Pro: the AI buttons are hidden. */
+  openMusicModal?: () => void;
+  openVoiceModal?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -63,6 +64,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       {/* Header Controls & Quick AI Buttons */}
       <div className="flex items-center gap-2.5 md:gap-3">
         {/* Lyria 3 Music Generator Button */}
+        {openMusicModal && (
         <button
           onClick={openMusicModal}
           className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-amber-500/20 to-amber-600/20 text-amber-300 hover:from-amber-500/30 hover:to-amber-600/30 text-xs font-semibold border border-amber-500/40 transition-all cursor-pointer shadow-sm shadow-amber-500/10"
@@ -71,8 +73,10 @@ export const Navbar: React.FC<NavbarProps> = ({
           <span className="hidden lg:inline">Lyria 3 Studio</span>
           <span className="px-1.5 py-0.2 text-[9px] font-extrabold uppercase rounded bg-amber-500 text-black">PRO</span>
         </button>
+        )}
 
         {/* Zema Live Voice Assistant Button */}
+        {openVoiceModal && (
         <button
           onClick={openVoiceModal}
           className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-cyan-500/20 to-blue-600/20 text-cyan-300 hover:from-cyan-500/30 hover:to-blue-600/30 text-xs font-semibold border border-cyan-500/40 transition-all cursor-pointer shadow-sm shadow-cyan-500/10"
@@ -81,6 +85,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <span className="hidden lg:inline">Live Voice</span>
           <span className="px-1.5 py-0.2 text-[9px] font-extrabold uppercase rounded bg-cyan-400 text-black">PRO</span>
         </button>
+        )}
 
         {/* Network Status Badge */}
         <span

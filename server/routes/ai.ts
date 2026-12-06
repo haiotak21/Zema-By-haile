@@ -38,7 +38,7 @@ export function checkAIRateLimit(req: express.Request, res: express.Response, ne
 }
 
 // Protected Zema AI Helper Route (JWT Auth + Rate Limited)
-aiRouter.post('/api/ai/amharic-helper', authenticateJWT, checkAIRateLimit, async (req, res) => {
+aiRouter.post('/api/ai/amharic-helper', requirePro, checkAIRateLimit, async (req, res) => {
   const { prompt, lyricsText } = req.body;
   const pText = prompt || lyricsText || '';
   const isAmharic = /[\u1200-\u137F]/.test(pText);

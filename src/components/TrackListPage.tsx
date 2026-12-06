@@ -1,5 +1,6 @@
-// The big-header song list used by Liked Songs and playlists: cover, title, play / shuffle / download,
-// search and sort, and a table with album, date added and length. Zema colours throughout.
+// The big-header song list used by Liked Songs, playlists and albums: cover, title, play / shuffle /
+// download, search and sort, and a table with album, date added and length (albums: plays and length).
+// With `heroImage` the header is a full-width photo with the title over it. Zema colours throughout.
 import React, { useMemo, useRef, useState, useEffect } from 'react';
 import { Play, Pause, Shuffle, ArrowDownCircle, CheckCircle2, Search, ListFilter, Check, Clock3, Heart, X, GripVertical, ListMusic } from 'lucide-react';
 import type { Song } from '../types';
@@ -84,6 +85,12 @@ interface Props {
   empty: React.ReactNode;
   /** Full width under the app's padding (in the app) or a rounded card (on public pages). */
   bleed?: boolean;
+  /** A wide photo behind the title (album pages); the cover then sits small beside the play button. */
+  heroImage?: string;
+  /** 'album': the table shows plays instead of album and date added. */
+  columns?: 'playlist' | 'album';
+  /** Shown under the songs (release date, more by the artist). */
+  footer?: React.ReactNode;
 }
 
 export const TrackListPage: React.FC<Props> = ({
@@ -104,6 +111,9 @@ export const TrackListPage: React.FC<Props> = ({
   onReorder,
   empty,
   bleed = true,
+  heroImage,
+  columns = 'playlist',
+  footer,
 }) => {
   const { currentSong, isPlaying, playSong, togglePlay, isShuffle, toggleShuffle, offlineTracks, downloadProgress, downloadSong } = usePlayer();
   const { user } = useAuth();
@@ -182,12 +192,29 @@ export const TrackListPage: React.FC<Props> = ({
   };
 
   const titleSize = title.length <= 14 ? 'text-5xl sm:text-6xl lg:text-8xl' : title.length <= 28 ? 'text-4xl sm:text-5xl lg:text-6xl' : 'text-3xl sm:text-4xl lg:text-5xl';
-  const cols = 'grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[2rem_minmax(0,1.6fr)_minmax(0,1fr)_8.5rem_7.5rem]';
+  const albumCols = columns === 'album';
+  const cols = albumCols
+    ? 'grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[2rem_minmax(0,1fr)_9rem_7.5rem]'
+    : 'grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[2rem_minmax(0,1.6fr)_minmax(0,1fr)_8.5rem_7.5rem]';
+  const heroTitle = title.length <= 14 ? 'text-5xl sm:text-7xl lg:text-8xl xl:text-9xl' : title.length <= 28 ? 'text-4xl sm:text-6xl lg:text-7xl' : 'text-3xl sm:text-5xl lg:text-6xl';
   const iconBtn = 'text-[#bac9cd] hover:text-white hover:scale-105 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed';
 
   return (
     <div className={`pb-16 ${bleed ? '-mx-4 md:-mx-8' : ''}`}>
       {/* Header */}
+      {heroImage ? (
+        <header className={`relative overflow-hidden min-h-[340px] sm:min-h-[400px] lg:min-h-[460px] flex items-end bg-[#1c1b1d] ${bleed ? '' : 'rounded-t-2xl'}`}>
+          <img src={heroImage} alt="" className="absolute inset-0 w-full h-full object-cover object-[center_30%]" referrerPolicy="no-referrer" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/10" />
+          <div className="absolute inset-0 bg-gradient-to-r from-black/50 via-transparent to-transparent" />
+          <div className="relative w-full px-4 md:px-8 pt-24 pb-6 sm:pb-8 space-y-2 sm:space-y-3 min-w-0">
+            <p className="text-sm font-semibold text-white/90 drop-shadow">{kind}</p>
+            <h1 className={`${heroTitle} font-black text-white tracking-tight leading-[0.92] break-words drop-shadow-[0_4px_24px_rgba(0,0,0,0.5)]`}>{title}</h1>
+            {description && <p className="text-sm sm:text-base text-white/85 line-clamp-2 max-w-2xl drop-shadow">{description}</p>}
+            <div className="text-sm text-white/90 drop-shadow">{meta}</div>
+          </div>
+        </header>
+      ) : (
       <header className={`bg-gradient-to-b ${gradient} to-[#131315] px-4 md:px-8 pt-8 pb-6 ${bleed ? '' : 'rounded-t-2xl'}`}>
         <div className="flex flex-col sm:flex-row sm:items-end gap-5 sm:gap-7">
           <div className="w-44 h-44 sm:w-52 sm:h-52 lg:w-60 lg:h-60 shrink-0 rounded-xl overflow-hidden shadow-[0_12px_50px_rgba(0,0,0,0.55)] mx-auto sm:mx-0">{cover}</div>
@@ -199,9 +226,10 @@ export const TrackListPage: React.FC<Props> = ({
           </div>
         </div>
       </header>
+      )}
 
       {/* Buttons */}
-      <div className={`px-4 md:px-8 pt-5 pb-3 bg-gradient-to-b from-black/25 to-transparent`}>
+      <div className={`px-4 md:px-8 pt-5 pb-3 bg-gradient-to-b ${heroImage ? `${gradient} to-transparent` : 'from-black/25 to-transparent'}`}>
         <div className="flex items-center gap-5 sm:gap-6 flex-wrap">
           <button
             type="button"
@@ -212,6 +240,7 @@ export const TrackListPage: React.FC<Props> = ({
           >
             {playingHere && isPlaying ? <Pause className="w-6 h-6 fill-current" /> : <Play className="w-6 h-6 fill-current ml-0.5" />}
           </button>
+          {heroImage && <span className="hidden sm:block w-12 h-12 rounded-md overflow-hidden ring-2 ring-white/30 shadow-lg shrink-0">{cover}</span>}
           <button type="button" onClick={toggleShuffle} aria-pressed={isShuffle} title={tr('Shuffle')} aria-label={tr('Shuffle')} className={`relative ${isShuffle ? 'text-[#00ddfa]' : iconBtn}`}>
             <Shuffle className="w-7 h-7" />
             {isShuffle && <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-[#00ddfa]" />}
@@ -289,8 +318,14 @@ export const TrackListPage: React.FC<Props> = ({
             <div className={`grid ${cols} gap-4 items-center px-3 md:px-4 h-9 text-sm text-[#859397] border-b border-white/10 mb-2`}>
               <span className="hidden md:block text-right">#</span>
               <span>{tr('Title')}</span>
-              <span className="hidden md:block">{tr('Album')}</span>
-              <span className="hidden md:block">{tr('Date added')}</span>
+              {albumCols ? (
+                <span className="hidden md:block text-right">{tr('Plays')}</span>
+              ) : (
+                <>
+                  <span className="hidden md:block">{tr('Album')}</span>
+                  <span className="hidden md:block">{tr('Date added')}</span>
+                </>
+              )}
               <span className="flex justify-end pr-10" aria-label={tr('Length')}>
                 <Clock3 className="w-4 h-4" />
               </span>
@@ -349,6 +384,10 @@ export const TrackListPage: React.FC<Props> = ({
                         </button>
                       </span>
                     </span>
+                    {albumCols ? (
+                      <span className="hidden md:block text-right text-sm text-[#859397] tabular-nums">{(s.playCount || 0).toLocaleString()}</span>
+                    ) : (
+                    <>
                     <span className="hidden md:block min-w-0">
                       {isAlbum(s.albumTitle) ? (
                         <button type="button" onClick={(e) => (e.stopPropagation(), goTo(albumPath(s.id)))} className="truncate text-sm text-[#859397] hover:text-white hover:underline cursor-pointer text-left max-w-full block">
@@ -359,6 +398,8 @@ export const TrackListPage: React.FC<Props> = ({
                       )}
                     </span>
                     <span className="hidden md:block text-sm text-[#859397]">{fmtAdded(addedAt[s.id])}</span>
+                    </>
+                    )}
                     <span className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
                       {onUnlike && (
                         <button type="button" onClick={() => onUnlike(s)} aria-label={tr('Remove from liked songs')} title={tr('Remove from liked songs')} className="text-[#00ddfa] hover:scale-110 transition cursor-pointer">
@@ -375,6 +416,7 @@ export const TrackListPage: React.FC<Props> = ({
           </>
         )}
       </div>
+      {footer}
     </div>
   );
 };

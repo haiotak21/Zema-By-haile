@@ -33,7 +33,11 @@ export const Shelf: React.FC<{
   onShowAll?: () => void;
   children: React.ReactNode;
   className?: string;
-}> = ({ title, eyebrow, onShowAll, children, className = '' }) => {
+  /** Three rows that scroll sideways together (an artist's top songs), instead of one row of cards. */
+  rows?: 3;
+  /** Makes the title a button too (with a › after it). */
+  onTitle?: () => void;
+}> = ({ title, eyebrow, onShowAll, children, className = '', rows, onTitle }) => {
   const row = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ start: true, end: false });
   const update = () => {
@@ -57,7 +61,16 @@ export const Shelf: React.FC<{
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
           {eyebrow && <p className="text-xs text-[#bac9cd]">{eyebrow}</p>}
-          <h2 className="text-2xl font-extrabold text-white tracking-tight truncate">{title}</h2>
+          {onTitle ? (
+            <h2 className="text-2xl font-extrabold text-white tracking-tight truncate">
+              <button type="button" onClick={onTitle} className="inline-flex items-center gap-1 hover:underline cursor-pointer">
+                {title}
+                <ChevronRight className="w-6 h-6 text-[#bac9cd]" aria-hidden />
+              </button>
+            </h2>
+          ) : (
+            <h2 className="text-2xl font-extrabold text-white tracking-tight truncate">{title}</h2>
+          )}
         </div>
         <div className="flex items-center gap-3 shrink-0">
           {onShowAll && (
@@ -75,7 +88,15 @@ export const Shelf: React.FC<{
           </div>
         </div>
       </div>
-      <div ref={row} onScroll={update} className="flex gap-2 overflow-x-auto no-scrollbar snap-x -mx-3 px-1">
+      <div
+        ref={row}
+        onScroll={update}
+        className={
+          rows === 3
+            ? 'grid grid-rows-3 grid-flow-col auto-cols-[88%] sm:auto-cols-[46%] xl:auto-cols-[32%] gap-x-6 overflow-x-auto no-scrollbar snap-x snap-mandatory'
+            : 'flex gap-2 overflow-x-auto no-scrollbar snap-x -mx-3 px-1'
+        }
+      >
         {children}
       </div>
     </section>
