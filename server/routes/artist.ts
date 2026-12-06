@@ -10,6 +10,7 @@ import { artistForUser, canManageSong } from './catalog';
 import { idDocUpload, prepareIdDocument, parseJsonField } from '../idDocuments';
 import { processProfilePhoto } from '../images';
 import { cleanOccasions } from '../../src/lib/collections';
+import { parseSongRights } from '../../src/lib/songRights';
 
 export const artistRouter = Router();
 
@@ -46,6 +47,14 @@ artistRouter.post(
     const audioName = /\.(mp3|m4a|aac|wav|flac|ogg|oga|opus|aif|aiff|wma|mp4)$/i.test(audioFile.originalname || '');
     if (!audioFile.mimetype.startsWith('audio/') && !(audioName && /^(video\/mp4|application\/octet-stream|)$/.test(audioFile.mimetype))) {
       return res.status(400).json({ error: 'Only audio files can be uploaded (MP3, M4A, WAV, FLAC, AAC or OGG).' });
+    }
+
+    // Release and rights details are checked before the slow audio conversion too.
+    const parsed = parseSongRights(b);
+    if (parsed.error !== undefined) return res.status(400).json({ error: parsed.error, code: 'BAD_RIGHTS' });
+    const rights = { value: parsed.value! };
+    if (rights.value.isrc && (await prisma.song.findFirst({ where: { isrc: rights.value.isrc }, select: { id: true } }))) {
+      return res.status(409).json({ error: 'Another song on Zema already has this ISRC. Every recording has its own code: check it with your distributor.', code: 'ISRC_TAKEN' });
     }
 
     // Cover art is checked and processed BEFORE the slow audio conversion, so a bad image fails fast.
@@ -108,6 +117,14 @@ artistRouter.post(
         hlsMasterUrl: media.hlsMasterUrl,
         fileUrls: media.fileUrls as Prisma.InputJsonValue,
         coverArtUrl,
+        releaseDate: new Date(`${rights.value.releaseDate}T00:00:00Z`),
+        recordLabel: rights.value.recordLabel,
+        isrc: rights.value.isrc,
+        upc: rights.value.upc,
+        copyrightOwner: rights.value.copyrightOwner,
+        copyrightYear: rights.value.copyrightYear,
+        explicit: rights.value.explicit,
+        credits: rights.value.credits as unknown as Prisma.InputJsonValue,
         approved: false, // requires admin approval
         ...(lyricsText
           ? { lyric: { create: { content: lyricsText, status: 'pending', uploadedBy: req.user!.id } } }

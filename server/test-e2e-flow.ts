@@ -401,6 +401,14 @@ async function run() {
     form.append('genre', 'Ethio-Pop');
     form.append('artistId', 'artist-1'); // attempt to upload as a seed artist — must be ignored
     form.append('lyricsText', 'ጥቁር ሰው የነፃነት አርማ');
+    form.append('releaseDate', '2012-06-15');
+    form.append('recordLabel', 'Addis Records');
+    form.append('isrc', `et-zm${RUN % 10}-12-${String(RUN).slice(-5)}`);
+    form.append('upc', '036000291452');
+    form.append('copyrightOwner', 'Test Artist Music');
+    form.append('copyrightYear', '2012');
+    form.append('explicit', 'true');
+    form.append('credits', JSON.stringify([{ name: 'Abebe Songwriter', role: 'Songwriter' }, { name: '  ', role: 'Producer' }, { name: 'Odd Role', role: 'Boss' }]));
     nodeFs.mkdirSync(`${process.cwd()}/scratch`, { recursive: true });
     const coverPath = `${process.cwd()}/scratch/test-cover-${RUN}.png`;
     nodeExecFileSync(ffmpegStatic as unknown as string, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=1200x900', '-frames:v', '1', coverPath]);
@@ -409,12 +417,36 @@ async function run() {
     const badCover = new FormData();
     badCover.append('audioFile', tinyWav(), 'x.wav');
     badCover.append('coverArt', new Blob([Buffer.from('not an image at all')], { type: 'image/png' }), 'c.png');
+    for (const [field, value, why] of [
+      ['isrc', 'ABC123', 'A wrong ISRC is refused'],
+      ['upc', '036000291453', 'A UPC with a wrong check digit is refused'],
+      ['releaseDate', '2999-01-01', 'A release date in the future is refused'],
+      ['copyrightYear', '1700', 'An impossible copyright year is refused'],
+    ] as const) {
+      const bad = new FormData();
+      bad.append('audioFile', tinyWav(), 'x.wav');
+      bad.append(field, value);
+      const r = await listener.req('/api/artist/upload-song', { method: 'POST', body: bad });
+      check(r.status === 400 && r.data.code === 'BAD_RIGHTS', why, r.data);
+    }
     const badCoverRes = await listener.req('/api/artist/upload-song', { method: 'POST', body: badCover });
     check(badCoverRes.status === 400 && /Cover art/.test(badCoverRes.data.error || ''), 'A broken cover image is rejected before the audio is processed', badCoverRes.data);
     form.append('coverArt', new Blob([coverBytes], { type: 'image/png' }), 'cover.png');
     const upload = await listener.req('/api/artist/upload-song', { method: 'POST', body: form });
     check(upload.status === 201 && upload.data.song?.artistId === artistId, 'Upload credited to the signed-in artist, not the artistId in the body', upload.data);
     const songId = upload.data.song?.id;
+    const up = upload.data.song || {};
+    check(
+      up.releaseDate === '2012-06-15' && up.recordLabel === 'Addis Records' && /^ETZM\d12\d{5}$/.test(up.isrc || '') && up.upc === '036000291452' && up.copyrightOwner === 'Test Artist Music' && up.copyrightYear === 2012 && up.explicit === true,
+      'Release date, label, ISRC, UPC, copyright and explicit from the form are saved',
+      up
+    );
+    check(JSON.stringify(up.credits) === JSON.stringify([{ name: 'Abebe Songwriter', role: 'Songwriter' }, { name: 'Odd Role', role: 'Musician' }]), 'Credits are saved; empty names dropped, unknown roles become Musician', up.credits);
+    const dupIsrc = new FormData();
+    dupIsrc.append('audioFile', tinyWav(), 'x.wav');
+    dupIsrc.append('isrc', up.isrc || 'x');
+    const dupRes = await listener.req('/api/artist/upload-song', { method: 'POST', body: dupIsrc });
+    check(dupRes.status === 409 && dupRes.data.code === 'ISRC_TAKEN', 'Two songs cannot share an ISRC', dupRes.data);
     const coverRes = await fetch(`${BASE_URL}${upload.data.song?.coverUrl}`);
     check(upload.data.song?.coverUrl?.startsWith('/api/media/images/') && coverRes.status === 200 && coverRes.headers.get('content-type') === 'image/jpeg', 'Uploaded cover art is saved (square JPEG) and served', upload.data.song?.coverUrl);
     const mySongs = await listener.req('/api/artist/songs');

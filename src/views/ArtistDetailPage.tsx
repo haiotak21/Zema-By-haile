@@ -2,6 +2,7 @@
 // Top Songs (three rows at a time), Albums, Singles & EPs and similar artists — and an About card.
 // Used inside the app for signed-in listeners and on the public /artist/<id> page for everyone else.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ExplicitBadge } from '../components/ExplicitBadge';
 import { ChevronLeft, Info, Pause, Play, Share2, UserPlus, Check, BadgeCheck, HandCoins } from 'lucide-react';
 import type { Artist, Song } from '../types';
 import { api } from '../lib/api';
@@ -255,9 +256,12 @@ export const ArtistDetailPage: React.FC<{ onNavigate: (to: string) => void; blee
                   </span>
                   <span className="flex-1 min-w-0">
                     <span className={`block truncate font-medium ${here ? 'text-[#00ddfa]' : 'text-white'}`}>{s.title}</span>
-                    <span className="block truncate text-sm text-[#859397]">
-                      {isAlbum(s.albumTitle) ? s.albumTitle : tr('Single')}
-                      {year(s) ? ` · ${year(s)}` : ''}
+                    <span className="flex items-center gap-1.5 min-w-0 text-sm text-[#859397]">
+                      {s.explicit && <ExplicitBadge />}
+                      <span className="truncate">
+                        {isAlbum(s.albumTitle) ? s.albumTitle : tr('Single')}
+                        {year(s) ? ` · ${year(s)}` : ''}
+                      </span>
                     </span>
                   </span>
                   <span onClick={(e) => e.stopPropagation()}>

@@ -2,6 +2,7 @@
 // download, search and sort, and a table with album, date added and length (albums: plays and length).
 // With `heroImage` the header is a full-width photo with the title over it. Zema colours throughout.
 import React, { useMemo, useRef, useState, useEffect } from 'react';
+import { ExplicitBadge } from './ExplicitBadge';
 import { Play, Pause, Shuffle, ArrowDownCircle, CheckCircle2, Search, ListFilter, Check, Clock3, Heart, X, GripVertical, ListMusic } from 'lucide-react';
 import type { Song } from '../types';
 import { usePlayer } from '../context/PlayerContext';
@@ -375,13 +376,16 @@ export const TrackListPage: React.FC<Props> = ({
                           {s.title}
                           {s.amharicTitle && !s.title.includes(s.amharicTitle) && <span className="text-[#859397] font-normal"> · {s.amharicTitle}</span>}
                         </span>
-                        <button
-                          type="button"
-                          onClick={(e) => (e.stopPropagation(), goTo(artistPath(s.artistId)))}
-                          className="block truncate text-sm text-[#859397] hover:text-white hover:underline cursor-pointer text-left max-w-full"
-                        >
-                          {s.artistName}
-                        </button>
+                        <span className="flex items-center gap-1.5 min-w-0">
+                          {s.explicit && <ExplicitBadge />}
+                          <button
+                            type="button"
+                            onClick={(e) => (e.stopPropagation(), goTo(artistPath(s.artistId)))}
+                            className="block truncate text-sm text-[#859397] hover:text-white hover:underline cursor-pointer text-left max-w-full"
+                          >
+                            {s.artistName}
+                          </button>
+                        </span>
                       </span>
                     </span>
                     {albumCols ? (

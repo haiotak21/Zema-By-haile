@@ -86,6 +86,22 @@ export const AlbumDetailPage: React.FC<{ onNavigate: (to: string) => void; bleed
     if (r === 'copied') setTimeout(() => setNotice(null), 2500);
   };
   const released = album.releaseDate ? new Date(album.releaseDate) : null;
+  // Rights shown for the album come from its songs (first song that has each detail).
+  const rights = {
+    copyrightOwner: album.songs.find((s) => s.copyrightOwner)?.copyrightOwner,
+    copyrightYear: album.songs.find((s) => s.copyrightYear)?.copyrightYear,
+    recordLabel: album.songs.find((s) => s.recordLabel)?.recordLabel,
+  };
+  // Everyone credited on any song, one entry per person with all their roles.
+  const creditMap = new Map<string, { name: string; roles: string[] }>();
+  for (const s of album.songs)
+    for (const c of s.credits || []) {
+      const k = c.name.toLowerCase();
+      const e = creditMap.get(k) || { name: c.name, roles: [] };
+      if (!e.roles.includes(c.role)) e.roles.push(c.role);
+      creditMap.set(k, e);
+    }
+  const credits = [...creditMap.values()];
   const playGroup = (list: Song[]) => (currentSong && list.some((s) => s.id === currentSong.id) ? togglePlay() : playSong(list[0], list));
 
   return (
@@ -128,12 +144,31 @@ export const AlbumDetailPage: React.FC<{ onNavigate: (to: string) => void; bleed
       footer={
         <div className="px-4 md:px-8 pt-6 space-y-10">
           {released && !isNaN(released.getTime()) && (
-            <p className="text-sm text-[#859397]">
-              {released.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}
-              <span className="block text-xs mt-1">
-                © {year} {album.artistName}
-              </span>
-            </p>
+            <div className="text-sm text-[#859397]">
+              <p>{released.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}</p>
+              {/* © and ℗ lines from what the artist entered; without details, the artist and release year. */}
+              <p className="text-xs mt-1">
+                © {rights.copyrightYear || year} {rights.copyrightOwner || album.artistName}
+              </p>
+              {rights.recordLabel && (
+                <p className="text-xs">
+                  ℗ {year} {rights.recordLabel}
+                </p>
+              )}
+            </div>
+          )}
+          {credits.length > 0 && (
+            <section aria-label={tr('Credits')}>
+              <h2 className="text-xl font-bold text-white mb-3">{tr('Credits')}</h2>
+              <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-3">
+                {credits.map((c) => (
+                  <li key={c.name} className="min-w-0">
+                    <p className="text-white font-medium truncate">{c.name}</p>
+                    <p className="text-sm text-[#859397] truncate">{c.roles.map((r) => tr(r)).join(', ')}</p>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
           {more.length > 0 && (
             <Shelf title={tr('More by {name}', { name: album.artistName })} onShowAll={() => onNavigate(artistPath(album.artistId))}>

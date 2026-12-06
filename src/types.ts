@@ -96,6 +96,14 @@ export interface Song {
   isTrending?: boolean;
   releaseDate: string;
   scaleType?: 'tizita' | 'bati' | 'ambassel' | 'anchihoye' | 'modern';
+  /** Rights details the artist gave on upload (missing when not given). */
+  explicit?: boolean;
+  recordLabel?: string;
+  isrc?: string;
+  upc?: string;
+  copyrightOwner?: string;
+  copyrightYear?: number;
+  credits?: { name: string; role: string }[];
   /** A podcast episode played in the same player: its id is "ep-<episode id>" and artistId is the show's id. */
   kind?: 'episode';
 }

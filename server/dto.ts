@@ -35,6 +35,13 @@ export function toSongDTO(s: DbSong & { lyric?: { id: string } | null }): Song {
     isTrending: s.isTrending,
     releaseDate: s.releaseDate.toISOString().slice(0, 10),
     scaleType: (s.scaleType as Song['scaleType']) ?? undefined,
+    explicit: s.explicit,
+    ...(s.recordLabel ? { recordLabel: s.recordLabel } : {}),
+    ...(s.isrc ? { isrc: s.isrc } : {}),
+    ...(s.upc ? { upc: s.upc } : {}),
+    ...(s.copyrightOwner ? { copyrightOwner: s.copyrightOwner } : {}),
+    ...(s.copyrightYear ? { copyrightYear: s.copyrightYear } : {}),
+    credits: Array.isArray(s.credits) ? (s.credits as unknown as Song['credits']) : [],
   };
 }
 

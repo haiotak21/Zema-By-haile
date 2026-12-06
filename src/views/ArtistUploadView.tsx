@@ -2,6 +2,7 @@ import { OccasionPicker } from '../components/OccasionPicker';
 import React, { useState, useRef } from 'react';
 import { Song } from '../types';
 import { LyricsSyncEditor } from './artist/LyricsSyncEditor';
+import { CREDIT_ROLES, parseSongRights } from '../lib/songRights';
 
 interface ArtistUploadViewProps {
   onCancel: () => void;
@@ -38,12 +39,13 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
   const [primaryGenre, setPrimaryGenre] = useState<string>('Ethio-Pop');
   const [scaleType, setScaleType] = useState<'tizita' | 'bati' | 'ambassel' | 'anchihoye' | 'modern'>('modern');
   const [occasions, setOccasions] = useState<string[]>([]);
-  const [releaseDate, setReleaseDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const today = new Date().toISOString().split('T')[0];
+  const [releaseDate, setReleaseDate] = useState<string>(today);
   const [labelPublisher, setLabelPublisher] = useState<string>('');
   const [isrcCode, setIsrcCode] = useState<string>('');
   const [upcCode, setUpcCode] = useState<string>('');
   const [copyrightOwner, setCopyrightOwner] = useState<string>('');
-  const [copyrightYear, setCopyrightYear] = useState<number>(new Date().getFullYear());
+  const [copyrightYear, setCopyrightYear] = useState<string>(String(new Date().getFullYear()));
   const [isExplicit, setIsExplicit] = useState<boolean>(false);
 
   // Contributors State
@@ -83,9 +85,35 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
     }
   };
 
+  const rightsInput = () => ({
+    releaseDate,
+    recordLabel: labelPublisher,
+    isrc: isrcCode,
+    upc: upcCode,
+    copyrightOwner,
+    copyrightYear,
+    explicit: isExplicit,
+    credits: contributors,
+  });
+  const rightsError = parseSongRights(rightsInput()).error;
+
+  const goNext = () => {
+    // Catch a mistyped ISRC/UPC on the details step, not after the lyrics.
+    if (currentStep === 2 && rightsError) {
+      window.alert(rightsError);
+      return;
+    }
+    setCurrentStep((prev) => prev + 1);
+  };
+
   const handleFinalSubmit = async () => {
     if (!audioFile) {
       window.alert('Please choose an audio file to upload.');
+      return;
+    }
+    if (rightsError) {
+      window.alert(rightsError);
+      setCurrentStep(2);
       return;
     }
     setIsSubmitting(true);
@@ -102,6 +130,15 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
       form.append('occasions', JSON.stringify(occasions));
       form.append('albumTitle', albumTitle || 'Single');
       form.append('lyricsText', rawLyricsText);
+      const rights = rightsInput();
+      form.append('releaseDate', rights.releaseDate);
+      form.append('recordLabel', rights.recordLabel.trim());
+      form.append('isrc', rights.isrc.trim());
+      form.append('upc', rights.upc.trim());
+      form.append('copyrightOwner', rights.copyrightOwner.trim());
+      form.append('copyrightYear', rights.copyrightYear.trim());
+      form.append('explicit', String(rights.explicit));
+      form.append('credits', JSON.stringify(rights.credits));
 
       const res = await fetch('/api/artist/upload-song', { method: 'POST', body: form });
       const data = await res.json().catch(() => ({}));
@@ -392,6 +429,7 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
                   <input
                     type="date"
                     value={releaseDate}
+                    max={today}
                     onChange={(e) => setReleaseDate(e.target.value)}
                     className="w-full bg-[#1c1b1d]/50 border-b border-[#3b494c] p-3 text-sm text-white focus:border-[#00daf6] outline-none rounded-lg"
                   />
@@ -404,6 +442,7 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
                     value={labelPublisher}
                     onChange={(e) => setLabelPublisher(e.target.value)}
                     placeholder="Independent or Record Label"
+                    maxLength={120}
                     className="w-full bg-[#1c1b1d]/50 border-b border-[#3b494c] p-3 text-sm text-white focus:border-[#00daf6] outline-none rounded-lg"
                   />
                 </div>
@@ -440,15 +479,14 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
                         <p className="text-xs text-[#bac9cd]">{c.role}</p>
                       </div>
                     </div>
-                    {idx > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveContributor(idx)}
-                        className="text-red-400 hover:text-red-300 p-2 cursor-pointer"
-                      >
-                        <span className="material-symbols-outlined text-sm">delete</span>
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      aria-label={`Remove ${c.name}`}
+                      onClick={() => handleRemoveContributor(idx)}
+                      className="text-red-400 hover:text-red-300 p-2 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-sm">delete</span>
+                    </button>
                   </div>
                 ))}
 
@@ -459,6 +497,8 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
                     value={newContributorName}
                     onChange={(e) => setNewContributorName(e.target.value)}
                     placeholder="Artist / Contributor Name"
+                    maxLength={100}
+                    onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddContributor())}
                     className="bg-transparent border-b border-[#3b494c] p-2 text-sm text-white focus:border-[#00daf6] outline-none"
                   />
                   <select
@@ -466,11 +506,11 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
                     onChange={(e) => setNewContributorRole(e.target.value)}
                     className="bg-transparent border-b border-[#3b494c] p-2 text-sm text-white focus:border-[#00daf6] outline-none"
                   >
-                    <option value="Songwriter" className="bg-[#201f22]">Songwriter</option>
-                    <option value="Lyricist" className="bg-[#201f22]">Lyricist</option>
-                    <option value="Composer" className="bg-[#201f22]">Composer</option>
-                    <option value="Mixer" className="bg-[#201f22]">Mixer</option>
-                    <option value="Mastering Engineer" className="bg-[#201f22]">Mastering Engineer</option>
+                    {CREDIT_ROLES.map((r) => (
+                      <option key={r} value={r} className="bg-[#201f22]">
+                        {r}
+                      </option>
+                    ))}
                   </select>
                   <button
                     type="button"
@@ -492,7 +532,7 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
                 </div>
                 <div>
                   <h2 className="text-xl font-bold text-white">Rights &amp; Licensing</h2>
-                  <p className="text-xs text-[#bac9cd]">Essential copyright metadata for streaming royalties.</p>
+                  <p className="text-xs text-[#bac9cd]">Optional. Fill in what your distributor gave you; empty fields are simply not shown.</p>
                 </div>
               </div>
 
@@ -503,6 +543,8 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
                     type="text"
                     value={isrcCode}
                     onChange={(e) => setIsrcCode(e.target.value)}
+                    placeholder="ET-ABC-26-00001 (optional)"
+                    maxLength={20}
                     className="w-full bg-[#1c1b1d]/50 border-b border-[#3b494c] p-3 text-sm text-white font-mono focus:border-[#00daf6] outline-none uppercase"
                   />
                 </div>
@@ -513,6 +555,9 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
                     type="text"
                     value={upcCode}
                     onChange={(e) => setUpcCode(e.target.value)}
+                    placeholder="12 or 13 digits (optional)"
+                    inputMode="numeric"
+                    maxLength={16}
                     className="w-full bg-[#1c1b1d]/50 border-b border-[#3b494c] p-3 text-sm text-white font-mono focus:border-[#00daf6] outline-none"
                   />
                 </div>
@@ -523,6 +568,8 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
                     type="text"
                     value={copyrightOwner}
                     onChange={(e) => setCopyrightOwner(e.target.value)}
+                    placeholder="You or your label (optional)"
+                    maxLength={120}
                     className="w-full bg-[#1c1b1d]/50 border-b border-[#3b494c] p-3 text-sm text-white focus:border-[#00daf6] outline-none"
                   />
                 </div>
@@ -532,11 +579,29 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
                   <input
                     type="number"
                     value={copyrightYear}
-                    onChange={(e) => setCopyrightYear(Number(e.target.value))}
+                    min={1900}
+                    max={new Date().getFullYear() + 1}
+                    onChange={(e) => setCopyrightYear(e.target.value)}
                     className="w-full bg-[#1c1b1d]/50 border-b border-[#3b494c] p-3 text-sm text-white focus:border-[#00daf6] outline-none"
                   />
                 </div>
               </div>
+
+              <label className="flex items-start gap-3 p-4 bg-[#1c1b1d] rounded-xl border border-[#3b494c] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isExplicit}
+                  onChange={(e) => setIsExplicit(e.target.checked)}
+                  className="mt-1 w-4 h-4 accent-[#00daf6] cursor-pointer"
+                />
+                <span>
+                  <span className="block text-sm font-bold text-white">Explicit lyrics</span>
+                  <span className="block text-xs text-[#bac9cd]">
+                    Tick this if the song has strong language or adult themes. Listeners see an <b>E</b> next to it.
+                  </span>
+                </span>
+              </label>
+              {rightsError && <p className="text-xs text-amber-300">{rightsError}</p>}
             </section>
           </div>
         )}
@@ -564,7 +629,7 @@ export const ArtistUploadView: React.FC<ArtistUploadViewProps> = ({ onCancel, on
             {currentStep < 3 ? (
               <button
                 type="button"
-                onClick={() => setCurrentStep((prev) => prev + 1)}
+                onClick={goNext}
                 className="bg-[#00daf6] text-[#00363e] px-8 py-3 rounded-full font-bold text-xs font-mono flex items-center gap-2 hover:brightness-110 transition-all cursor-pointer shadow-lg shadow-[#00daf6]/20"
               >
                 NEXT: {currentStep === 1 ? 'METADATA' : 'LYRICS & SYNC'}

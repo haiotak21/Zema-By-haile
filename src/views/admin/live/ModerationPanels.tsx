@@ -2,6 +2,7 @@
 import React, { useRef, useState } from 'react';
 import { api } from '../../../lib/api';
 import type { Song, Lyrics } from '../../../types';
+import { formatIsrc } from '../../../lib/songRights';
 import { Panel, Card, Badge, Button, Alert, Loading, Empty, Input, Select, TextArea, useApi, useAction, date } from './ui';
 
 interface Application {
@@ -338,8 +339,22 @@ export const ModerationPanel: React.FC<{ initialTab?: 'songs' | 'lyrics' | 'repo
                       {s.title} {s.amharicTitle && <span className="text-[#bac9cd] font-normal">· {s.amharicTitle}</span>}
                     </p>
                     <p className="text-xs text-[#bac9cd]">
-                      {s.artistName} · {s.genre} · {s.albumTitle} · uploaded {s.releaseDate}
+                      {s.artistName} · {s.genre} · {s.albumTitle} · released {s.releaseDate}
+                      {s.explicit && <span className="ml-2 font-bold text-amber-300">EXPLICIT</span>}
                     </p>
+                    {(s.isrc || s.upc || s.recordLabel || s.copyrightOwner || (s.credits && s.credits.length > 0)) && (
+                      <p className="text-xs text-[#859397] font-mono break-words">
+                        {[
+                          s.isrc && `ISRC ${formatIsrc(s.isrc)}`,
+                          s.upc && `UPC ${s.upc}`,
+                          s.recordLabel && `Label ${s.recordLabel}`,
+                          s.copyrightOwner && `© ${s.copyrightYear ?? ''} ${s.copyrightOwner}`.replace('  ', ' '),
+                          s.credits && s.credits.length > 0 && `Credits: ${s.credits.map((c) => `${c.name} (${c.role})`).join(', ')}`,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <PreviewButton songId={s.id} />

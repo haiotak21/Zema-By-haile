@@ -1,0 +1,7 @@
+ALTER TABLE "Song" ADD COLUMN "recordLabel" TEXT,
+ADD COLUMN "isrc" TEXT,
+ADD COLUMN "upc" TEXT,
+ADD COLUMN "copyrightOwner" TEXT,
+ADD COLUMN "copyrightYear" INTEGER,
+ADD COLUMN "explicit" BOOLEAN NOT NULL DEFAULT false,
+ADD COLUMN "credits" JSONB NOT NULL DEFAULT '[]';

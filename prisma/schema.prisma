@@ -186,6 +186,17 @@ model Song {
   moderationStatus String    @default("pending") // "pending" | "approved" | "rejected"
   rejectionReason  String?
   releaseDate      DateTime  @default(now()) @db.Date
+  /// Rights details from the upload form; empty when the artist didn't give them (never made up).
+  recordLabel      String?
+  /// 12 characters, stored without hyphens (e.g. ETABC2600001).
+  isrc             String?
+  /// UPC (12 digits) or EAN (13 digits) of the release.
+  upc              String?
+  copyrightOwner   String?
+  copyrightYear    Int?
+  explicit         Boolean   @default(false)
+  /// [{ name, role }] songwriters, producers, musicians…
+  credits          Json      @default("[]")
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
