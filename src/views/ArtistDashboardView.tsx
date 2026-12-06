@@ -9,6 +9,7 @@ import { StudioDashboard, StudioAnalytics } from './artist/live/StudioStats';
 import { StudioEarnings } from './artist/live/Earnings';
 import { MyMusic } from './artist/live/MyMusic';
 import { avatarFor } from '../lib/covers';
+import { usePlayer } from '../context/PlayerContext';
 
 interface ArtistDashboardViewProps {
   onSwitchToListener?: () => void;
@@ -16,6 +17,9 @@ interface ArtistDashboardViewProps {
 
 export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwitchToListener }) => {
   const { user, logout } = useAuth();
+  // The player bar sits over the bottom of the page while a song is loaded, so leave room for it.
+  const { currentSong } = usePlayer();
+  const playerRoom = currentSong ? 'pb-24 md:pb-28' : '';
   // The artist photo from their profile (artists who uploaded one before it also became the account picture).
   const [artistPhoto, setArtistPhoto] = useState<string | null>(null);
   useEffect(() => {
@@ -144,7 +148,7 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
           SIDEBAR (15 Items Nav) - REMAINS CONSTANT AND ACCESSIBLE
          ========================================================================= */}
       {drawer.backdrop}
-      <aside className={`fixed left-0 top-16 bottom-0 w-64 bg-[#0e0e10] border-r border-[#3b494c] z-50 flex flex-col py-6 overflow-y-auto ${drawer.cls}`}>
+      <aside className={`fixed left-0 top-16 bottom-0 w-64 bg-[#0e0e10] border-r border-[#3b494c] z-50 flex flex-col pt-6 overflow-y-auto ${currentSong ? 'pb-24 md:pb-28' : 'pb-6'} ${drawer.cls}`}>
         <nav className="flex-1 space-y-1 px-4">
           {/* 1. Dashboard */}
           <button
@@ -377,7 +381,7 @@ export const ArtistDashboardView: React.FC<ArtistDashboardViewProps> = ({ onSwit
       {/* =========================================================================
           MAIN CONTENT AREA (Renders Pages inside the Shell)
          ========================================================================= */}
-      <main className="md:ml-64 pt-16 min-h-screen">
+      <main className={`md:ml-64 pt-16 min-h-screen ${playerRoom}`}>
         {/* ==================== UPLOAD TRACK WIZARD VIEW ==================== */}
         {(activeSection === 'upload' || showUploadModal) && (
           <ArtistUploadView
