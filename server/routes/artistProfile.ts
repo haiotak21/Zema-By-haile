@@ -100,7 +100,7 @@ artistProfileRouter.patch(
         }
         // No two artists may share a stage name (stops impersonation of well-known artists).
         const taken = await prisma.artist.findFirst({
-          where: { id: { not: artist.id }, stageName: { equals: stageName, mode: 'insensitive' } },
+          where: { id: { not: artist.id }, removedAt: null, stageName: { equals: stageName, mode: 'insensitive' } },
           select: { id: true },
         });
         if (taken) return res.status(409).json({ error: 'Another artist already uses that name. If it is you, contact support.' });

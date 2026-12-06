@@ -132,7 +132,7 @@ async function getIndex() {
           where: { approved: true },
           select: { id: true, title: true, amharicTitle: true, artistName: true, albumTitle: true, genre: true, playCount: true },
         }),
-        prisma.artist.findMany({ select: { id: true, stageName: true, name: true, genre: true, totalPlays: true } }),
+        prisma.artist.findMany({ where: { removedAt: null }, select: { id: true, stageName: true, name: true, genre: true, totalPlays: true } }),
       ]);
       cache = {
         at: Date.now(),

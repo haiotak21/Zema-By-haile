@@ -1188,6 +1188,32 @@ async function run() {
       check((await superadmin.req(`/api/admin/artist-profiles/${owned.id}`, { method: 'DELETE' })).status === 409, "A profile that belongs to someone's account can't be removed");
       check((await superadmin.req(`/api/admin/artist-profiles/${copy.id}`, { method: 'DELETE' })).status === 200 && !(await prisma.artist.findUnique({ where: { id: copy.id } })), 'The superadmin removes a test profile');
 
+      // "Remove from artists": both admin types can take an artist (with an account) off Zema.
+      const goneUser = await createUser({ name: 'Gone Artist', email: `gone_${RUN}@zema.test`, passwordHash: await hashPassword('gone-pass-123'), role: 'artist', emailVerified: true });
+      const goneArtist = await prisma.artist.create({ data: { userId: goneUser.id, name: 'Gone Artist', stageName: `Gone Artist ${RUN}`, verified: true } });
+      const goneSong = await prisma.song.create({ data: { title: 'Gone Song', artistId: goneArtist.id, artistName: goneArtist.stageName, approved: true, moderationStatus: 'approved' } });
+      const goneBrowser = new Browser();
+      await goneBrowser.signIn(`gone_${RUN}@zema.test`, 'gone-pass-123');
+      check((await listener.req(`/api/admin/artist-profiles/${goneArtist.id}/remove`, { method: 'POST', json: {} })).status === 403, 'Listeners cannot remove artists');
+      const gone = await adminBrowser.req(`/api/admin/artist-profiles/${goneArtist.id}/remove`, { method: 'POST', json: { reason: 'Uploaded music that is not theirs' } });
+      check(gone.status === 200 && gone.data.keptForRecords === false, 'An admin removes an artist who has an account', gone.data);
+      check(!(await prisma.artist.findUnique({ where: { id: goneArtist.id } })) && !(await prisma.song.findUnique({ where: { id: goneSong.id } })), 'With no money records, the profile and songs are deleted');
+      check((await prisma.user.findUniqueOrThrow({ where: { id: goneUser.id } })).role === 'listener', 'The removed artist keeps their account as a listener');
+      check((await goneBrowser.req('/api/auth/me')).status === 401, 'The removed artist is signed out so the new role takes effect');
+      check(Boolean(await prisma.notification.findFirst({ where: { userId: goneUser.id, type: 'artist_removed' } })), 'The removed artist is told in their notifications');
+
+      const keptUser = await createUser({ name: 'Kept Artist', email: `kept_${RUN}@zema.test`, role: 'artist', emailVerified: true });
+      const keptArtist = await prisma.artist.create({ data: { userId: keptUser.id, name: 'Kept', stageName: `Kept Artist ${RUN}` } });
+      const keptSong = await prisma.song.create({ data: { title: 'Kept Song', artistId: keptArtist.id, artistName: keptArtist.stageName, approved: true, moderationStatus: 'approved' } });
+      await prisma.tip.create({ data: { artistId: keptArtist.id, txRef: `tip-kept-${RUN}`, amount: 50, status: 'success', verifiedAt: new Date() } });
+      const kept = await superadmin.req(`/api/admin/artist-profiles/${keptArtist.id}/remove`, { method: 'POST', json: {} });
+      const keptRow = await prisma.artist.findUnique({ where: { id: keptArtist.id } });
+      check(kept.status === 200 && kept.data.keptForRecords === true && Boolean(keptRow?.removedAt) && keptRow?.userId === null, 'An artist with tips is hidden, not deleted, so the money records stay', kept.data);
+      check((await prisma.song.findUniqueOrThrow({ where: { id: keptSong.id } })).approved === false, "A removed artist's songs come off the site");
+      check((await anon.req(`/api/artists/${keptArtist.id}`)).status === 404 && !(await anon.req('/api/artists')).data.some((a: any) => a.id === keptArtist.id), 'A removed artist is gone from public artist pages and lists');
+      check((await adminBrowser.req('/api/admin/artist-profiles')).data.find((p: any) => p.id === keptArtist.id)?.removed === true, 'Staff can tell a hidden removed profile apart');
+      check((await superadmin.req(`/api/admin/artist-profiles/${keptArtist.id}/remove`, { method: 'POST', json: {} })).status === 404, 'An artist cannot be removed twice');
+
       // Nobody can apply with a name another artist already uses.
       const copycat = new Browser();
       await createUser({ name: 'Copy Cat', email: `copycat_${RUN}@zema.test`, passwordHash: await hashPassword('copycat-pass-123') });

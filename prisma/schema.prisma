@@ -100,6 +100,9 @@ model Artist {
   stageNameChangedAt DateTime?
   totalPlays         Int       @default(0)
   regionStats        Json?
+  /// Set when staff removed the artist from Zema but the profile is kept for its tips/royalty records.
+  /// Hidden everywhere public; null = on the site.
+  removedAt          DateTime?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 

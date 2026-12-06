@@ -29,7 +29,7 @@ seoRouter.get(
     const base = publicBaseUrl(req);
     const [songs, artists] = await Promise.all([
       prisma.song.findMany({ where: { approved: true }, select: { id: true, updatedAt: true }, orderBy: { updatedAt: 'desc' }, take: 5000 }),
-      prisma.artist.findMany({ where: { songs: { some: { approved: true } } }, select: { id: true, updatedAt: true }, take: 5000 }),
+      prisma.artist.findMany({ where: { removedAt: null, songs: { some: { approved: true } } }, select: { id: true, updatedAt: true }, take: 5000 }),
     ]);
     const urls: { loc: string; lastmod?: Date }[] = [
       ...['/', '/trending', '/premium', '/become-an-artist', '/support', '/terms', '/privacy', '/copyright'].map((p) => ({ loc: base + p })),

@@ -117,7 +117,7 @@ export async function metaForPath(path: string, base: string): Promise<PageMeta>
     const a = ARTIST_PATH.exec(path);
     if (a) {
       const artist = await prisma.artist.findUnique({ where: { id: a[1] }, include: { _count: { select: { followers: true, songs: { where: { approved: true } } } } } });
-      if (!artist) return fallback;
+      if (!artist || artist.removedAt) return fallback;
       return {
         title: clip(artist.stageName, 90),
         description: clip(dots('Artist', plural(artist._count.songs, 'song', 'songs'), plural(artist._count.followers, 'follower', 'followers')), 200),

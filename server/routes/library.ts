@@ -260,7 +260,7 @@ libraryRouter.post(
   authenticateJWT,
   h(async (req, res) => {
     const artistId = req.params.id;
-    if (!(await prisma.artist.findUnique({ where: { id: artistId }, select: { id: true } }))) {
+    if (!(await prisma.artist.findFirst({ where: { id: artistId, removedAt: null }, select: { id: true } }))) {
       return res.status(404).json({ error: 'Artist not found' });
     }
     const key = { userId_artistId: { userId: req.user!.id, artistId } };

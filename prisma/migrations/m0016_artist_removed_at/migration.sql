@@ -1,0 +1,1 @@
+ALTER TABLE "Artist" ADD COLUMN "removedAt" TIMESTAMP(3);

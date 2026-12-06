@@ -216,6 +216,7 @@ catalogRouter.get(
   '/api/artists',
   h(async (_req, res) => {
     const rows = await prisma.artist.findMany({
+      where: { removedAt: null },
       include: { _count: { select: { followers: true } } },
       orderBy: { totalPlays: 'desc' },
       take: 200,
@@ -231,7 +232,7 @@ catalogRouter.get(
       where: { id: req.params.id },
       include: { _count: { select: { followers: true } } },
     });
-    if (!artist) return res.status(404).json({ error: 'Artist not found' });
+    if (!artist || artist.removedAt) return res.status(404).json({ error: 'Artist not found' });
     res.json(toArtistDTO(artist));
   })
 );
@@ -260,7 +261,7 @@ catalogRouter.get(
     const { songIds, artistIds } = await searchCatalog(query);
     const [songRows, artistRows] = await Promise.all([
       prisma.song.findMany({ where: { id: { in: songIds }, approved: true }, include: { lyric: { select: { id: true } } } }),
-      prisma.artist.findMany({ where: { id: { in: artistIds } }, include: { _count: { select: { followers: true } } } }),
+      prisma.artist.findMany({ where: { id: { in: artistIds }, removedAt: null }, include: { _count: { select: { followers: true } } } }),
     ]);
     const byId = <T extends { id: string }>(rows: T[], ids: string[]) => {
       const m = new Map(rows.map((r) => [r.id, r]));

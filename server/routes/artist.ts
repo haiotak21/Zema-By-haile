@@ -194,7 +194,7 @@ artistRouter.post(
     const pending = await prisma.artistApplication.findFirst({ where: { userId: req.user!.id, status: 'pending' } });
     if (pending) return res.status(409).json({ error: 'You already have an application under review' });
     // No two artists may share a stage name (stops copies and impersonation of well-known artists).
-    const nameTaken = await prisma.artist.findFirst({ where: { stageName: { equals: stageName, mode: 'insensitive' } }, select: { id: true } });
+    const nameTaken = await prisma.artist.findFirst({ where: { removedAt: null, stageName: { equals: stageName, mode: 'insensitive' } }, select: { id: true } });
     if (nameTaken) return res.status(409).json({ error: 'Another artist already uses that name. If it is you, contact support.', code: 'STAGE_NAME_TAKEN' });
 
     const idDoc = prepareIdDocument(req.file);

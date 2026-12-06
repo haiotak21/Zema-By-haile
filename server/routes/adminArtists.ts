@@ -5,6 +5,8 @@ import { prisma } from '../db';
 import { h } from '../http';
 import { requireRole } from '../auth/middleware';
 import { audit } from '../audit';
+import { notify } from '../notifications';
+import { invalidateSearchIndex } from '../search';
 
 export const adminArtistsRouter = Router();
 const staff = requireRole('admin', 'superadmin');
@@ -22,6 +24,7 @@ adminArtistsRouter.get(
         verified: true,
         userId: true,
         createdAt: true,
+        removedAt: true,
         user: { select: { email: true } },
         _count: { select: { songs: true, followers: true } },
       },
@@ -29,7 +32,7 @@ adminArtistsRouter.get(
     // Same name, ignoring case and spaces: shown so staff can spot copies.
     const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
     const seen = new Map<string, number>();
-    for (const r of rows) seen.set(norm(r.stageName), (seen.get(norm(r.stageName)) ?? 0) + 1);
+    for (const r of rows) if (!r.removedAt) seen.set(norm(r.stageName), (seen.get(norm(r.stageName)) ?? 0) + 1);
     res.json(
       rows.map((r) => ({
         id: r.id,
@@ -40,7 +43,8 @@ adminArtistsRouter.get(
         songs: r._count.songs,
         followers: r._count.followers,
         createdAt: r.createdAt,
-        duplicateName: (seen.get(norm(r.stageName)) ?? 0) > 1,
+        duplicateName: !r.removedAt && (seen.get(norm(r.stageName)) ?? 0) > 1,
+        removed: Boolean(r.removedAt),
       }))
     );
   })
@@ -77,5 +81,49 @@ adminArtistsRouter.delete(
     });
     await audit(req.user!.id, 'DELETE_ARTIST_PROFILE', a.id, { stageName: a.stageName, songs });
     res.json({ success: true, songsRemoved: songs });
+  })
+);
+
+// Remove an artist from Zema, account or not (both admin types). The person keeps their account as a
+// listener and can apply again later. Their songs come off the site. With no tips or royalty records the
+// profile and songs are deleted; otherwise the profile is kept hidden (removedAt) so the money records stay whole.
+adminArtistsRouter.post(
+  '/api/admin/artist-profiles/:id/remove',
+  staff,
+  h(async (req, res) => {
+    const a = await prisma.artist.findUnique({ where: { id: req.params.id }, include: { user: { select: { id: true, role: true } } } });
+    if (!a || a.removedAt) return res.status(404).json({ error: 'Artist not found' });
+    if (a.user && a.user.role !== 'artist') {
+      return res.status(409).json({ error: 'This profile belongs to a staff account. Change that account’s role first.' });
+    }
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : '';
+    const [tips, lines] = await Promise.all([prisma.tip.count({ where: { artistId: a.id } }), prisma.revenuePayout.count({ where: { artistId: a.id } })]);
+    const keep = tips + lines > 0;
+    const songs = await prisma.$transaction(async (tx) => {
+      if (a.user) await tx.user.update({ where: { id: a.user.id }, data: { role: 'listener', tokenVersion: { increment: 1 } } });
+      if (keep) {
+        const hidden = await tx.song.updateMany({
+          where: { artistId: a.id },
+          data: { approved: false, moderationStatus: 'rejected', isFeatured: false, isTrending: false, rejectionReason: 'The artist was removed from Zema.' },
+        });
+        await tx.follow.deleteMany({ where: { artistId: a.id } });
+        await tx.artist.update({ where: { id: a.id }, data: { removedAt: new Date(), userId: null, verified: false } });
+        return hidden.count;
+      }
+      const removed = await tx.song.deleteMany({ where: { artistId: a.id } });
+      await tx.artist.delete({ where: { id: a.id } });
+      return removed.count;
+    });
+    invalidateSearchIndex();
+    await audit(req.user!.id, 'REMOVE_ARTIST', a.id, { stageName: a.stageName, userId: a.userId, songs, keptForRecords: keep, ...(reason ? { reason } : {}) });
+    if (a.user) {
+      await notify(a.user.id, {
+        type: 'artist_removed',
+        title: 'Your artist profile was removed',
+        body: `Zema staff removed ${a.stageName} from the site${reason ? `: ${reason}` : '.'} Your account is now a listener account. Contact support if you think this is a mistake.`,
+        link: null,
+      });
+    }
+    res.json({ success: true, songs, keptForRecords: keep });
   })
 );

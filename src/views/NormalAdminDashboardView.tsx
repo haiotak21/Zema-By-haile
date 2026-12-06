@@ -384,7 +384,7 @@ export const NormalAdminDashboardView: React.FC<NormalAdminDashboardViewProps> =
           {activeTab === 'artists' && (
             <div className="space-y-10">
               <ApplicationsPanel />
-              <ArtistProfilesPanel canRemove={false} />
+              <ArtistProfilesPanel />
             </div>
           )}
           {activeTab === 'reports' && <ModerationPanel initialTab="reports" />}

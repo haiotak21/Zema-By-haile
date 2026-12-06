@@ -464,7 +464,7 @@ export const SuperAdminDashboardView: React.FC<SuperAdminDashboardViewProps> = (
           {activeTab === 'artists' && (
             <div className="space-y-10">
               <ApplicationsPanel />
-              <ArtistProfilesPanel canRemove={true} />
+              <ArtistProfilesPanel />
             </div>
           )}
           {activeTab === 'admins' && <StaffPanel />}

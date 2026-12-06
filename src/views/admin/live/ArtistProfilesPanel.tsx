@@ -1,4 +1,5 @@
-// Every artist profile: spot copies, give or take away the verified badge, remove test profiles.
+// Every artist profile: spot copies, give or take away the verified badge, remove artists from Zema,
+// remove test profiles.
 import React from 'react';
 import { api } from '../../../lib/api';
 import { Panel, Card, Button, Alert, Loading, Empty, useApi, useAction } from './ui';
@@ -13,20 +14,34 @@ interface Profile {
   followers: number;
   createdAt: string;
   duplicateName: boolean;
+  removed: boolean;
 }
 
-export const ArtistProfilesPanel: React.FC<{ canRemove: boolean }> = ({ canRemove }) => {
+export const ArtistProfilesPanel: React.FC = () => {
   const list = useApi(() => api.get<Profile[]>('/api/admin/artist-profiles'));
   const act = useAction();
-  const rows = list.data ?? [];
+  const all = list.data ?? [];
+  const rows = all.filter((r) => !r.removed);
+  const removedCount = all.length - rows.length;
   const copies = rows.filter((r) => r.duplicateName).length;
 
   const setVerified = async (p: Profile, verified: boolean) => {
     if (await act.run(p.id, () => api.patch(`/api/admin/artist-profiles/${p.id}`, { verified }), verified ? `${p.stageName} is verified.` : `Badge removed from ${p.stageName}.`)) list.reload();
   };
-  const remove = async (p: Profile) => {
-    const msg = `Remove the profile "${p.stageName}"${p.songs ? ` and its ${p.songs} song${p.songs === 1 ? '' : 's'}` : ''}? This can't be undone.`;
-    if (window.confirm(msg) && (await act.run(p.id, () => api.del(`/api/admin/artist-profiles/${p.id}`), `${p.stageName} was removed.`))) list.reload();
+
+  const removeArtist = async (p: Profile) => {
+    const what = p.hasAccount
+      ? `Remove ${p.stageName} from Zema?\n\nTheir account (${p.email}) becomes a listener account and their ${p.songs} song${p.songs === 1 ? '' : 's'} come off the site. They are told in their notifications.`
+      : `Remove ${p.stageName} from Zema?\n\nThe profile and its ${p.songs} song${p.songs === 1 ? '' : 's'} come off the site.`;
+    if (!window.confirm(`${what}\n\nIf the artist has tips or royalty records, the profile is kept hidden for the accounts; otherwise it is deleted.`)) return;
+    const reason = window.prompt('Reason (optional, shown to the artist):', '');
+    if (reason === null) return;
+    const ok = await act.run(
+      p.id,
+      () => api.post<{ songs: number; keptForRecords: boolean }>(`/api/admin/artist-profiles/${p.id}/remove`, { reason }),
+      `${p.stageName} was removed from Zema.`
+    );
+    if (ok) list.reload();
   };
 
   return (
@@ -56,15 +71,18 @@ export const ArtistProfilesPanel: React.FC<{ canRemove: boolean }> = ({ canRemov
                 <Button loading={act.busy === p.id} onClick={() => setVerified(p, !p.verified)}>
                   {p.verified ? 'Remove badge' : 'Verify'}
                 </Button>
-                {canRemove && !p.hasAccount && (
-                  <Button variant="danger" disabled={act.busy === p.id} onClick={() => remove(p)}>
-                    Remove
-                  </Button>
-                )}
+                <Button variant="danger" disabled={act.busy === p.id} onClick={() => removeArtist(p)}>
+                  Remove from artists
+                </Button>
               </div>
             </div>
           ))}
         </Card>
+      )}
+      {removedCount > 0 && (
+        <p className="text-xs text-[#859397] mt-3">
+          {removedCount} removed artist{removedCount === 1 ? ' is' : 's are'} kept hidden because of tips or royalty records.
+        </p>
       )}
     </Panel>
   );
