@@ -265,7 +265,14 @@ export const FloatingPlayer: React.FC<FloatingPlayerProps> = ({ openLyrics, abov
             </section>
           )}
           <div className={`flex flex-col justify-center gap-6 w-full ${fullLyrics ? 'md:w-[26rem] shrink-0' : 'flex-1'}`}>
-            <img src={currentSong.coverUrl} alt="" className={`w-full max-h-[46dvh] aspect-square object-cover rounded-2xl shadow-2xl mx-auto ${fullLyrics ? 'hidden md:block' : ''}`} />
+            {/* The cover grows when the song plays and shrinks back when it pauses (like Apple Music). */}
+            <img
+              src={currentSong.coverUrl}
+              alt=""
+              className={`w-full max-h-[46dvh] aspect-square object-cover rounded-2xl mx-auto transition-transform duration-500 ease-[cubic-bezier(0.34,1.56,0.64,1)] motion-reduce:transition-none ${
+                isPlaying ? 'scale-100 shadow-[0_25px_60px_rgba(0,0,0,0.6)]' : 'scale-[0.82] shadow-xl'
+              } ${fullLyrics ? 'hidden md:block' : ''}`}
+            />
             <div className="flex items-center justify-between gap-4">
               <div className="min-w-0">
                 <h2 className="text-xl font-bold text-white truncate">{currentSong.title}</h2>
