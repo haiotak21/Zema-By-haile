@@ -10,7 +10,8 @@ import { tr } from '../utils/tr';
 // Each banner counts as seen once per visit, not on every slide or re-render.
 const seenThisVisit = new Set<string>();
 
-export const PromoBanner: React.FC<{ placement: 'home_top' | 'home_middle' | 'search'; className?: string }> = ({ placement, className = '' }) => {
+/** `fill`: fills its box (a card on Home) instead of keeping the banner's own shape. `onEmpty` is told when there is nothing to show. */
+export const PromoBanner: React.FC<{ placement: 'home_top' | 'home_middle' | 'search'; className?: string; fill?: boolean; onLoaded?: (count: number) => void }> = ({ placement, className = '', fill = false, onLoaded }) => {
   const { user } = useAuth();
   const [promos, setPromos] = useState<Promo[]>([]);
   const [index, setIndex] = useState(0);
@@ -21,8 +22,8 @@ export const PromoBanner: React.FC<{ placement: 'home_top' | 'home_middle' | 'se
     let cancelled = false;
     api
       .get<Promo[]>(`/api/promotions?placement=${placement}`)
-      .then((list) => !cancelled && (setPromos(list), setIndex(0)))
-      .catch(() => {});
+      .then((list) => !cancelled && (setPromos(list), setIndex(0), onLoaded?.(list.length)))
+      .catch(() => onLoaded?.(0));
     return () => {
       cancelled = true;
     };
@@ -70,16 +71,16 @@ export const PromoBanner: React.FC<{ placement: 'home_top' | 'home_middle' | 'se
         type="button"
         onClick={click}
         disabled={!current.link}
-        className={`block w-full text-left relative ${current.link ? 'cursor-pointer' : 'cursor-default'}`}
+        className={`block w-full text-left relative ${fill ? 'h-full' : ''} ${current.link ? 'cursor-pointer' : 'cursor-default'}`}
         aria-label={current.title}
       >
-        <picture>
+        <picture className={fill ? 'block h-full' : ''}>
           {current.mobileImageUrl && <source media="(max-width: 640px)" srcSet={current.mobileImageUrl} />}
           <img
             key={current.id}
             src={current.imageUrl}
             alt=""
-            className={`w-full object-cover animate-fadeIn ${tall ? 'aspect-[2/1] sm:aspect-[3/1]' : 'aspect-[2/1] sm:aspect-[4/1]'}`}
+            className={`w-full object-cover animate-fadeIn ${fill ? 'h-full min-h-[220px] aspect-[2/1] md:aspect-auto' : tall ? 'aspect-[2/1] sm:aspect-[3/1]' : 'aspect-[2/1] sm:aspect-[4/1]'}`}
           />
         </picture>
         <span className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
