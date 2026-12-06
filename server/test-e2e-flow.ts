@@ -928,7 +928,12 @@ async function run() {
     const hiddenSong = await prisma.song.findFirst({ where: { approved: false } });
     check(!hiddenSong || (await metaForPath(`/song/${hiddenSong.id}`, 'https://zema.example')).type === 'website', 'Unpublished songs get no preview');
     const artistMeta = await metaForPath('/artist/artist-1', 'https://zema.example');
-    check(artistMeta.type === 'profile' && artistMeta.title.endsWith('on Zema'), 'Artist link preview');
+    check(artistMeta.type === 'profile' && /^Artist · \d+ songs? · \d+ followers?$/.test(artistMeta.description), 'Artist link preview', artistMeta);
+    check(songMeta.card === 'summary' && songMeta.title === (liveSong!.amharicTitle && !liveSong!.title.includes(liveSong!.amharicTitle) ? `${liveSong!.title} (${liveSong!.amharicTitle})` : liveSong!.title) && songMeta.description.startsWith(`${liveSong!.artistName} · `) && /· Song · \d{4}$/.test(songMeta.description), 'Song previews are short, like Spotify: title, then "Artist · Album · Song · Year"', songMeta);
+    const albumMeta = await metaForPath(`/album/${liveSong!.id}`, 'https://zema.example');
+    check(albumMeta.type === 'music.album' && /\d+ songs?$/.test(albumMeta.description), 'Album previews say how many songs', albumMeta);
+    const page = injectMeta('<html><head><title>x</title></head></html>', songMeta);
+    check(page.includes('name="twitter:card" content="summary"') && page.includes(' · Zema</title>'), 'Chat apps show a small cover beside the text, not a huge picture');
     const injected = injectMeta('<html><head><title>x</title></head></html>', { ...songMeta, title: '"><script>alert(1)</script>' });
     check(!injected.includes('<script>alert') && injected.includes('&quot;&gt;&lt;script&gt;') && injected.includes('og:image'), 'Preview text is escaped (no script injection)');
     check(isSharePath('/song/abc') && isSharePath('/artist/x-1') && !isSharePath('/song/../etc') && !isSharePath('/admin'), 'Only song/artist paths are share pages');

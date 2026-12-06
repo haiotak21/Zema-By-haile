@@ -3,7 +3,9 @@ export async function shareLink(opts: { title: string; text?: string; url: strin
   const url = new URL(opts.url, window.location.origin).toString();
   if (navigator.share) {
     try {
-      await navigator.share({ title: opts.title, text: opts.text, url });
+      // Only the link, like Spotify and Apple Music: the chat app's preview shows the cover, title and
+      // artist, so a sentence in front would just repeat it.
+      await navigator.share({ title: opts.title, url });
       return 'shared';
     } catch (err) {
       if ((err as DOMException)?.name === 'AbortError') return 'cancelled';
