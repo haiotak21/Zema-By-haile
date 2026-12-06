@@ -1,0 +1,1 @@
+ALTER TABLE "Playlist" ADD COLUMN "addedAt" JSONB NOT NULL DEFAULT '{}';

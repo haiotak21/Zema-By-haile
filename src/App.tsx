@@ -7,6 +7,8 @@ import { SongPage, ArtistPage, AlbumPage, PlaylistPage, CollectionPage, Shell } 
 import { PodcastsPage, PodcastShowPage } from './views/content/PodcastPages';
 import { NewsPage } from './views/content/NewsPages';
 import { SiteAlertStrip } from './components/SiteAlertStrip';
+import { LikedSongsPage } from './views/LikedSongsPage';
+import { PlaylistDetailPage } from './views/PlaylistDetailPage';
 import { SupportCenter } from './components/SupportCenter';
 import { VerifyEmailPage, ForgotPasswordPage, ResetPasswordPage } from './views/auth/AccountPages';
 import type { User } from './types';
@@ -209,6 +211,10 @@ function MainApp() {
         return <SettingsView />;
       case 'support':
         return <SupportCenter />;
+      case 'liked':
+        return <LikedSongsPage />;
+      case 'playlist':
+        return <PlaylistDetailPage />;
       case 'podcasts':
         return <PodcastsPage />;
       case 'podcast':
@@ -241,7 +247,9 @@ function MainApp() {
       </>
     );
   }
-  const SharePage = { song: SongPage, artist: ArtistPage, album: AlbumPage, playlist: PlaylistPage, collection: CollectionPage }[currentTab];
+  // Playlists open inside the app for signed-in listeners (their own are edited there); a public page for others.
+  const inAppPlaylist = currentTab === 'playlist' && signedIn && !isStaff;
+  const SharePage = { song: SongPage, artist: ArtistPage, album: AlbumPage, playlist: inAppPlaylist ? undefined : PlaylistPage, collection: CollectionPage }[currentTab];
   if (SharePage) {
     return (
       <>

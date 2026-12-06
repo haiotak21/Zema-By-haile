@@ -463,6 +463,23 @@ async function run() {
     check((await new Browser().req(`/api/playlists/${pl.data.id}`)).status === 404, 'Private playlist hidden from others');
     const myLists = await listener.req('/api/playlists');
     check(Array.isArray(myLists.data) && myLists.data.length === 1, 'Playlists persisted and listed for the owner');
+    {
+      const open1 = await listener.req(`/api/playlists/${pl.data.id}`);
+      const added1 = open1.data.addedAt || {};
+      check(open1.data.isOwner === true && open1.data.ownerName && Object.keys(added1).length === 2 && open1.data.hasCustomCover === false, 'A playlist shows its owner and when each song was added', open1.data);
+      check(myLists.data[0].covers?.length >= 1, 'Playlist tiles get song covers for the mosaic');
+      await new Promise((r) => setTimeout(r, 20));
+      await listener.req(`/api/playlists/${pl.data.id}`, { method: 'PATCH', json: { songIds: [...open1.data.songIds].reverse() } });
+      const open2 = await listener.req(`/api/playlists/${pl.data.id}`);
+      check(open2.data.songIds[0] === open1.data.songIds[1] && open2.data.addedAt[open1.data.songIds[0]] === added1[open1.data.songIds[0]], 'Reordering keeps the dates songs were added');
+      const coverForm = new FormData();
+      coverForm.append('cover', new Blob([coverBytes], { type: 'image/png' }), 'c.png');
+      check((await escalate.req(`/api/playlists/${pl.data.id}/cover`, { method: 'POST', body: coverForm })).status === 403, "Cannot change the picture of someone else's playlist");
+      const withCover = await listener.req(`/api/playlists/${pl.data.id}/cover`, { method: 'POST', body: coverForm });
+      check(withCover.status === 200 && withCover.data.hasCustomCover && withCover.data.coverUrl.startsWith('/api/media/images/'), 'The owner can give a playlist its own picture', withCover.data);
+      const noCover = await listener.req(`/api/playlists/${pl.data.id}/cover`, { method: 'DELETE' });
+      check(noCover.data.hasCustomCover === false && !(await prisma.profileImage.findUnique({ where: { id: withCover.data.coverUrl.split('/').pop() } })), 'Removing the picture deletes it');
+    }
 
     const like = await listener.req(`/api/songs/${songId}/like`, { method: 'POST' });
     const likes = await listener.req('/api/user/likes');

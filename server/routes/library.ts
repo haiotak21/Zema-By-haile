@@ -4,6 +4,13 @@ import { notify } from '../notifications';
 import { h, str } from '../http';
 import { authenticateJWT, optionalAuth } from '../auth/middleware';
 import { toPlaylistDTO, toSongDTO } from '../dto';
+import { formUpload, uploadedFile, saveImage, deleteImage, IMAGE_PREFIX } from '../contentHelpers';
+
+/** The added-at map kept in step with the song list: new songs get now, removed ones are dropped. */
+function addedAtFor(songIds: string[], previous: unknown, now = new Date().toISOString()): Record<string, string> {
+  const prev = (previous && typeof previous === 'object' ? previous : {}) as Record<string, string>;
+  return Object.fromEntries(songIds.map((id) => [id, prev[id] || now]));
+}
 
 export const libraryRouter = Router();
 
@@ -38,7 +45,10 @@ libraryRouter.post(
         description: str(req.body?.description, 500) || null,
         isPublic: req.body?.isPublic === true,
         userId: req.user!.id,
-        songIds: await validSongIds(req.body?.songIds),
+        ...(await (async () => {
+          const songIds = await validSongIds(req.body?.songIds);
+          return { songIds, addedAt: addedAtFor(songIds, {}) };
+        })()),
       },
     });
     res.status(201).json(toPlaylistDTO(playlist));
@@ -50,7 +60,17 @@ libraryRouter.get(
   authenticateJWT,
   h(async (req, res) => {
     const rows = await prisma.playlist.findMany({ where: { userId: req.user!.id }, orderBy: { createdAt: 'asc' } });
-    res.json(rows.map(toPlaylistDTO));
+    // Up to four covers per playlist, for the tiles (a playlist without its own picture shows a mosaic).
+    const firstIds = Array.from(new Set(rows.flatMap((p) => p.songIds.slice(0, 12))));
+    const songs = await prisma.song.findMany({ where: { id: { in: firstIds }, approved: true }, select: { id: true, coverArtUrl: true } });
+    const coverOf = new Map(songs.map((x) => [x.id, x.coverArtUrl]));
+    res.json(
+      rows.map((p) => ({
+        ...toPlaylistDTO(p),
+        hasCustomCover: Boolean(p.coverUrl),
+        covers: Array.from(new Set(p.songIds.map((id) => coverOf.get(id)).filter((c): c is string => Boolean(c)))).slice(0, 4),
+      }))
+    );
   })
 );
 
@@ -59,18 +79,26 @@ libraryRouter.get(
   '/api/playlists/:id',
   optionalAuth,
   h(async (req, res) => {
-    const playlist = await prisma.playlist.findUnique({ where: { id: req.params.id } });
+    const playlist = await prisma.playlist.findUnique({ where: { id: req.params.id }, include: { user: { select: { name: true } } } });
     if (!playlist || (!playlist.isPublic && playlist.userId !== req.user?.id)) {
       return res.status(404).json({ error: 'Playlist not found' });
     }
+    const added = (playlist.addedAt || {}) as Record<string, string>;
     const songs = await prisma.song.findMany({
       where: { id: { in: playlist.songIds }, approved: true },
       include: { lyric: { select: { id: true } } },
     });
     const byId = new Map(songs.map((s) => [s.id, s]));
+    const listed = playlist.songIds.filter((id) => byId.has(id));
     res.json({
       ...toPlaylistDTO(playlist),
-      songs: playlist.songIds.map((id) => byId.get(id)).filter(Boolean).map((s) => toSongDTO(s!)),
+      hasCustomCover: Boolean(playlist.coverUrl),
+      ownerName: playlist.user.name,
+      isOwner: playlist.userId === req.user?.id,
+      updatedAt: playlist.updatedAt.toISOString(),
+      songs: listed.map((id) => toSongDTO(byId.get(id)!)),
+      // Songs added before dates were kept count from when the playlist was made.
+      addedAt: Object.fromEntries(listed.map((id) => [id, added[id] || playlist.createdAt.toISOString()])),
     });
   })
 );
@@ -88,7 +116,12 @@ libraryRouter.patch(
         ...(typeof b.title === 'string' && b.title.trim() ? { title: str(b.title, 120) } : {}),
         ...(typeof b.description === 'string' ? { description: str(b.description, 500) } : {}),
         ...(typeof b.isPublic === 'boolean' ? { isPublic: b.isPublic } : {}),
-        ...(Array.isArray(b.songIds) ? { songIds: await validSongIds(b.songIds) } : {}),
+        ...(Array.isArray(b.songIds)
+          ? await (async () => {
+              const songIds = await validSongIds(b.songIds);
+              return { songIds, addedAt: addedAtFor(songIds, r.playlist.addedAt) };
+            })()
+          : {}),
       },
     });
     res.json(toPlaylistDTO(updated));
@@ -102,6 +135,7 @@ libraryRouter.delete(
     const r = await ownPlaylist(req.params.id, req.user!.id);
     if ('error' in r) return res.status(r.error).json({ error: r.error === 404 ? 'Playlist not found' : 'You can only delete your own playlists' });
     await prisma.playlist.delete({ where: { id: r.playlist.id } });
+    await deleteImage(r.playlist.coverUrl);
     res.json({ success: true });
   })
 );
@@ -117,9 +151,10 @@ libraryRouter.post(
     if ((await validSongIds([songId])).length === 0) return res.status(404).json({ error: 'Song not found' });
     if (r.playlist.songIds.length >= MAX_PLAYLIST_SONGS) return res.status(400).json({ error: 'Playlist is full' });
 
+    const songIds = Array.from(new Set([...r.playlist.songIds, songId]));
     const updated = await prisma.playlist.update({
       where: { id: r.playlist.id },
-      data: { songIds: Array.from(new Set([...r.playlist.songIds, songId])) },
+      data: { songIds, addedAt: addedAtFor(songIds, r.playlist.addedAt) },
     });
     res.json(toPlaylistDTO(updated));
   })
@@ -133,9 +168,43 @@ libraryRouter.delete(
     if ('error' in r) return res.status(r.error).json({ error: r.error === 404 ? 'Playlist not found' : 'You can only edit your own playlists' });
     const updated = await prisma.playlist.update({
       where: { id: r.playlist.id },
-      data: { songIds: r.playlist.songIds.filter((id) => id !== req.params.songId) },
+      data: (() => {
+        const songIds = r.playlist.songIds.filter((id) => id !== req.params.songId);
+        return { songIds, addedAt: addedAtFor(songIds, r.playlist.addedAt) };
+      })(),
     });
     res.json(toPlaylistDTO(updated));
+  })
+);
+
+// The playlist's own picture (instead of the mosaic of song covers).
+const coverUpload = formUpload([{ name: 'cover', maxCount: 1 }], 10);
+libraryRouter.post(
+  '/api/playlists/:id/cover',
+  authenticateJWT,
+  coverUpload,
+  h(async (req, res) => {
+    const r = await ownPlaylist(req.params.id, req.user!.id);
+    if ('error' in r) return res.status(r.error).json({ error: r.error === 404 ? 'Playlist not found' : 'You can only edit your own playlists' });
+    const file = uploadedFile(req, 'cover');
+    if (!file) return res.status(400).json({ error: 'Choose a picture.' });
+    const saved = await saveImage(file, 640, 640, req.user!.id);
+    if (!saved.url) return res.status(400).json({ error: saved.error });
+    const updated = await prisma.playlist.update({ where: { id: r.playlist.id }, data: { coverUrl: saved.url } });
+    await deleteImage(r.playlist.coverUrl);
+    res.json({ ...toPlaylistDTO(updated), hasCustomCover: true });
+  })
+);
+
+libraryRouter.delete(
+  '/api/playlists/:id/cover',
+  authenticateJWT,
+  h(async (req, res) => {
+    const r = await ownPlaylist(req.params.id, req.user!.id);
+    if ('error' in r) return res.status(r.error).json({ error: r.error === 404 ? 'Playlist not found' : 'You can only edit your own playlists' });
+    const updated = await prisma.playlist.update({ where: { id: r.playlist.id }, data: { coverUrl: null } });
+    if (r.playlist.coverUrl?.startsWith(IMAGE_PREFIX)) await deleteImage(r.playlist.coverUrl);
+    res.json({ ...toPlaylistDTO(updated), hasCustomCover: false });
   })
 );
 

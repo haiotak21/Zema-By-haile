@@ -11,6 +11,7 @@ import { SongRows } from '../components/SongRows';
 import { DEFAULT_COVER } from '../lib/covers';
 import { tr } from '../utils/tr';
 import { useLibraryChanges } from '../lib/libraryEvents';
+import { MosaicCover } from '../components/TrackListPage';
 
 type Filter = 'all' | 'songs' | 'playlists' | 'artists' | 'ai';
 
@@ -21,7 +22,7 @@ export const LibraryView: React.FC = () => {
   const signedIn = Boolean(user && user.role !== 'guest');
 
   const [liked, setLiked] = useState<Song[]>([]);
-  const [playlists, setPlaylists] = useState<Playlist[]>([]);
+  const [playlists, setPlaylists] = useState<(Playlist & { covers?: string[]; hasCustomCover?: boolean })[]>([]);
   const [artists, setArtists] = useState<Artist[]>([]);
   const [aiTracks, setAiTracks] = useState<Song[]>([]);
   const [filter, setFilter] = useState<Filter>('all');
@@ -37,7 +38,7 @@ export const LibraryView: React.FC = () => {
     setError(null);
     Promise.all([
       api.get<{ song: Song }[]>('/api/user/likes'),
-      api.get<Playlist[]>('/api/playlists'),
+      api.get<(Playlist & { covers?: string[]; hasCustomCover?: boolean })[]>('/api/playlists'),
       api.get<Artist[]>('/api/user/following'),
       api.get<{ id: string; title: string; model: string; createdAt: string; audioUrl: string }[]>('/api/ai/my-tracks'),
     ])
@@ -116,7 +117,7 @@ export const LibraryView: React.FC = () => {
           {show('songs') && (
             <section className="space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-xl font-bold text-white">{t('likedSongs')} ({liked.length})</h2>
+                <button type="button" onClick={() => goTo('/liked')} className="text-xl font-bold text-white hover:underline cursor-pointer">{t('likedSongs')} ({liked.length})</button>
                 {liked.length > 0 && <button type="button" onClick={() => playSong(liked[0], liked)} className="px-5 py-2 rounded-full bg-[#00ddfa] text-[#001f25] font-bold text-sm cursor-pointer">{tr('Play')}</button>}
               </div>
               {liked.length ? <SongRows songs={filter === 'all' ? liked.slice(0, 5) : liked} /> : <p className={empty}>{tr('Tap ♥ in the player to like songs.')}</p>}
@@ -128,8 +129,8 @@ export const LibraryView: React.FC = () => {
               {playlists.length ? (
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
                   {playlists.map((p) => (
-                    <button key={p.id} type="button" onClick={() => goTo(playlistPath(p.id))} className="text-left bg-[#1c1b1d] border border-white/10 hover:border-[#00ddfa]/50 rounded-2xl p-4 cursor-pointer">
-                      <ListMusic className="w-7 h-7 text-[#00ddfa] mb-3" />
+                    <button key={p.id} type="button" onClick={() => goTo(playlistPath(p.id))} className="text-left p-3 rounded-xl hover:bg-white/[0.06] cursor-pointer">
+                      <MosaicCover covers={p.covers || []} custom={p.hasCustomCover ? p.coverUrl : null} className="w-full aspect-square rounded-lg mb-3 shadow-lg" />
                       <span className="block font-semibold text-white truncate">{p.title}</span>
                       <span className="block text-xs text-[#859397]">{tr(p.songIds.length === 1 ? '1 song' : '{n} songs', { n: p.songIds.length })}</span>
                     </button>

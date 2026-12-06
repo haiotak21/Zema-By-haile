@@ -11,6 +11,7 @@ import { COLLECTIONS } from '../lib/collections';
 import { useLanguage } from '../context/LanguageContext';
 import { tr } from '../utils/tr';
 import { shareLink } from '../lib/share';
+import { PlaylistDetailPage } from './PlaylistDetailPage';
 import type { Song, Artist } from '../types';
 
 export const Shell: React.FC<{ onNavigate: (to: string) => void; children: React.ReactNode }> = ({ onNavigate, children }) => {
@@ -381,14 +382,9 @@ export const AlbumPage: React.FC<{ onNavigate: (to: string) => void }> = ({ onNa
 );
 
 export const PlaylistPage: React.FC<{ onNavigate: (to: string) => void }> = ({ onNavigate }) => (
-  <ListPage
-    what="playlist"
-    onNavigate={onNavigate}
-    load={async (id) => {
-      const p = await api.get<{ id: string; title: string; description?: string; isPublic: boolean; songs: Song[] }>(`/api/playlists/${encodeURIComponent(id)}`);
-      return { title: p.title, songs: p.songs, kind: tr(p.isPublic ? 'Playlist' : 'Private playlist'), about: p.description, shareText: `Listen to the playlist "${p.title}" on Zema`, url: playlistPath(p.id), canShare: p.isPublic };
-    }}
-  />
+  <Shell onNavigate={onNavigate}>
+    <PlaylistDetailPage bleed={false} />
+  </Shell>
 );
 
 export const CollectionPage: React.FC<{ onNavigate: (to: string) => void }> = ({ onNavigate }) => {

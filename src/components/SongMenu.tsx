@@ -6,7 +6,8 @@ import { usePlayer } from '../context/PlayerContext';
 import { albumPath, artistPath, goTo, isAlbum } from '../lib/useUrlTab';
 import { tr } from '../utils/tr';
 
-export const SongMenu: React.FC<{ song: Song }> = ({ song }) => {
+/** `extra` adds actions for the list the song is in (remove from playlist, move up…). */
+export const SongMenu: React.FC<{ song: Song; extra?: [string, () => void][] }> = ({ song, extra = [] }) => {
   const { playNext, addToQueue } = usePlayer();
   const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -30,6 +31,7 @@ export const SongMenu: React.FC<{ song: Song }> = ({ song }) => {
     [tr('Add to queue'), () => addToQueue(song)],
     ...(isAlbum(song.albumTitle) ? [[tr('Open album'), () => goTo(albumPath(song.id))] as [string, () => void]] : []),
     [tr('Open artist'), () => goTo(artistPath(song.artistId))],
+    ...extra,
   ];
 
   return (

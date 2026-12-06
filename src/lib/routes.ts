@@ -21,6 +21,7 @@ export const TAB_TO_PATH: Record<string, string> = {
   signin: '/signin',
   signup: '/signup',
   podcasts: '/podcasts',
+  liked: '/liked',
   news: '/news',
 };
 export const PATH_TO_TAB: Record<string, string> = {
